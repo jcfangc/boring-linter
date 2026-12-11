@@ -1,4 +1,4 @@
-"""Publish a version once per channel, without overwriting published artifacts."""
+"""Publish a GitHub Release once without overwriting published assets."""
 
 import argparse
 import gzip
@@ -14,12 +14,6 @@ import tomllib
 import urllib.parse
 import urllib.request
 from pathlib import Path
-
-LEGACY_OCI = {
-    "v0.1.0": "sha256:4485b137cba04e720558c9c725f7648fe9ce3c0a12dc06ce2bc19e5742f007cf",
-}
-DIGEST_PATTERN = re.compile(r"sha256:[0-9a-f]{64}")
-
 
 def run(*args: str, env: dict[str, str] | None = None) -> None:
     subprocess.run(args, env=env, check=True)
@@ -45,75 +39,6 @@ def summary(message: str) -> None:
     if location := os.environ.get("GITHUB_STEP_SUMMARY"):
         with Path(location).open("a", encoding="utf-8") as output:
             output.write(message + "\n\n")
-
-
-def image_digest(reference: str) -> str | None:
-    command = ["docker", "buildx", "imagetools", "inspect", "--format", "{{json .Manifest}}", reference]
-    result = subprocess.run(command, text=True, capture_output=True)
-    if result.returncode:
-        # Only a missing manifest permits publication. Auth, connectivity,
-        # and permission errors abort instead of being treated as absence.
-        if not result.stdout.strip() and result.stderr.strip() in {
-            f"ERROR: {reference}: not found",
-            f"ERROR: {reference}: manifest unknown",
-        }:
-            return None
-        raise RuntimeError(f"cannot inspect {reference}: {result.stderr.strip()}")
-    digest = json.loads(result.stdout)["digest"]
-    if not DIGEST_PATTERN.fullmatch(digest):
-        raise ValueError(f"invalid registry digest: {digest!r}")
-    return digest
-
-
-def verify_oci(reference: str, tag: str) -> None:
-    run("docker", "pull", reference)
-    if capture("docker", "run", "--rm", "--pull=never", "--network=none", reference, "--version") != f"boring-linter {tag[1:]}":
-        raise RuntimeError("downloaded image version does not match the release tag")
-    run(
-        "cargo", "+1.92", "test", "--locked", "--tests",
-        env=os.environ | {
-            "BORING_LINTER_OCI_IMAGE": reference,
-            "BORING_LINTER_TEST_RUNNER": str(Path("scripts/run_oci_case.py").resolve()),
-        },
-    )
-
-
-def publish_oci(tag: str) -> None:
-    image = os.environ["OCI_IMAGE_NAME"]
-    published = f"{image}:{tag}"
-    if digest := image_digest(published):
-        verify_oci(f"{image}@{digest}", tag)
-        summary(f"OCI {tag} already published at {image}@{digest}; skipped.")
-        return
-    if digest := LEGACY_OCI.get(tag):
-        reference = f"{image}@{digest}"
-        if image_digest(reference) != digest:
-            raise RuntimeError(f"previously published OCI image unavailable: {reference}")
-        summary(f"OCI {tag} was published before version tags at {reference}; skipped.")
-        return
-    sha = source_sha()
-    candidate = f"{image}:sha-{sha}"
-    digest = image_digest(candidate)
-    if digest is None:
-        run(
-            "docker", "buildx", "build", "--platform", "linux/amd64", "--provenance=false", "--sbom=false",
-            "--label", f"org.opencontainers.image.source={os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}",
-            "--label", f"org.opencontainers.image.revision={sha}",
-            "--label", f"org.opencontainers.image.version={tag[1:]}",
-            "--tag", candidate, "--output", "type=registry,oci-mediatypes=true", ".",
-        )
-        digest = image_digest(candidate)
-        if digest is None:
-            raise RuntimeError(f"candidate unavailable after push: {candidate}")
-    reference = f"{image}@{digest}"
-    verify_oci(reference, tag)
-    if image_digest(published) is not None:
-        raise RuntimeError(f"OCI {tag} appeared while verifying; refusing to overwrite it")
-    run("docker", "buildx", "imagetools", "create", "--prefer-index=false",
-        "--tag", published, "--tag", f"{image}:latest", reference)
-    if image_digest(published) != digest:
-        raise RuntimeError(f"version tag does not match the verified digest: {published}")
-    summary(f"Published and verified OCI {tag} at {reference}.")
 
 
 def release_record(repo: str, tag: str) -> dict[str, object] | None:
@@ -275,15 +200,13 @@ def pin_version(tag: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("channel", choices=["pin", "oci", "release"])
+    parser.add_argument("channel", choices=["pin", "release"])
     args = parser.parse_args()
     if os.environ.get("GITHUB_REF") != "refs/heads/main":
         raise RuntimeError("publishing is only allowed from main")
     tag = version()
     if args.channel == "pin":
         pin_version(tag)
-    elif args.channel == "oci":
-        publish_oci(tag)
     else:
         publish_release(tag)
 

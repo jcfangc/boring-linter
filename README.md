@@ -57,29 +57,8 @@ Linux x86-64 二进制压缩包与 SHA256SUMS。把两份文件放在同一目�
 `boring-linter check`。不需要 Docker、Rust 或 Python 工具链。
 
 PR 只执行验证，不发布。合入 main 后，流水线从 Cargo.toml 读取版本，
-用 Git tag 将该版本固定到首次发布的提交。GitHub Release 和 GHCR 各自判断
-该版本是否已发布，已发布则跳过写入，不覆盖资产或镜像。如果一个渠道中途失败，
-后续流水线仍用版本 tag 已固定的源提交续传。需要发布新内容时提升 Cargo 版本。
+用 Git tag 将该版本固定到首次发布的提交。GitHub Release 已发布则不覆盖资产。
+若发布中途失败，后续流水线仍用版本 tag 已固定的源提交续传。需要发布新内容时提升 Cargo 版本。
 
-GitHub Release 先上传草稿并下载校验，使用下载的二进制跑集成用例，再发布。
-OCI 是可选交付，按 digest 回拉并通过同一套测试后才添加版本标签和 latest。
-旧版 v0.1.0 的 OCI 镜像已经发布，不重新构建或推送。
-
-## OCI 镜像
-
-私有包需要先登录 GHCR。用流水线给出的 digest 替换下面的占位符，从 Git 工作树根运行：
-
-```sh
-docker pull ghcr.io/jcfangc/boring-linter@sha256:<digest>
-docker run --rm --user "$(id -u):$(id -g)" \
-  --mount "type=bind,source=$PWD,target=/work,readonly" \
-  ghcr.io/jcfangc/boring-linter@sha256:<digest> check --format json
-```
-
-本地也可用同一镜像跑集成测试：
-
-```sh
-BORING_LINTER_OCI_IMAGE=ghcr.io/jcfangc/boring-linter@sha256:<digest> \
-BORING_LINTER_TEST_RUNNER="$PWD/scripts/run_oci_case.py" \
-cargo test --locked --tests
-```
+发布前从草稿下载资产，核对 SHA-256 并用下载的二进制跑完集成测试。正式发布后，
+再从 Release 下载一次并重跑。对已发布版本的重跑只验证下载，不重发。

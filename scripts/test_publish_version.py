@@ -1,4 +1,3 @@
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,36 +6,13 @@ from unittest.mock import patch
 import publish_version as publication
 
 
-IMAGE = "ghcr.io/jcfangc/boring-linter"
-DIGEST = "sha256:" + "a" * 64
 ENV = {
-    "OCI_IMAGE_NAME": IMAGE,
     "GITHUB_REPOSITORY": "jcfangc/boring-linter",
-    "GITHUB_SERVER_URL": "https://github.com",
     "GITHUB_SHA": "abc",
 }
 
 
 class PublicationTests(unittest.TestCase):
-    def test_existing_oci_version_has_no_writes(self) -> None:
-        with patch.dict("os.environ", ENV), patch.object(publication, "image_digest", return_value=DIGEST) as inspect, patch.object(publication, "verify_oci") as verify, patch.object(publication, "run") as run:
-            publication.publish_oci("v0.1.1")
-        inspect.assert_called_once_with(f"{IMAGE}:v0.1.1")
-        verify.assert_called_once_with(f"{IMAGE}@{DIGEST}", "v0.1.1")
-        run.assert_not_called()
-
-    def test_legacy_oci_does_not_build_or_retag(self) -> None:
-        digest = publication.LEGACY_OCI["v0.1.0"]
-        with patch.dict("os.environ", ENV), patch.object(publication, "image_digest", side_effect=[None, digest]), patch.object(publication, "run") as run:
-            publication.publish_oci("v0.1.0")
-        run.assert_not_called()
-
-    def test_oci_retry_verifies_and_promotes_existing_candidate(self) -> None:
-        with patch.dict("os.environ", ENV), patch.object(publication, "image_digest", side_effect=[None, DIGEST, None, DIGEST]), patch.object(publication, "verify_oci") as verify, patch.object(publication, "run") as run:
-            publication.publish_oci("v0.1.1")
-        verify.assert_called_once_with(f"{IMAGE}@{DIGEST}", "v0.1.1")
-        run.assert_called_once_with("docker", "buildx", "imagetools", "create", "--prefer-index=false", "--tag", f"{IMAGE}:v0.1.1", "--tag", f"{IMAGE}:latest", f"{IMAGE}@{DIGEST}")
-
     def test_existing_release_leaves_assets_untouched(self) -> None:
         record = {"draft": False, "html_url": "https://example.test/release"}
         with patch.dict("os.environ", ENV), patch.object(publication, "release_record", return_value=record), patch.object(publication, "published_assets") as verify, patch.object(publication, "run") as run:
@@ -85,15 +61,6 @@ class PublicationTests(unittest.TestCase):
         unrelated = {"draft": True, "id": 43, "tag_name": "untagged-456", "name": "v0.1.0"}
         with patch.object(publication, "capture", return_value=publication.json.dumps([[unrelated, draft]])):
             self.assertEqual(publication.release_record("owner/repo", "v0.1.1"), draft)
-
-    def test_registry_requires_definite_absence_before_push(self) -> None:
-        ref = f"{IMAGE}:v0.1.1"
-        with patch.object(publication.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "", f"ERROR: {ref}: not found\n")):
-            self.assertIsNone(publication.image_digest(ref))
-        with patch.object(publication.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "", "ERROR: unexpected status 401 Unauthorized\n")):
-            with self.assertRaises(RuntimeError):
-                publication.image_digest(ref)
-
 
 if __name__ == "__main__":
     unittest.main()
