@@ -50,7 +50,7 @@ V0 编码和扫描范围按 [issue #2 的决定](https://github.com/jcfangc/bori
 
 `check-rust-analyzer` 只核对显式传入的 VS Code 设置文件。它接受 JSONC 注释和尾逗号，拒绝重复键，并对照上游规定的值及类型检查 Rust Analyzer、`[rust]` 和监听排除项。无关设置可以保留。它不会读取用户级或更高优先级的设置，也不判断 VS Code 实际生效的配置。
 
-`check-intent-comments` 对 Git 工作树的 Rust 文件给出 `RUST_INTENT_COMMENT` 复核提示。候选点有三种：花括号块中的首条可执行语句、语句间完整空行后的语句，以及同一块内各自另起一行的相邻语句缩进不一致处。Rust 语法树提供语句范围，字符串中的布局不计入。候选点前有带文字的行注释或块注释时通过这项检查。逻辑块是否真的有独立目的、注释是否讲清意图，仍由人判断。该检查单独调用。默认启用全部信号，可通过 `--boundary blank-line,brace` 只启用空行和花括号，也可单独选择 `indentation`。`--brace-depth` 默认 2，函数或方法体算第 1 层。`--indent-depth` 默认 2，`--indent-width` 默认 4 个空格，每个 tab 算一级。三个数值参数均须大于零。
+`check-intent-comments` 对 Git 工作树的 Rust 文件给出 `RUST_INTENT_COMMENT` 复核提示。候选点有三种：花括号块中的首条可执行语句、语句间完整空行后的语句，以及同一块内各自另起一行的相邻语句缩进不一致处。Rust 语法树提供语句范围，字符串中的布局不计入。候选点前有带文字的行注释或块注释时通过这项检查。逻辑块是否真的有独立目的、注释是否讲清意图，仍由人判断。该检查单独调用。默认启用三种布局信号，可通过 `--boundary blank-line,brace` 只启用空行和花括号，也可单独选择 `indentation`。`--brace-depth` 默认 2，函数或方法体算第 1 层。`--indent-depth` 默认 2，`--indent-width` 默认 4 个空格，每个 tab 算一级。三个数值参数均须大于零。可选信号 `declaration` 检查函数或方法内的 `let`、`const` 和 `static` 声明，例如 `--boundary brace,declaration`。
 
 ## 安装和发布
 

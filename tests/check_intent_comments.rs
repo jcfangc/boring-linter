@@ -171,3 +171,34 @@ fn brace_and_indentation_thresholds_can_be_set_independently() {
         assert!(result.stdout.is_empty());
     }
 }
+
+#[test]
+fn declaration_signal_marks_only_real_local_declarations() {
+    let fixture = Fixture::new("intent-declarations");
+    fixture.write(
+        "declarations.rs",
+        concat!(
+            "const OUTSIDE: i32 = 1;\n",
+            "fn f() {\n",
+            "    print(\"let const static\");\n",
+            "    let data = 1;\n",
+            "    // Explain why the maximum is fixed.\n",
+            "    const MAX: i32 = 3;\n",
+            "    static DEFAULT: i32 = 2;\n",
+            "}\n",
+        ),
+    );
+    let result = fixture.run(
+        "check-intent-comments",
+        &["--boundary", "declaration", "--format", "json"],
+    );
+    assert_eq!(result.status.code(), Some(1));
+    let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+    let lines: Vec<u64> = findings
+        .iter()
+        .map(|item| item["line"].as_u64().unwrap())
+        .collect();
+    assert_eq!(lines, [4, 7]);
+    let default = fixture.run("check-intent-comments", &["--format", "json"]);
+    assert_eq!(default.status.code(), Some(0));
+}

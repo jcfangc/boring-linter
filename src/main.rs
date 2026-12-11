@@ -30,6 +30,7 @@ enum Boundary {
     BlankLine,
     Brace,
     Indentation,
+    Declaration,
 }
 
 #[derive(Subcommand)]
@@ -243,6 +244,7 @@ fn run(command: Command) -> io::Result<bool> {
                 blank_line: boundaries.contains(&Boundary::BlankLine),
                 brace: boundaries.contains(&Boundary::Brace),
                 indentation: boundaries.contains(&Boundary::Indentation),
+                declaration: boundaries.contains(&Boundary::Declaration),
                 brace_depth,
                 indent_depth,
                 indent_width,

@@ -4,7 +4,7 @@ use std::path::Path;
 
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
-use syn::{Block, Stmt};
+use syn::{Block, Item, Stmt};
 
 use crate::{Diagnostic, Severity};
 
@@ -12,6 +12,7 @@ pub struct IntentBoundaries {
     pub blank_line: bool,
     pub brace: bool,
     pub indentation: bool,
+    pub declaration: bool,
     pub brace_depth: NonZeroUsize,
     pub indent_depth: NonZeroUsize,
     pub indent_width: NonZeroUsize,
@@ -144,14 +145,21 @@ impl<'ast> Visit<'ast> for IntentScan<'_> {
         let mut previous: Option<&Stmt> = None;
         let mut first = true;
         for statement in &block.stmts {
-            if !matches!(statement, Stmt::Item(_)) {
-                if (first && self.boundaries.brace && depth >= self.boundaries.brace_depth.get())
-                    || previous.is_some_and(|before| self.layout_boundary(before, statement))
-                {
-                    let previous_end =
-                        previous.map_or(opening, |before| before.span().byte_range().end);
-                    self.inspect(previous_end, previous.is_none(), statement);
-                }
+            let executable = !matches!(statement, Stmt::Item(_));
+            let layout_candidate = executable
+                && ((first && self.boundaries.brace && depth >= self.boundaries.brace_depth.get())
+                    || previous.is_some_and(|before| self.layout_boundary(before, statement)));
+            let declaration_candidate = self.boundaries.declaration
+                && matches!(
+                    statement,
+                    Stmt::Local(_) | Stmt::Item(Item::Const(_) | Item::Static(_))
+                );
+            if layout_candidate || declaration_candidate {
+                let previous_end =
+                    previous.map_or(opening, |before| before.span().byte_range().end);
+                self.inspect(previous_end, previous.is_none(), statement);
+            }
+            if executable {
                 first = false;
             }
             previous = Some(statement);
