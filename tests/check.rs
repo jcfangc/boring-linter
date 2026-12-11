@@ -265,8 +265,7 @@ fn non_utf8_paths_fail_before_any_diagnostic_is_written() {
     fs::write(fixture.0.join(raw), &sample).unwrap();
 
     for format in ["human", "json"] {
-        // The file is discovered through Git. OCI runtime argv is UTF-8;
-        // the mounted worktree must still preserve and reject the raw name.
+        // Git discovery must preserve the raw name until the path check rejects it.
         let output = fixture.run("check", &["--format", format]);
         assert_eq!(output.status.code(), Some(2), "{format}");
         assert!(output.stdout.is_empty(), "{format}: {:?}", output.stdout);
