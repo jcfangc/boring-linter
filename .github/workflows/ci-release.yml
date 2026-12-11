@@ -62,3 +62,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PUBLISHED_SOURCE_SHA: ${{ needs.pin-version.outputs.source_sha }}
         run: python3 "$GITHUB_WORKSPACE/scripts/publish_version.py" release
+      - name: Verify authenticated curl installation from GitHub
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          export BORING_LINTER_INSTALL_DIR="$RUNNER_TEMP/linter-install"
+          installer=$(printf 'Authorization: Bearer %s\n' "$(gh auth token)" | curl -fsSL -H @- -H 'Accept: application/vnd.github.raw+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/contents/scripts/install.sh?ref=$GITHUB_SHA")
+          bash -c "$installer"
+          "$BORING_LINTER_INSTALL_DIR/boring-linter" --version
