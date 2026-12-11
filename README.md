@@ -20,7 +20,7 @@ JSON 配置示例。文件路径相对于配置所在目录，命令行路径相
 
 `LENGTH` 在 401–500 行提示复核单一职责，501 行起默认建议按职责拆分。LF、CRLF 和 CR 都算作换行，CRLF 只算一次。末行没有换行时仍计入。例外理由至少包含一个可见的 Unicode 字母或数字。一次调用的例外适用于该次检查的所有文件，诊断仍显示触发原因、建议和例外理由。若只想豁免一个文件，请单独检查该文件。
 
-退出码为 0 时没有待复核诊断（可能有已豁免诊断），1 表示有待复核诊断，2 表示参数、配置或 I/O 失败。JSON 模式将诊断数组写到 stdout，执行错误写到 stderr。人读诊断转义路径中的控制字符，保证每条诊断只占一行。
+退出码为 0 时没有待复核诊断（可能有已豁免诊断），1 表示有待复核诊断，2 表示参数、配置或 I/O 失败。JSON 模式将诊断数组写到 stdout，执行错误写到 stderr。人读诊断转义路径中的控制字符，保证每条诊断只占一行。人读结果末尾附仓库和反馈链接，支持颜色的终端用浅灰色，重定向或设置 `NO_COLOR` 时使用纯文本。JSON 不带页脚。
 
 开发及构建使用 `cargo test --locked` 和 `cargo build --release --locked`。将 `target/release/boring-linter` 分发到匹配的平台即可运行，源码扫描需要 Git，不需要 Rust 或 Python 工具链。
 
@@ -49,11 +49,24 @@ V0 编码和扫描范围按 [issue #2 的决定](https://github.com/jcfangc/bori
 
 `check-rust-analyzer` 只核对显式传入的 VS Code 设置文件。它接受 JSONC 注释和尾逗号，拒绝重复键，并对照上游规定的值及类型检查 Rust Analyzer、`[rust]` 和监听排除项。无关设置可以保留。它不会读取用户级或更高优先级的设置，也不判断 VS Code 实际生效的配置。
 
-## OCI 镜像
+## 安装和发布
 
-PR 执行原生测试。发往交付分支或 `main` 的提交通过验证后，发布到
-`ghcr.io/jcfangc/boring-linter:sha-<commit>`。独立 runner 按 OCI digest 拉取镜像，使用镜像里的 CLI
-重新跑全部集成用例。只有 `main` 的镜像通过这一轮回拉验收，才推进 `latest`。
+优先从 [GitHub Releases](https://github.com/jcfangc/boring-linter/releases) 下载
+Linux x86-64 二进制压缩包与 SHA256SUMS。把两份文件放在同一目录，运行
+`sha256sum --check SHA256SUMS`，再解包并在 Git 工作树内运行
+`boring-linter check`。不需要 Docker、Rust 或 Python 工具链。
+
+PR 只执行验证，不发布。合入 main 后，流水线从 Cargo.toml 读取版本，
+用 Git tag 将该版本固定到首次发布的提交。GitHub Release 和 GHCR 各自判断
+该版本是否已发布，已发布则跳过，不覆盖资产或镜像。失败可重跑原提交的
+流水线，发布过的渠道不会重发。同一版本的新提交不会取代已固定的提交，
+需要新内容时提升 Cargo 版本。
+
+GitHub Release 先上传草稿并下载校验，使用下载的二进制跑集成用例，再发布。
+OCI 是可选交付，按 digest 回拉并通过同一套测试后才添加版本标签和 latest。
+旧版 v0.1.0 的 OCI 镜像已经发布，不重新构建或推送。
+
+## OCI 镜像
 
 私有包需要先登录 GHCR。用流水线给出的 digest 替换下面的占位符，从 Git 工作树根运行：
 

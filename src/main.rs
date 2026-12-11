@@ -1,5 +1,5 @@
 use std::fs::{self, File};
-use std::io::{self, BufReader, Write};
+use std::io::{self, BufReader, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -86,7 +86,11 @@ fn human_text(text: &str, escape_backslash: bool) -> String {
     result
 }
 
-fn render(mut out: impl Write, format: Format, diagnostics: &[Diagnostic<'_>]) -> io::Result<()> {
+fn render(
+    mut out: io::StdoutLock<'_>,
+    format: Format,
+    diagnostics: &[Diagnostic<'_>],
+) -> io::Result<()> {
     match format {
         Format::Json => {
             serde_json::to_writer(&mut out, diagnostics)?;
@@ -113,7 +117,16 @@ fn render(mut out: impl Write, format: Format, diagnostics: &[Diagnostic<'_>]) -
                 }
                 writeln!(out)?;
             }
-            Ok(())
+            let footer = "Repository: https://github.com/jcfangc/boring-linter  |  Report an issue: https://github.com/jcfangc/boring-linter/issues/new";
+            let color = out.is_terminal()
+                && std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty())
+                && std::env::var_os("TERM")
+                    .is_some_and(|value| value != "dumb" && !value.is_empty());
+            if color {
+                writeln!(out, "\x1b[37m{footer}\x1b[0m")
+            } else {
+                writeln!(out, "{footer}")
+            }
         }
     }
 }
