@@ -56,9 +56,12 @@ enum Command {
             default_value = "blank-line,brace,indentation,keyword"
         )]
         boundaries: Vec<Boundary>,
-        /// Reserved keywords that mark statements or declarations for review.
-        #[arg(long = "comment-keyword", value_delimiter = ',', default_value = "struct,enum,trait,class", value_parser = parse_comment_keyword)]
-        keywords: Vec<String>,
+        /// Rust keywords that mark statements or declarations for review.
+        #[arg(long = "rust-comment-keyword", value_delimiter = ',', default_value = "struct,enum,trait", value_parser = parse_comment_keyword)]
+        rust_keywords: Vec<String>,
+        /// Python keywords that mark statements or declarations for review.
+        #[arg(long = "python-comment-keyword", value_delimiter = ',', default_value = "class", value_parser = parse_comment_keyword)]
+        python_keywords: Vec<String>,
         /// Minimum brace depth. A function body starts at depth one.
         #[arg(long, default_value = "2")]
         brace_depth: NonZeroUsize,
@@ -259,28 +262,38 @@ fn run(command: Command) -> io::Result<bool> {
         Command::CheckIntentComments {
             files,
             boundaries,
-            keywords,
+            rust_keywords,
+            python_keywords,
             brace_depth,
             indent_depth,
             indent_width,
             format,
-        } => run_intent_comments(
-            &files,
-            format,
-            &IntentBoundaries {
+        } => {
+            let keywords_enabled = boundaries.contains(&Boundary::Keyword);
+            let rust = IntentBoundaries {
                 blank_line: boundaries.contains(&Boundary::BlankLine),
                 brace: boundaries.contains(&Boundary::Brace),
                 indentation: boundaries.contains(&Boundary::Indentation),
-                keywords: if boundaries.contains(&Boundary::Keyword) {
-                    keywords
+                keywords: if keywords_enabled {
+                    rust_keywords
                 } else {
                     Vec::new()
                 },
                 brace_depth,
                 indent_depth,
                 indent_width,
-            },
-        ),
+            };
+            let python = IntentBoundaries {
+                brace: false,
+                keywords: if keywords_enabled {
+                    python_keywords
+                } else {
+                    Vec::new()
+                },
+                ..rust.clone()
+            };
+            run_intent_comments(&files, format, &rust, &python)
+        }
         Command::CheckRustAnalyzer { settings, format } => run_rust_analyzer(&settings, format),
         Command::Check {
             files,
@@ -297,12 +310,18 @@ fn run(command: Command) -> io::Result<bool> {
 fn run_intent_comments(
     files: &[PathBuf],
     format: Format,
-    boundaries: &IntentBoundaries,
+    rust_boundaries: &IntentBoundaries,
+    python_boundaries: &IntentBoundaries,
 ) -> io::Result<bool> {
     let worktree = Worktree::discover((!files.is_empty()).then_some(files))?;
     let mut findings = Vec::new();
     for path in &worktree.sources {
         let python = path.extension().is_some_and(|ext| ext == "py");
+        let boundaries = if python {
+            python_boundaries
+        } else {
+            rust_boundaries
+        };
         if python
             && !boundaries.blank_line
             && !boundaries.indentation

@@ -3,6 +3,7 @@ use std::path::Path;
 
 use crate::{Diagnostic, Severity};
 
+#[derive(Clone)]
 pub struct IntentBoundaries {
     pub blank_line: bool,
     pub brace: bool,

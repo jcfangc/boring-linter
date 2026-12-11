@@ -56,7 +56,7 @@ V0 编码和扫描范围按 [issue #2 的决定](https://github.com/jcfangc/bori
 
 - `--boundary blank-line,brace,indentation,keyword` 是默认信号列表，可以只选其中几项。空行需在两条实际语句之间。花括号只适用于 Rust，`--brace-depth` 默认 2，普通函数或方法的主体记为第 1 层。
 - `--indent-depth` 默认 2，`--indent-width` 默认 4 个空格，一个 tab 计为一级。Rust 检查相邻语句的等级变化，Python 检查进入更深语句组时的首句。所有深度和宽度参数均为正整数。
-- `--comment-keyword` 默认 `struct,enum,trait,class`，可以覆盖，例如 `--boundary keyword --comment-keyword enum,class`。Rust 的公开声明由编译器的文档 lint 检查。Python 类的 docstring 也可满足该候选点。
+- `--rust-comment-keyword` 默认 `struct,enum,trait`，`--python-comment-keyword` 默认 `class`。可独立覆盖，例如 `--boundary keyword --rust-comment-keyword enum --python-comment-keyword class`。Rust 的公开声明由编译器的文档 lint 检查。Python 类的 docstring 也可满足该候选点。
 
 `check-rust-docs [Cargo.toml]` 要求 Cargo 启用编译器自带的 `missing_docs`。项目可在 `[lints.rust]` 下设置 `missing_docs = "warn"`、`"deny"` 或 `"forbid"`；工作区也可用 `[workspace.lints.rust]`，成员通过 `[lints] workspace = true` 显式继承。传入工作区根时核对所有成员，传入成员 manifest 时只查该成员。缺失或设置为 `allow` 时报告 `RUST_MISSING_DOCS`，退出码为 1。这个命令用 Cargo 解析工作区配置。运行 `cargo check` 可看到具体哪些公开项缺文档。
 

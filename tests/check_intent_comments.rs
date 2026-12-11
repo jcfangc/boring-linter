@@ -193,7 +193,7 @@ fn custom_keywords_replace_the_defaults_and_match_real_declarations() {
         &[
             "--boundary",
             "keyword",
-            "--comment-keyword",
+            "--rust-comment-keyword",
             "const,static",
             "--format",
             "json",
@@ -270,7 +270,7 @@ fn python_class_keywords_accept_comments_and_docstrings() {
     for (keywords, expected) in [(None, 2), (Some("def,struct"), 14)] {
         let mut args = vec!["--boundary", "keyword", "--format", "json"];
         if let Some(keywords) = keywords {
-            args.extend(["--comment-keyword", keywords]);
+            args.extend(["--python-comment-keyword", keywords]);
         }
         let result = fixture.run("check-intent-comments", &args);
         assert_eq!(result.status.code(), Some(1), "{:?}", result.stderr);
@@ -310,4 +310,37 @@ fn python_layout_hints_use_suites_and_actual_statement_gaps() {
         &["--boundary", "brace", "--format", "json"],
     );
     assert_eq!(braces.status.code(), Some(0));
+}
+
+#[test]
+fn overriding_rust_keywords_leaves_python_defaults_in_effect() {
+    let fixture = Fixture::new("intent-language-keywords");
+    fixture.write("example.rs", "struct Data;\nfn f() {\n    return;\n}\n");
+    fixture.write(
+        "example.py",
+        "class Data:\n    def f(self):\n        return\n",
+    );
+    let result = fixture.run(
+        "check-intent-comments",
+        &[
+            "--boundary",
+            "keyword",
+            "--rust-comment-keyword",
+            "return",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(result.status.code(), Some(1));
+    let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+    let positions: Vec<_> = findings
+        .iter()
+        .map(|item| {
+            (
+                item["path"].as_str().unwrap(),
+                item["line"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(positions, [("example.py", 1), ("example.rs", 3)]);
 }
