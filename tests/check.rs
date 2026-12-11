@@ -50,7 +50,8 @@ fn config_order_formats_and_visible_exemptions() {
     assert!(data[0]["path"].as_str().unwrap().ends_with("a.rs"));
     assert!(data[1]["path"].as_str().unwrap().ends_with("z.rs"));
     let human = String::from_utf8(human.stdout).unwrap();
-    assert_eq!(human.lines().count(), data.len());
+    assert_eq!(human.lines().count(), data.len() + 1);
+    assert!(human.lines().last().unwrap().ends_with("/issues/new"));
     for (line, item) in human.lines().zip(data) {
         let escaped_path = item["path"].as_str().unwrap().replace('\\', "\\\\");
         assert!(line.contains(&escaped_path));
@@ -203,10 +204,30 @@ fn filename_with_newline_cannot_forge_a_human_diagnostic() {
     let rendered = String::from_utf8(human.stdout).unwrap();
     assert_eq!(
         rendered.lines().count(),
-        1,
+        2,
         "ambiguous output: {rendered:?}"
     );
     assert!(rendered.contains("real.rs\\nforged.rs"));
+}
+
+#[test]
+fn clean_human_output_ends_with_plain_feedback_links_without_changing_json() {
+    let fixture = Fixture::new("feedback-footer");
+    fixture.write("clean.rs", "// short\n");
+    let human = fixture.run("check", &[]);
+    assert_eq!(human.status.code(), Some(0));
+    assert!(human.stderr.is_empty());
+    assert!(!human.stdout.contains(&0x1b));
+    let output = String::from_utf8(human.stdout).unwrap();
+    assert_eq!(output.lines().count(), 1);
+    assert!(output.contains("Repository: https://github.com/jcfangc/boring-linter"));
+    assert!(
+        output
+            .trim_end()
+            .ends_with("https://github.com/jcfangc/boring-linter/issues/new")
+    );
+    let json = fixture.run("check", &["--format", "json"]);
+    assert_eq!(json.stdout, b"[]\n");
 }
 
 #[test]
