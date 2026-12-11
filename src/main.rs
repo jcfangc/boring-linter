@@ -6,14 +6,18 @@ use std::process::ExitCode;
 
 use boring_linter::general::{IntentBoundaries, LENGTH_RULE, check_commit_body, check_length};
 use boring_linter::git_worktree::Worktree;
-use boring_linter::rust::{
-    DatabaseConfig, check_intent_comments, check_operation, check_rust_analyzer,
-};
+use boring_linter::rust::{DatabaseConfig, check_operation, check_rust_analyzer};
 use boring_linter::{Config, Diagnostic, Severity};
 use clap::{Parser, Subcommand, ValueEnum};
 
+mod funcs_for_intent_comments_cli;
+mod funcs_for_python_types_cli;
+use funcs_for_intent_comments_cli::run_intent_comments;
 mod funcs_for_rust_docs_cli;
+mod funcs_for_rust_layout_cli;
+use funcs_for_python_types_cli::run_python_types;
 use funcs_for_rust_docs_cli::run_rust_docs;
+use funcs_for_rust_layout_cli::run_rust_layout;
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -38,6 +42,18 @@ enum Boundary {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Check the owner type declared by Rust type_*.rs files.
+    CheckRustLayout {
+        files: Vec<PathBuf>,
+        #[arg(long, value_enum, default_value = "human")]
+        format: Format,
+    },
+    /// Check Python source for type suppression directives.
+    CheckPythonTypes {
+        files: Vec<PathBuf>,
+        #[arg(long, value_enum, default_value = "human")]
+        format: Format,
+    },
     /// Require Cargo configuration to enable the native Rust missing_docs lint.
     CheckRustDocs {
         #[arg(default_value = "Cargo.toml")]
@@ -258,6 +274,8 @@ fn run_rust_analyzer(path: &Path, format: Format) -> io::Result<bool> {
 
 fn run(command: Command) -> io::Result<bool> {
     match command {
+        Command::CheckRustLayout { files, format } => run_rust_layout(&files, format),
+        Command::CheckPythonTypes { files, format } => run_python_types(&files, format),
         Command::CheckRustDocs { manifest, format } => run_rust_docs(&manifest, format),
         Command::CheckIntentComments {
             files,
@@ -305,47 +323,6 @@ fn run(command: Command) -> io::Result<bool> {
         Command::CheckCommit { message, format } => run_commit(&message, format),
         Command::CheckDb { manifest, format } => run_db(&manifest, format),
     }
-}
-
-fn run_intent_comments(
-    files: &[PathBuf],
-    format: Format,
-    rust_boundaries: &IntentBoundaries,
-    python_boundaries: &IntentBoundaries,
-) -> io::Result<bool> {
-    let worktree = Worktree::discover((!files.is_empty()).then_some(files))?;
-    let mut findings = Vec::new();
-    for path in &worktree.sources {
-        let python = path.extension().is_some_and(|ext| ext == "py");
-        let boundaries = if python {
-            python_boundaries
-        } else {
-            rust_boundaries
-        };
-        if python
-            && !boundaries.blank_line
-            && !boundaries.indentation
-            && boundaries.keywords.is_empty()
-        {
-            continue;
-        }
-        let full_path = worktree.root.join(path);
-        let checked = (|| {
-            validate_file(&full_path)?;
-            let source = fs::read_to_string(full_path)?;
-            if python {
-                boring_linter::python::check_intent_comments(path, &source, boundaries)
-                    .map_err(io::Error::other)
-            } else {
-                check_intent_comments(path, &source, boundaries).map_err(io::Error::other)
-            }
-        })();
-        findings.extend(
-            checked.map_err(|error| io::Error::other(format!("{}: {error}", human_path(path))))?,
-        );
-    }
-    render(io::stdout().lock(), format, &findings)?;
-    Ok(!findings.is_empty())
 }
 
 fn run_check(

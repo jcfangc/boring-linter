@@ -12,3 +12,6 @@ pub use funcs_for_intent_comments::check_intent_comments;
 
 mod funcs_for_doc_policy;
 pub use funcs_for_doc_policy::manifests_missing_docs;
+
+mod funcs_for_layout;
+pub use funcs_for_layout::{check_type_layout, is_type_owner};

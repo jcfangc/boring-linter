@@ -7,6 +7,7 @@ boring-linter --version
 boring-linter check --format json
 boring-linter check src/main.rs src/lib.rs
 boring-linter check-intent-comments src/main.rs
+boring-linter check-python-types --format json
 boring-linter check --config boring-linter.json --format json
 boring-linter check src/generated.rs --exempt LENGTH --reason '拆分会破坏生成表的可读性'
 boring-linter check-commit /path/to/message.txt --format json
@@ -49,6 +50,26 @@ V0 编码和扫描范围按 [issue #2 的决定](https://github.com/jcfangc/bori
 只有明确声明了外部静态 SQL，`DB_SQL` 才检查它是否是工作树内与实现同目录、同文件名的普通 `.sql` 文件。这是存在性检查，实际存在但被 Git 忽略的文件也可以满足它。不检查 SQL 内容，也不把 `.sql` 纳入默认源码扫描。
 
 `check-rust-analyzer` 只核对显式传入的 VS Code 设置文件。它接受 JSONC 注释和尾逗号，拒绝重复键，并对照上游规定的值及类型检查 Rust Analyzer、`[rust]` 和监听排除项。无关设置可以保留。它不会读取用户级或更高优先级的设置，也不判断 VS Code 实际生效的配置。
+
+### Rust 类型归属文件
+
+`check-rust-layout [FILES]...` 检查采用 `type_*.rs` 命名约定的 Rust 源码。文件中应有顶层
+PascalCase 类型定义，转成 snake_case 后与文件名后缀一致。例如，`HTTPClient` 对应
+`type_http_client.rs`。顶层宏调用可能生成归属类型，这类文件缺少可见定义时保留为未知。
+此检查的输入角色由文件名前缀声明，普通模块不参与判断。
+
+同一检查还核对归属文件中的直接 `#[cfg(test)] mod tests_for_…` 声明。比如
+`type_cart.rs` 中声明的 `tests_for_save` 应放在 `type_cart/tests_for_save.rs`。
+同样，归属文件中无条件声明的 `impls_for_totals` 应放在
+`type_cart/impls_for_totals.rs`。
+使用 `#[path]`、`cfg_attr` 或更复杂条件的声明留给 Cargo。
+
+### Python 类型忽略指令
+
+`check-python-types [FILES]...` 仅检查 Git 工作树范围内的 Python 源码。它根据 Python 词法识别
+`# type: ignore` 和 `# pyright: ignore`，包括带诊断代码列表的指令。字符串中的示例和
+`# type: int` 等类型注释可以保留。发现指令时报告 `PYTHON_TYPE_IGNORE` 并退出 1，
+遇到读取、编码或词法错误时退出 2。
 
 ### 意图注释和 Rust 文档
 
