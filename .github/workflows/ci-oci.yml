@@ -1,0 +1,91 @@
+name: CI and OCI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, delivery/oci-v0]
+
+permissions:
+  contents: read
+
+env:
+  OCI_IMAGE_NAME: ghcr.io/jcfangc/boring-linter
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: rustup toolchain install 1.92 --profile minimal --component rustfmt --component clippy
+      - run: cargo +1.92 fmt --check
+      - run: cargo +1.92 test --locked
+      - run: cargo +1.92 clippy --locked --all-targets -- -D warnings
+
+  publish:
+    if: github.event_name == 'push'
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.digest.outputs.reference }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Authenticate to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printenv GHCR_TOKEN | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Build and publish the commit image
+        run: |
+          docker buildx build --platform linux/amd64 \
+            --provenance=false --sbom=false \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$OCI_IMAGE_NAME:sha-$GITHUB_SHA" \
+            --output type=registry,oci-mediatypes=true \
+            --metadata-file "$RUNNER_TEMP/oci.json" .
+      - name: Record published digest
+        id: digest
+        run: python3 scripts/oci_metadata.py "$RUNNER_TEMP/oci.json"
+
+  verify-oci:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    env:
+      BORING_LINTER_OCI_IMAGE: ${{ needs.publish.outputs.image }}
+    steps:
+      - uses: actions/checkout@v6
+      - run: rustup toolchain install 1.92 --profile minimal
+      - name: Pull the published image by digest on a fresh runner
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printenv GHCR_TOKEN | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker pull "$BORING_LINTER_OCI_IMAGE"
+          docker image inspect --format '{{json .RepoDigests}}' "$BORING_LINTER_OCI_IMAGE"
+          docker run --rm --pull=never --network=none "$BORING_LINTER_OCI_IMAGE" --version
+      - name: Run the complete acceptance suite with the pulled CLI
+        env:
+          BORING_LINTER_TEST_RUNNER: ${{ github.workspace }}/scripts/run_oci_case.py
+        run: cargo +1.92 test --locked --tests
+
+  promote:
+    if: github.ref == 'refs/heads/main'
+    needs: [publish, verify-oci]
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    env:
+      PUBLISHED_IMAGE: ${{ needs.publish.outputs.image }}
+    steps:
+      - name: Promote only the tested main image to latest
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printenv GHCR_TOKEN | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create --prefer-index=false --tag "$OCI_IMAGE_NAME:latest" "$PUBLISHED_IMAGE"

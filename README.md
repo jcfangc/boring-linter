@@ -1,0 +1,73 @@
+# boring-linter
+
+将 [AGENTS.md](https://github.com/jcfangc/agents-md/blob/main/AGENTS.md) 中可判定的条款变成可在本地和 CI 运行的 Rust CLI 检查。V0 对应上游 blob `40b9136c9ee7d967c87096faecf4301265e5280f`。规则覆盖和仍需人工判断的内容见 [ROADMAP.md](ROADMAP.md)。
+
+```sh
+boring-linter --version
+boring-linter check --format json
+boring-linter check src/main.rs src/lib.rs
+boring-linter check --config boring-linter.json --format json
+boring-linter check src/generated.rs --exempt LENGTH --reason '拆分会破坏生成表的可读性'
+boring-linter check-commit /path/to/message.txt --format json
+boring-linter check-rust-analyzer .vscode/settings.json --format json
+```
+
+JSON 配置示例。文件路径相对于配置所在目录，命令行路径相对于当前目录。两者可合用，指定时只从 Git 发现的源码中筛选这些文件，按路径排序和去重。未指定时，检查当前 Git 工作树中已跟踪及未跟踪但未被 Git 忽略的普通 .rs 和 .py 文件。被忽略的未跟踪文件、符号链接、.git 元数据和其他后缀不扫描。只有纳入检查的文件才要求 UTF-8，UTF-8 BOM 不计入内容。不合法的源码编码或诊断路径返回退出码 2，stdout 不输出诊断。
+
+```json
+{"files":["src/main.rs","src/lib.rs"]}
+```
+
+`LENGTH` 在 401–500 行提示复核单一职责，501 行起默认建议按职责拆分。LF、CRLF 和 CR 都算作换行，CRLF 只算一次。末行没有换行时仍计入。例外理由至少包含一个可见的 Unicode 字母或数字。一次调用的例外适用于该次检查的所有文件，诊断仍显示触发原因、建议和例外理由。若只想豁免一个文件，请单独检查该文件。
+
+退出码为 0 时没有待复核诊断（可能有已豁免诊断），1 表示有待复核诊断，2 表示参数、配置或 I/O 失败。JSON 模式将诊断数组写到 stdout，执行错误写到 stderr。人读诊断转义路径中的控制字符，保证每条诊断只占一行。
+
+开发及构建使用 `cargo test --locked` 和 `cargo build --release --locked`。将 `target/release/boring-linter` 分发到匹配的平台即可运行，源码扫描需要 Git，不需要 Rust 或 Python 工具链。
+
+V0 编码和扫描范围按 [issue #2 的决定](https://github.com/jcfangc/boring-linter/issues/2#issuecomment-7620974341) 执行。跨语言规则归入 general，特定语言规则分别归入 rust 或 python。当前只校验字节是否为有效 UTF-8，不推断其原始编码。例如，无 BOM 的其他编码也可能恰好形成有效 UTF-8 字节。
+
+`check-commit` 用 `COMMIT_BODY` 检查显式传入的 UTF-8 提交消息（已清理，不含编辑器模板注释）。第一行是标题，正文按顺序包含 `Abstraction`、`Algorithm`、`Organization` 和 `Invariant`。每节可以写成 `Algorithm: Unchanged` 或从 `## Algorithm` 开始在后续行写内容。围栏代码中的标签不算章节，末尾独立的常见 Git trailer 块不算正文。检查只验证顺序和内容是否为空，不验证证据是否真实，也不代替审查员。
+
+`check-db db.json --format json` 只检查清单显式声明的 Rust 数据库操作。清单中的路径相对于 Git 工作树根，`source_root` 和 `test_root` 可省略，默认为 `src` 和 `tests`。
+
+```json
+{
+  "operations": [
+    {
+      "path": "src/databases/mutation/accounts__audit__entries/save.rs",
+      "kind": "mutation",
+      "relations": ["audit__entries", "accounts"],
+      "static_sql": "src/databases/mutation/accounts__audit__entries/save.sql"
+    }
+  ]
+}
+```
+
+`DB_PATH` 根据声明的种类和关系名检查路径。关系名去重、按字典序排序后再用双下划线连接，关系名本身可以包含双下划线。路径合规时，`DB_TEST` 检查 `tests/databases/mutation/accounts__audit__entries/save.rs` 这样的镜像文件是否在 Git 源码范围内。此命令只看路径，不读取源码，不从 SQL 推断读写集合，也不证明 Cargo 运行了镜像测试。
+
+只有明确声明了外部静态 SQL，`DB_SQL` 才检查它是否是工作树内与实现同目录、同文件名的普通 `.sql` 文件。这是存在性检查，实际存在但被 Git 忽略的文件也可以满足它。不检查 SQL 内容，也不把 `.sql` 纳入默认源码扫描。
+
+`check-rust-analyzer` 只核对显式传入的 VS Code 设置文件。它接受 JSONC 注释和尾逗号，拒绝重复键，并对照上游规定的值及类型检查 Rust Analyzer、`[rust]` 和监听排除项。无关设置可以保留。它不会读取用户级或更高优先级的设置，也不判断 VS Code 实际生效的配置。
+
+## OCI 镜像
+
+PR 执行原生测试。发往交付分支或 `main` 的提交通过验证后，发布到
+`ghcr.io/jcfangc/boring-linter:sha-<commit>`。独立 runner 按 OCI digest 拉取镜像，使用镜像里的 CLI
+重新跑全部集成用例。只有 `main` 的镜像通过这一轮回拉验收，才推进 `latest`。
+
+私有包需要先登录 GHCR。用流水线给出的 digest 替换下面的占位符，从 Git 工作树根运行：
+
+```sh
+docker pull ghcr.io/jcfangc/boring-linter@sha256:<digest>
+docker run --rm --user "$(id -u):$(id -g)" \
+  --mount "type=bind,source=$PWD,target=/work,readonly" \
+  ghcr.io/jcfangc/boring-linter@sha256:<digest> check --format json
+```
+
+本地也可用同一镜像跑集成测试：
+
+```sh
+BORING_LINTER_OCI_IMAGE=ghcr.io/jcfangc/boring-linter@sha256:<digest> \
+BORING_LINTER_TEST_RUNNER="$PWD/scripts/run_oci_case.py" \
+cargo test --locked --tests
+```
