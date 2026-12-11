@@ -58,6 +58,7 @@ class PublicationTests(unittest.TestCase):
             patch.object(publication, "make_archive") as build,
             patch.object(publication, "verify_download") as verify,
             patch.object(publication, "published_assets") as delivered,
+            patch.object(publication, "upload_asset") as upload,
             patch.object(publication, "run") as run,
         ):
             publication.publish_release(tag)
@@ -65,18 +66,25 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(verify.call_count, 2)
         delivered.assert_called_once()
         commands = [entry.args for entry in run.call_args_list]
-        self.assertEqual(len(commands), 2)
-        self.assertEqual(commands[0][:4], ("gh", "release", "upload", tag))
-        self.assertEqual(Path(commands[0][4]).name, "SHA256SUMS")
-        self.assertEqual(commands[1][:5], ("gh", "api", "--method", "PATCH", "repos/jcfangc/boring-linter/releases/42"))
+        upload.assert_called_once()
+        self.assertEqual(upload.call_args.args[1].name, "SHA256SUMS")
+        self.assertEqual(len(commands), 1)
+        self.assertEqual(commands[0][:5], ("gh", "api", "--method", "PATCH", "repos/jcfangc/boring-linter/releases/42"))
 
-    def test_existing_pin_blocks_a_new_commit_with_same_version(self) -> None:
+    def test_existing_pin_reuses_the_original_commit(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "out"
-            with patch.dict("os.environ", ENV | {"GITHUB_OUTPUT": str(output)}), patch.object(publication, "capture", side_effect=['[{"ref":"refs/tags/v0.1.1"}]', "old"]), patch.object(publication, "run") as run:
+            pinned = "1" * 40
+            with patch.dict("os.environ", ENV | {"GITHUB_OUTPUT": str(output)}), patch.object(publication, "capture", side_effect=['[{"ref":"refs/tags/v0.1.1"}]', pinned]), patch.object(publication, "run") as run:
                 publication.pin_version("v0.1.1")
-            self.assertEqual(output.read_text(), "publish=false\n")
+            self.assertEqual(output.read_text(), f"source_sha={pinned}\n")
         run.assert_not_called()
+
+    def test_github_temporary_draft_tag_is_discovered_by_title(self) -> None:
+        draft = {"draft": True, "id": 42, "tag_name": "untagged-123", "name": "v0.1.1"}
+        unrelated = {"draft": True, "id": 43, "tag_name": "untagged-456", "name": "v0.1.0"}
+        with patch.object(publication, "capture", return_value=publication.json.dumps([[unrelated, draft]])):
+            self.assertEqual(publication.release_record("owner/repo", "v0.1.1"), draft)
 
     def test_registry_requires_definite_absence_before_push(self) -> None:
         ref = f"{IMAGE}:v0.1.1"

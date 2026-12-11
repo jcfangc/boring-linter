@@ -11,6 +11,8 @@ import subprocess
 import tarfile
 import tempfile
 import tomllib
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 LEGACY_OCI = {
@@ -25,6 +27,9 @@ def run(*args: str, env: dict[str, str] | None = None) -> None:
 
 def capture(*args: str) -> str:
     return subprocess.check_output(args, text=True).strip()
+
+def source_sha() -> str:
+    return os.environ.get("PUBLISHED_SOURCE_SHA") or os.environ["GITHUB_SHA"]
 
 
 def version() -> str:
@@ -86,7 +91,7 @@ def publish_oci(tag: str) -> None:
             raise RuntimeError(f"previously published OCI image unavailable: {reference}")
         summary(f"OCI {tag} was published before version tags at {reference}; skipped.")
         return
-    sha = os.environ["GITHUB_SHA"]
+    sha = source_sha()
     candidate = f"{image}:sha-{sha}"
     digest = image_digest(candidate)
     if digest is None:
@@ -113,7 +118,11 @@ def publish_oci(tag: str) -> None:
 
 def release_record(repo: str, tag: str) -> dict[str, object] | None:
     records = json.loads(capture("gh", "api", "--paginate", "--slurp", f"repos/{repo}/releases?per_page=100"))
-    matches = [item for page in records for item in page if item["tag_name"] == tag]
+    matches = [
+        item for page in records for item in page
+        if item["tag_name"] == tag
+        or (item["draft"] and item["tag_name"].startswith("untagged-") and item["name"] == tag)
+    ]
     if len(matches) > 1:
         raise RuntimeError(f"multiple GitHub release records found for {tag}")
     return matches[0] if matches else None
@@ -142,6 +151,29 @@ def download_asset(repo: str, asset: dict[str, object], location: Path) -> None:
             ["gh", "api", "-H", "Accept: application/octet-stream", f"repos/{repo}/releases/assets/{asset['id']}"],
             stdout=output, check=True,
         )
+
+def upload_asset(record: dict[str, object], asset: Path) -> None:
+    template = record["upload_url"]
+    if not isinstance(template, str):
+        raise ValueError("release upload URL must be a string")
+    base = template.split("{", 1)[0]
+    parsed = urllib.parse.urlsplit(base)
+    if parsed.scheme != "https" or parsed.netloc != "uploads.github.com":
+        raise ValueError("unexpected GitHub asset upload host")
+    url = base + "?" + urllib.parse.urlencode({"name": asset.name})
+    request = urllib.request.Request(
+        url,
+        data=asset.read_bytes(),
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+            "Content-Type": "application/octet-stream",
+            "Accept": "application/vnd.github+json",
+        },
+    )
+    with urllib.request.urlopen(request, timeout=120) as response:
+        if response.status != 201:
+            raise RuntimeError(f"unexpected GitHub asset upload response: {response.status}")
 
 
 def verify_download(directory: Path, bundle: Path, tag: str) -> None:
@@ -175,7 +207,7 @@ def published_assets(repo: str, tag: str, folder: Path, filename: str) -> None:
 
 def publish_release(tag: str) -> None:
     repo = os.environ["GITHUB_REPOSITORY"]
-    sha = os.environ["GITHUB_SHA"]
+    sha = source_sha()
     filename = f"boring-linter-{tag}-x86_64-unknown-linux-gnu.tar.gz"
     record = release_record(repo, tag)
     if record and record["draft"] is False:
@@ -208,7 +240,7 @@ def publish_release(tag: str) -> None:
         verify_download(folder, bundle, tag)
         for asset in (bundle, sums):
             if asset.name not in existing:
-                run("gh", "release", "upload", tag, str(asset), "--repo", repo)
+                upload_asset(record, asset)
         # Download the actual uploaded assets before exposing the draft.
         draft = folder / "draft-download"
         draft.mkdir()
@@ -217,7 +249,8 @@ def publish_release(tag: str) -> None:
         for name in (filename, "SHA256SUMS"):
             download_asset(repo, assets[name], draft / name)
         verify_download(draft, draft / filename, tag)
-        run("gh", "api", "--method", "PATCH", f"repos/{repo}/releases/{record['id']}", "-F", "draft=false", "--silent")
+        run("gh", "api", "--method", "PATCH", f"repos/{repo}/releases/{record['id']}",
+            "-f", f"tag_name={tag}", "-F", "draft=false", "--silent")
         delivered = folder / "published-download"
         delivered.mkdir()
         published_assets(repo, tag, delivered, filename)
@@ -232,11 +265,12 @@ def pin_version(tag: str) -> None:
     if not any(match["ref"] == ref for match in matches):
         run("gh", "api", "--method", "POST", f"repos/{repo}/git/refs", "-f", f"ref={ref}", "-f", f"sha={sha}", "--silent")
     pinned = capture("gh", "api", f"repos/{repo}/commits/{tag}", "--jq", ".sha")
-    publish = pinned == sha
-    if not publish:
-        summary(f"{tag} is pinned to {pinned}, not {sha}. No publication; bump the Cargo version for a new release.")
+    if not re.fullmatch(r"[0-9a-f]{40}", pinned):
+        raise RuntimeError(f"invalid pinned commit: {pinned!r}")
+    if pinned != sha:
+        summary(f"{tag} remains pinned to {pinned}. Reuse that source for any unfinished publication.")
     with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
-        output.write(f"publish={'true' if publish else 'false'}\n")
+        output.write(f"source_sha={pinned}\n")
 
 
 def main() -> None:
