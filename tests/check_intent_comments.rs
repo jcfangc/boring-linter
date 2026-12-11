@@ -21,7 +21,7 @@ fn checks_nested_block_candidates_and_ignores_comments_in_literals() {
             "}\r\n",
         ),
     );
-    fixture.write("ignored.py", [0xff]);
+    fixture.write("ignored.txt", [0xff]);
 
     let result = fixture.run("check-intent-comments", &["--format", "json"]);
     assert_eq!(result.status.code(), Some(1), "{:?}", result.stderr);
@@ -173,7 +173,7 @@ fn brace_and_indentation_thresholds_can_be_set_independently() {
 }
 
 #[test]
-fn declaration_signal_marks_only_real_local_declarations() {
+fn custom_keywords_replace_the_defaults_and_match_real_declarations() {
     let fixture = Fixture::new("intent-declarations");
     fixture.write(
         "declarations.rs",
@@ -190,7 +190,14 @@ fn declaration_signal_marks_only_real_local_declarations() {
     );
     let result = fixture.run(
         "check-intent-comments",
-        &["--boundary", "declaration", "--format", "json"],
+        &[
+            "--boundary",
+            "keyword",
+            "--comment-keyword",
+            "const,static",
+            "--format",
+            "json",
+        ],
     );
     assert_eq!(result.status.code(), Some(1));
     let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
@@ -198,7 +205,109 @@ fn declaration_signal_marks_only_real_local_declarations() {
         .iter()
         .map(|item| item["line"].as_u64().unwrap())
         .collect();
-    assert_eq!(lines, [4, 7]);
+    assert_eq!(lines, [1, 7]);
     let default = fixture.run("check-intent-comments", &["--format", "json"]);
     assert_eq!(default.status.code(), Some(0));
+}
+
+#[test]
+fn rust_type_declarations_accept_their_own_documentation() {
+    let fixture = Fixture::new("intent-rust-types");
+    fixture.write(
+        "types.rs",
+        concat!(
+            "//! The module comment applies to the module.\n",
+            "struct Record;\n",
+            "\n",
+            "/// Represents a committed or pending transaction.\n",
+            "enum State { Pending, Committed }\n",
+            "\n",
+            "mod nested {\n",
+            "    trait Load {}\n",
+            "}\n",
+            "\n",
+            "fn local() {\n",
+            "    let _ordinary = 1;\n",
+            "    struct Local;\n",
+            "}\n",
+            "pub struct PublicApi;\n",
+        ),
+    );
+    let result = fixture.run(
+        "check-intent-comments",
+        &["--boundary", "keyword", "--format", "json"],
+    );
+    assert_eq!(result.status.code(), Some(1), "{:?}", result.stderr);
+    let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+    let lines: Vec<u64> = findings
+        .iter()
+        .map(|item| item["line"].as_u64().unwrap())
+        .collect();
+    assert_eq!(lines, [2, 8, 13]);
+}
+
+#[test]
+fn python_class_keywords_accept_comments_and_docstrings() {
+    let fixture = Fixture::new("intent-python-keywords");
+    fixture.write(
+        "types.py",
+        concat!(
+            "# coding: utf-8\r\n",
+            "class Record:\r\n",
+            "    pass\r\n\r\n",
+            "class State(Enum):\r\n",
+            "    \"\"\"Describe which transaction states can be stored.\"\"\"\r\n\r\n",
+            "# Explain why this abstract interface exists.\r\n",
+            "@runtime_checkable\r\n",
+            "class Handler(Protocol):\r\n",
+            "    pass\r\n\r\n",
+            "struct = \"class inside a string\"\r\n",
+            "def helper():\r\n",
+            "    pass\r\n",
+            "classé = 123\r\n",
+        ),
+    );
+    for (keywords, expected) in [(None, 2), (Some("def,struct"), 14)] {
+        let mut args = vec!["--boundary", "keyword", "--format", "json"];
+        if let Some(keywords) = keywords {
+            args.extend(["--comment-keyword", keywords]);
+        }
+        let result = fixture.run("check-intent-comments", &args);
+        assert_eq!(result.status.code(), Some(1), "{:?}", result.stderr);
+        let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert_eq!(findings[0]["rule"], "PYTHON_INTENT_COMMENT");
+        assert_eq!(findings[0]["line"], expected);
+    }
+}
+
+#[test]
+fn python_layout_hints_use_suites_and_actual_statement_gaps() {
+    let fixture = Fixture::new("intent-python-layout");
+    fixture.write(
+        "layout.py",
+        concat!(
+            "def run():\n",
+            "    if ready:\n",
+            "        # Explain the format for the first request.\n",
+            "        text = \"\"\"begin\n\nend\"\"\"\n",
+            "        send(text)\n\n",
+            "        finish()\n",
+            "    else:\n",
+            "        recover()\n",
+        ),
+    );
+    let result = fixture.run("check-intent-comments", &["--format", "json"]);
+    assert_eq!(result.status.code(), Some(1), "{:?}", result.stderr);
+    let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+    let lines: Vec<u64> = findings
+        .iter()
+        .map(|item| item["line"].as_u64().unwrap())
+        .collect();
+    assert_eq!(lines, [9, 11]);
+    let braces = fixture.run(
+        "check-intent-comments",
+        &["--boundary", "brace", "--format", "json"],
+    );
+    assert_eq!(braces.status.code(), Some(0));
 }

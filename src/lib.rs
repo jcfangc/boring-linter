@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod general;
 pub mod git_worktree;
+pub mod python;
 pub mod rust;
 
 #[derive(Deserialize)]
@@ -17,6 +18,7 @@ pub struct Config {
 pub enum Severity {
     Review,
     Exempt,
+    Error,
 }
 
 impl Severity {
@@ -24,6 +26,7 @@ impl Severity {
         match self {
             Self::Review => "review",
             Self::Exempt => "exempt",
+            Self::Error => "error",
         }
     }
 }

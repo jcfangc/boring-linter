@@ -78,3 +78,6 @@ pub fn check_length<'a>(
 
 mod funcs_for_commit_body;
 pub use funcs_for_commit_body::check_commit_body;
+
+pub(crate) mod type_intent_boundaries;
+pub use type_intent_boundaries::IntentBoundaries;

@@ -8,4 +8,7 @@ mod funcs_for_rust_analyzer;
 pub use funcs_for_rust_analyzer::check_rust_analyzer;
 
 mod funcs_for_intent_comments;
-pub use funcs_for_intent_comments::{IntentBoundaries, check_intent_comments};
+pub use funcs_for_intent_comments::check_intent_comments;
+
+mod funcs_for_doc_policy;
+pub use funcs_for_doc_policy::manifests_missing_docs;

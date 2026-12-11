@@ -4,13 +4,16 @@ use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use boring_linter::general::{LENGTH_RULE, check_commit_body, check_length};
+use boring_linter::general::{IntentBoundaries, LENGTH_RULE, check_commit_body, check_length};
 use boring_linter::git_worktree::Worktree;
 use boring_linter::rust::{
-    DatabaseConfig, IntentBoundaries, check_intent_comments, check_operation, check_rust_analyzer,
+    DatabaseConfig, check_intent_comments, check_operation, check_rust_analyzer,
 };
 use boring_linter::{Config, Diagnostic, Severity};
 use clap::{Parser, Subcommand, ValueEnum};
+
+mod funcs_for_rust_docs_cli;
+use funcs_for_rust_docs_cli::run_rust_docs;
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -30,12 +33,19 @@ enum Boundary {
     BlankLine,
     Brace,
     Indentation,
-    Declaration,
+    Keyword,
 }
 
 #[derive(Subcommand)]
 enum Command {
-    /// Review Rust logic block candidates for preceding intent comments.
+    /// Require Cargo configuration to enable the native Rust missing_docs lint.
+    CheckRustDocs {
+        #[arg(default_value = "Cargo.toml")]
+        manifest: PathBuf,
+        #[arg(long, value_enum, default_value = "human")]
+        format: Format,
+    },
+    /// Review Rust and Python logic block candidates for preceding intent comments.
     CheckIntentComments {
         files: Vec<PathBuf>,
         /// Candidate boundary signals to use.
@@ -43,9 +53,12 @@ enum Command {
             long = "boundary",
             value_enum,
             value_delimiter = ',',
-            default_value = "blank-line,brace,indentation"
+            default_value = "blank-line,brace,indentation,keyword"
         )]
         boundaries: Vec<Boundary>,
+        /// Reserved keywords that mark statements or declarations for review.
+        #[arg(long = "comment-keyword", value_delimiter = ',', default_value = "struct,enum,trait,class", value_parser = parse_comment_keyword)]
+        keywords: Vec<String>,
         /// Minimum brace depth. A function body starts at depth one.
         #[arg(long, default_value = "2")]
         brace_depth: NonZeroUsize,
@@ -88,6 +101,18 @@ enum Command {
         #[arg(long, requires = "exempt")]
         reason: Option<String>,
     },
+}
+
+fn parse_comment_keyword(word: &str) -> Result<String, String> {
+    let mut bytes = word.bytes();
+    if bytes
+        .next()
+        .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+        && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    {
+        return Ok(word.to_owned());
+    }
+    Err("expected one keyword, or a comma-separated list of keywords".into())
 }
 
 fn configured_files(path: &Path) -> io::Result<Vec<PathBuf>> {
@@ -230,9 +255,11 @@ fn run_rust_analyzer(path: &Path, format: Format) -> io::Result<bool> {
 
 fn run(command: Command) -> io::Result<bool> {
     match command {
+        Command::CheckRustDocs { manifest, format } => run_rust_docs(&manifest, format),
         Command::CheckIntentComments {
             files,
             boundaries,
+            keywords,
             brace_depth,
             indent_depth,
             indent_width,
@@ -244,7 +271,11 @@ fn run(command: Command) -> io::Result<bool> {
                 blank_line: boundaries.contains(&Boundary::BlankLine),
                 brace: boundaries.contains(&Boundary::Brace),
                 indentation: boundaries.contains(&Boundary::Indentation),
-                declaration: boundaries.contains(&Boundary::Declaration),
+                keywords: if boundaries.contains(&Boundary::Keyword) {
+                    keywords
+                } else {
+                    Vec::new()
+                },
                 brace_depth,
                 indent_depth,
                 indent_width,
@@ -270,16 +301,25 @@ fn run_intent_comments(
 ) -> io::Result<bool> {
     let worktree = Worktree::discover((!files.is_empty()).then_some(files))?;
     let mut findings = Vec::new();
-    for path in worktree
-        .sources
-        .iter()
-        .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
-    {
+    for path in &worktree.sources {
+        let python = path.extension().is_some_and(|ext| ext == "py");
+        if python
+            && !boundaries.blank_line
+            && !boundaries.indentation
+            && boundaries.keywords.is_empty()
+        {
+            continue;
+        }
         let full_path = worktree.root.join(path);
         let checked = (|| {
             validate_file(&full_path)?;
             let source = fs::read_to_string(full_path)?;
-            check_intent_comments(path, &source, boundaries).map_err(io::Error::other)
+            if python {
+                boring_linter::python::check_intent_comments(path, &source, boundaries)
+                    .map_err(io::Error::other)
+            } else {
+                check_intent_comments(path, &source, boundaries).map_err(io::Error::other)
+            }
         })();
         findings.extend(
             checked.map_err(|error| io::Error::other(format!("{}: {error}", human_path(path))))?,

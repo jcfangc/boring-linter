@@ -50,7 +50,15 @@ V0 编码和扫描范围按 [issue #2 的决定](https://github.com/jcfangc/bori
 
 `check-rust-analyzer` 只核对显式传入的 VS Code 设置文件。它接受 JSONC 注释和尾逗号，拒绝重复键，并对照上游规定的值及类型检查 Rust Analyzer、`[rust]` 和监听排除项。无关设置可以保留。它不会读取用户级或更高优先级的设置，也不判断 VS Code 实际生效的配置。
 
-`check-intent-comments` 对 Git 工作树的 Rust 文件给出 `RUST_INTENT_COMMENT` 复核提示。候选点有三种：花括号块中的首条可执行语句、语句间完整空行后的语句，以及同一块内各自另起一行的相邻语句缩进不一致处。Rust 语法树提供语句范围，字符串中的布局不计入。候选点前有带文字的行注释或块注释时通过这项检查。逻辑块是否真的有独立目的、注释是否讲清意图，仍由人判断。该检查单独调用。默认启用三种布局信号，可通过 `--boundary blank-line,brace` 只启用空行和花括号，也可单独选择 `indentation`。`--brace-depth` 默认 2，函数或方法体算第 1 层。`--indent-depth` 默认 2，`--indent-width` 默认 4 个空格，每个 tab 算一级。三个数值参数均须大于零。可选信号 `declaration` 检查函数或方法内的 `let`、`const` 和 `static` 声明，例如 `--boundary brace,declaration`。
+### 意图注释和 Rust 文档
+
+`check-intent-comments` 为 Git 工作树中的 Rust 和 Python 文件提示值得复核的意图注释。它从语法树定位候选语句和声明，诊断给出行号。是否构成独立逻辑块、注释是否说明意图，由人判断。
+
+- `--boundary blank-line,brace,indentation,keyword` 是默认信号列表，可以只选其中几项。空行需在两条实际语句之间。花括号只适用于 Rust，`--brace-depth` 默认 2，普通函数或方法的主体记为第 1 层。
+- `--indent-depth` 默认 2，`--indent-width` 默认 4 个空格，一个 tab 计为一级。Rust 检查相邻语句的等级变化，Python 检查进入更深语句组时的首句。所有深度和宽度参数均为正整数。
+- `--comment-keyword` 默认 `struct,enum,trait,class`，可以覆盖，例如 `--boundary keyword --comment-keyword enum,class`。Rust 的公开声明由编译器的文档 lint 检查。Python 类的 docstring 也可满足该候选点。
+
+`check-rust-docs [Cargo.toml]` 要求 Cargo 启用编译器自带的 `missing_docs`。项目可在 `[lints.rust]` 下设置 `missing_docs = "warn"`、`"deny"` 或 `"forbid"`；工作区也可用 `[workspace.lints.rust]`，成员通过 `[lints] workspace = true` 显式继承。传入工作区根时核对所有成员，传入成员 manifest 时只查该成员。缺失或设置为 `allow` 时报告 `RUST_MISSING_DOCS`，退出码为 1。这个命令用 Cargo 解析工作区配置。运行 `cargo check` 可看到具体哪些公开项缺文档。
 
 ## 安装和发布
 
