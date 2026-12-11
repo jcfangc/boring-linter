@@ -34,7 +34,7 @@ jobs:
     permissions:
       contents: write
     outputs:
-      publish: ${{ steps.pin.outputs.publish }}
+      source_sha: ${{ steps.pin.outputs.source_sha }}
     steps:
       - uses: actions/checkout@v6
       - name: Resolve one immutable commit for this version
@@ -44,7 +44,7 @@ jobs:
         run: python3 scripts/publish_version.py pin
 
   github-release:
-    if: needs.pin-version.outputs.publish == 'true'
+    if: needs.pin-version.outputs.source_sha != ''
     needs: pin-version
     concurrency:
       group: boring-linter-github-release
@@ -54,14 +54,20 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.pin-version.outputs.source_sha }}
+          path: release-source
       - run: rustup toolchain install 1.92 --profile minimal
       - name: Publish and verify Release assets if this version is new
+        working-directory: release-source
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 scripts/publish_version.py release
+          PUBLISHED_SOURCE_SHA: ${{ needs.pin-version.outputs.source_sha }}
+        run: python3 "$GITHUB_WORKSPACE/scripts/publish_version.py" release
 
   oci:
-    if: needs.pin-version.outputs.publish == 'true'
+    if: needs.pin-version.outputs.source_sha != ''
     needs: pin-version
     concurrency:
       group: boring-linter-oci-release
@@ -72,10 +78,17 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.pin-version.outputs.source_sha }}
+          path: release-source
       - run: rustup toolchain install 1.92 --profile minimal
       - name: Authenticate to GHCR
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printenv GHCR_TOKEN | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Publish and verify the OCI image if this version is new
-        run: python3 scripts/publish_version.py oci
+        working-directory: release-source
+        env:
+          PUBLISHED_SOURCE_SHA: ${{ needs.pin-version.outputs.source_sha }}
+        run: python3 "$GITHUB_WORKSPACE/scripts/publish_version.py" oci
