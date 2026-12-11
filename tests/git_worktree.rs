@@ -1,0 +1,204 @@
+use std::process::Command;
+
+mod lab_for_cli;
+
+use lab_for_cli::{Fixture, cli};
+use serde_json::Value;
+
+#[test]
+fn git_worktree_scope_filters_before_decoding() {
+    let fixture = Fixture::new("git-source-scope");
+    let git = |args: &[&str]| {
+        let result = Command::new("git")
+            .current_dir(&fixture.0)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{:?}", result.stderr);
+    };
+    fixture.write(".gitignore", "ignored.rs\ntracked.py\n");
+    fixture.write("tracked.py", "# short\n");
+    git(&["add", "-f", "tracked.py"]);
+    fixture.write("fresh.rs", "// short\n");
+    fixture.write("ignored.rs", [0xff]);
+    let mut script = vec![0xff, 0xfe];
+    script.extend(
+        "# comment\r\n"
+            .repeat(300)
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes),
+    );
+    fixture.write("script.ps1", script);
+    fixture.write(".git/private.py", [0xff]);
+
+    let result = fixture.run("check", &["--format", "json"]);
+    assert_eq!(result.status.code(), Some(0));
+    assert_eq!(result.stdout, b"[]\n");
+    let excluded = fixture.run(
+        "check",
+        &[
+            "script.ps1",
+            "ignored.rs",
+            ".git/private.py",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(excluded.status.code(), Some(0));
+    assert_eq!(excluded.stdout, b"[]\n");
+
+    fixture.write("tracked.py", "pass\n".repeat(401));
+    fixture.write("fresh.rs", "// long\n".repeat(401));
+    let result = fixture.run("check", &["--format", "json"]);
+    assert_eq!(result.status.code(), Some(1));
+    let data: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(
+        data.iter()
+            .map(|item| item["path"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["fresh.rs", "tracked.py"]
+    );
+    assert!(data.iter().all(|item| item["rule"] == "LENGTH"));
+
+    fixture.write("zz-invalid.py", [0xff]);
+    let result = fixture.run("check", &["--format", "json"]);
+    assert_eq!(result.status.code(), Some(2));
+    assert!(result.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(stderr.contains("zz-invalid.py") && stderr.contains("UTF-8"));
+}
+
+#[test]
+fn absent_tracked_source_below_a_replaced_directory_is_out_of_scope() {
+    let fixture = Fixture::new("replaced-dir");
+    std::fs::create_dir(fixture.0.join("src")).unwrap();
+    fixture.write("src/gone.rs", "// original\n");
+    assert!(
+        Command::new("git")
+            .current_dir(&fixture.0)
+            .args(["add", "src/gone.rs"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    std::fs::remove_file(fixture.0.join("src/gone.rs")).unwrap();
+    std::fs::remove_dir(fixture.0.join("src")).unwrap();
+    fixture.write("src", "ordinary replacement\n");
+    let result = fixture.run("check", &["--format", "json"]);
+    assert_eq!(result.status.code(), Some(0));
+    assert_eq!(result.stdout, b"[]\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn incomplete_git_scan_fails_without_blocking_an_explicit_selection() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = Fixture::new("incomplete-scan");
+    fixture.write("selected.rs", "// short\n");
+    for directory in ["tracked", "untracked"] {
+        std::fs::create_dir(fixture.0.join(directory)).unwrap();
+        fixture.write(&format!("{directory}/hidden.rs"), "// long\n".repeat(501));
+    }
+    assert!(
+        Command::new("git")
+            .current_dir(&fixture.0)
+            .args(["add", "tracked"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let lock = |directory: &str| {
+        std::fs::set_permissions(
+            fixture.0.join(directory),
+            std::fs::Permissions::from_mode(0o000),
+        )
+        .unwrap();
+    };
+    lock("untracked");
+    let cannot_read = std::fs::read_dir(fixture.0.join("untracked")).is_err();
+    let default = fixture.run("check", &["--format", "json"]);
+    lock("tracked");
+    let selected = fixture.run("check", &["selected.rs", "--format", "json"]);
+    for directory in ["tracked", "untracked"] {
+        std::fs::set_permissions(
+            fixture.0.join(directory),
+            std::fs::Permissions::from_mode(0o700),
+        )
+        .unwrap();
+    }
+    if cannot_read {
+        assert_eq!(default.status.code(), Some(2));
+        assert!(default.stdout.is_empty());
+        assert!(!default.stderr.is_empty());
+    }
+    assert_eq!(selected.status.code(), Some(0));
+    assert_eq!(selected.stdout, b"[]\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn replaced_tracked_directory_does_not_follow_symlink() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let fixture = Fixture::new("replaced-symlink");
+    std::fs::create_dir(fixture.0.join("src")).unwrap();
+    fixture.write("src/gone.rs", "// original\n");
+    assert!(
+        Command::new("git")
+            .current_dir(&fixture.0)
+            .args(["add", "src/gone.rs"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    std::fs::remove_file(fixture.0.join("src/gone.rs")).unwrap();
+    std::fs::remove_dir(fixture.0.join("src")).unwrap();
+
+    fixture.write(".gitignore", "private/\n");
+    std::fs::create_dir(fixture.0.join("private")).unwrap();
+    fixture.write("private/gone.rs", [0xff]);
+    symlink("private", fixture.0.join("src")).unwrap();
+    std::fs::set_permissions(
+        fixture.0.join("private"),
+        std::fs::Permissions::from_mode(0o000),
+    )
+    .unwrap();
+    let result = fixture.run("check", &["--format", "json"]);
+    std::fs::set_permissions(
+        fixture.0.join("private"),
+        std::fs::Permissions::from_mode(0o700),
+    )
+    .unwrap();
+    assert_eq!(result.status.code(), Some(0));
+    assert_eq!(result.stdout, b"[]\n");
+}
+
+#[test]
+fn long_config_unions_batches_and_ignores_internal_git_tracing() {
+    let fixture = Fixture::new("batch-config");
+    let files: Vec<String> = (0..180)
+        .map(|index| format!("{index:04}-{}.rs", "a".repeat(170)))
+        .collect();
+    for path in &files {
+        fixture.write(path, "// short\n");
+    }
+    fixture.write(&files[0], "// long\n".repeat(401));
+    fixture.write(files.last().unwrap(), "// long\n".repeat(501));
+    fixture.write("outside.rs", [0xff]);
+    fixture.write(
+        "check.json",
+        serde_json::to_vec(&serde_json::json!({"files": files})).unwrap(),
+    );
+
+    let result = cli()
+        .current_dir(&fixture.0)
+        .env("GIT_TRACE", "1")
+        .args(["check", "--config", "check.json", "--format", "json"])
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    assert!(result.stderr.is_empty());
+    let diagnostics: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(diagnostics.len(), 2);
+    assert_eq!(diagnostics[0]["path"], files[0]);
+    assert_eq!(diagnostics[1]["path"], *files.last().unwrap());
+}

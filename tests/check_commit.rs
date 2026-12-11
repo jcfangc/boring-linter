@@ -1,0 +1,74 @@
+mod lab_for_cli;
+
+use lab_for_cli::Fixture;
+use serde_json::Value;
+
+#[test]
+fn commit_body_checks_order_and_nonempty_sections() {
+    let fixture = Fixture::new("commit-sections");
+    let title = "Ship the Rust V0 checker";
+    let body = "Abstraction: Unchanged\n## Algorithm\nBounded file reads.\nOrganization: Unchanged\nInvariant: 14 tests pass.";
+    for (message, status, line) in [
+        (format!("{title}\n\n{body}"), 0, 0),
+        (
+            format!("{title}\n\n{}", body.replace("Bounded file reads.", "")),
+            1,
+            4,
+        ),
+        (
+            format!(
+                "{title}\n\n{}",
+                body.replace("## Algorithm", "## Invariant")
+            ),
+            1,
+            4,
+        ),
+    ] {
+        fixture.write("message.txt", message);
+        let output = fixture.run("check-commit", &["message.txt", "--format", "json"]);
+        assert_eq!(output.status.code(), Some(status));
+        let data: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+        if status == 0 {
+            assert!(data.is_empty());
+        } else {
+            assert_eq!(data[0]["rule"], "COMMIT_BODY");
+            assert_eq!(data[0]["line"], line);
+        }
+    }
+}
+
+#[test]
+fn commit_trailers_and_markdown_examples_are_not_sections() {
+    let fixture = Fixture::new("commit-metadata");
+    let examples = "Explain checker grammar\n\nAbstraction: Unchanged\n## Algorithm\nThe input accepts this example:\n\n~~~text\nAbstraction: Unchanged\n~~~\n\nOrganization: Unchanged\n";
+    for (last, expected) in [("Invariant:", 1), ("Invariant: 15 tests pass.", 0)] {
+        let trailer = "\n\nSigned-off-by: Dev <dev@example.org>\n";
+        fixture.write("message.txt", format!("{examples}{last}{trailer}"));
+        let output = fixture.run("check-commit", &["message.txt", "--format", "json"]);
+        assert_eq!(output.status.code(), Some(expected), "{last}");
+        let data: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+        if expected == 1 {
+            assert_eq!(data[0]["cause"], "Invariant is empty.");
+        } else {
+            assert!(data.is_empty());
+        }
+    }
+}
+
+#[test]
+fn commit_mixed_and_folded_trailers_do_not_supply_invariant_evidence() {
+    let fixture = Fixture::new("commit-mixed-trailers");
+    let body = "Title\n\nAbstraction: Unchanged\nAlgorithm: Unchanged\nOrganization: Unchanged\nInvariant:\n\n";
+    for (tail, expected) in [
+        ("Fixes: abc012\nSigned-off-by: Dev <dev@example.org>\n", 1),
+        (
+            "Reviewed-by: Dev <dev@example.org>\n (backport only)\nSigned-off-by: Dev <dev@example.org>\n",
+            1,
+        ),
+        ("Evidence: all tests passed\n", 0),
+    ] {
+        fixture.write("message.txt", format!("{body}{tail}"));
+        let output = fixture.run("check-commit", &["message.txt", "--format", "json"]);
+        assert_eq!(output.status.code(), Some(expected), "{tail}");
+    }
+}
