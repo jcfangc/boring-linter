@@ -122,7 +122,7 @@ def release_record(repo: str, tag: str) -> dict[str, object] | None:
 def make_archive(output: Path) -> None:
     run("cargo", "+1.92", "build", "--locked", "--release")
     source = Path("target/release/boring-linter")
-    with output.open("wb") as raw, gzip.GzipFile(fileobj=raw, filename="", mtime=0) as compressed:
+    with output.open("wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", filename="", mtime=0) as compressed:
         with tarfile.open(fileobj=compressed, mode="w") as archive:
             info = tarfile.TarInfo("boring-linter")
             info.size = source.stat().st_size
