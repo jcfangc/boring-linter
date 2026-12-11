@@ -1,0 +1,173 @@
+mod lab_for_cli;
+
+use lab_for_cli::Fixture;
+use serde_json::Value;
+
+#[test]
+fn checks_nested_block_candidates_and_ignores_comments_in_literals() {
+    let fixture = Fixture::new("intent-boundaries");
+    fixture.write(
+        "example.rs",
+        concat!(
+            "\u{feff}fn work(flag: bool) -> i32 {\r\n",
+            "    // 准备输入并计算结果。\r\n",
+            "    let marker = r\"// misleading comment\";\r\n",
+            "    if flag {\r\n",
+            "        return 1;\r\n",
+            "    }\r\n",
+            "    let n = marker.len(); // 描述上一条语句\r\n",
+            "\r\n",
+            "    return n as i32;\r\n",
+            "}\r\n",
+        ),
+    );
+    fixture.write("ignored.py", [0xff]);
+
+    let result = fixture.run("check-intent-comments", &["--format", "json"]);
+    assert_eq!(result.status.code(), Some(1), "{:?}", result.stderr);
+    let data: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(data.len(), 2);
+    for (finding, line) in data.iter().zip([5, 9]) {
+        assert_eq!(finding["rule"], "RUST_INTENT_COMMENT");
+        assert_eq!(finding["line"], line);
+        assert_eq!(finding["path"], "example.rs");
+        assert_eq!(finding["severity"], "review");
+    }
+}
+
+#[test]
+fn accepts_intent_comments_at_brace_and_blank_line_boundaries() {
+    let fixture = Fixture::new("intent-covered");
+    fixture.write(
+        "script.rs",
+        concat!(
+            "#!/usr/bin/env rust-script\n",
+            "fn main() {\n",
+            "    /* Explain state setup. */\n",
+            "    let a = 1;\n\n",
+            "    // Compute capacity from the normalized input.\n",
+            "    let b = a + 2;\n",
+            "    loop {\n",
+            "        // Stop after the first result is ready.\n",
+            "        break;\n",
+            "    }\n",
+            "}\n",
+        ),
+    );
+    let result = fixture.run("check-intent-comments", &["script.rs", "--format", "json"]);
+    assert_eq!(result.status.code(), Some(0), "{:?}", result.stderr);
+    assert_eq!(result.stdout, b"[]\n");
+}
+
+#[test]
+fn invalid_rust_produces_an_execution_error_without_partial_results() {
+    let fixture = Fixture::new("intent-syntax-error");
+    fixture.write("a.rs", "fn documented_later() { prepare(); }");
+    fixture.write("z.rs", "fn broken(");
+    let result = fixture.run("check-intent-comments", &["--format", "json"]);
+    assert_eq!(result.status.code(), Some(2));
+    assert!(result.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("z.rs"));
+}
+
+#[test]
+fn reports_indentation_changes_but_ignores_blank_lines_inside_literals() {
+    let fixture = Fixture::new("intent-layout");
+    fixture.write(
+        "layout.rs",
+        concat!(
+            "fn f() {\n",
+            "    // Prepare the text for output.\n",
+            "    let text = r\"{\n\n}\";\n",
+            "    show(text);\n",
+            "        finish();\n",
+            "}\n",
+        ),
+    );
+    let result = fixture.run("check-intent-comments", &["--format", "json"]);
+    assert_eq!(result.status.code(), Some(1));
+    let diagnostics: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0]["line"], 7);
+}
+
+#[test]
+fn users_can_select_any_combination_of_boundary_signals() {
+    let fixture = Fixture::new("intent-signal-options");
+    fixture.write(
+        "options.rs",
+        "fn f() {\n    prepare();\n\n    calculate();\n        finish();\n}\n",
+    );
+    for (signals, expected) in [
+        ("brace", &[2][..]),
+        ("blank-line", &[4][..]),
+        ("indentation", &[5][..]),
+        ("blank-line,brace", &[2, 4][..]),
+    ] {
+        let result = fixture.run(
+            "check-intent-comments",
+            &[
+                "--boundary",
+                signals,
+                "--brace-depth",
+                "1",
+                "--format",
+                "json",
+            ],
+        );
+        assert_eq!(result.status.code(), Some(1));
+        let diagnostics: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+        let lines: Vec<u64> = diagnostics
+            .iter()
+            .map(|item| item["line"].as_u64().unwrap())
+            .collect();
+        assert_eq!(lines, expected);
+    }
+}
+
+#[test]
+fn brace_and_indentation_thresholds_can_be_set_independently() {
+    let fixture = Fixture::new("intent-depth");
+    fixture.write(
+        "depth.rs",
+        concat!(
+            "fn f() {\n",
+            "    if enabled() {\n",
+            "        prepare();\n",
+            "        loop {\n",
+            "            break;\n",
+            "        }\n",
+            "    }\n",
+            "    finish();\n",
+            "      finalize();\n",
+            "}\n",
+        ),
+    );
+    for (signal, option, value, expected) in [
+        ("brace", "--brace-depth", "3", &[5][..]),
+        ("brace", "--brace-depth", "2", &[3, 5][..]),
+        ("indentation", "--indent-width", "2", &[9][..]),
+        ("indentation", "--indent-width", "4", &[][..]),
+    ] {
+        let result = fixture.run(
+            "check-intent-comments",
+            &["--boundary", signal, option, value, "--format", "json"],
+        );
+        assert_eq!(
+            result.status.code(),
+            Some(i32::from(!expected.is_empty())),
+            "{signal} {value}"
+        );
+        let diagnostics: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+        let lines: Vec<u64> = diagnostics
+            .iter()
+            .map(|item| item["line"].as_u64().unwrap())
+            .collect();
+        assert_eq!(lines, expected);
+    }
+    for option in ["--brace-depth", "--indent-depth", "--indent-width"] {
+        let result = fixture.run("check-intent-comments", &[option, "0", "--format", "json"]);
+        assert_eq!(result.status.code(), Some(2));
+        assert!(result.stdout.is_empty());
+    }
+}

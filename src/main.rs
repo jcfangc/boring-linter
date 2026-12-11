@@ -1,11 +1,14 @@
 use std::fs::{self, File};
 use std::io::{self, BufReader, IsTerminal, Write};
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use boring_linter::general::{LENGTH_RULE, check_commit_body, check_length};
 use boring_linter::git_worktree::Worktree;
-use boring_linter::rust::{DatabaseConfig, check_operation, check_rust_analyzer};
+use boring_linter::rust::{
+    DatabaseConfig, IntentBoundaries, check_intent_comments, check_operation, check_rust_analyzer,
+};
 use boring_linter::{Config, Diagnostic, Severity};
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -22,8 +25,38 @@ enum Format {
     Json,
 }
 
+#[derive(ValueEnum, Clone, Copy, PartialEq, Eq)]
+enum Boundary {
+    BlankLine,
+    Brace,
+    Indentation,
+}
+
 #[derive(Subcommand)]
 enum Command {
+    /// Review Rust logic block candidates for preceding intent comments.
+    CheckIntentComments {
+        files: Vec<PathBuf>,
+        /// Candidate boundary signals to use.
+        #[arg(
+            long = "boundary",
+            value_enum,
+            value_delimiter = ',',
+            default_value = "blank-line,brace,indentation"
+        )]
+        boundaries: Vec<Boundary>,
+        /// Minimum brace depth. A function body starts at depth one.
+        #[arg(long, default_value = "2")]
+        brace_depth: NonZeroUsize,
+        /// Minimum indentation level after a change in indentation.
+        #[arg(long, default_value = "2")]
+        indent_depth: NonZeroUsize,
+        /// Spaces per indentation level. Each tab counts as one level.
+        #[arg(long, default_value = "4")]
+        indent_width: NonZeroUsize,
+        #[arg(long, value_enum, default_value = "human")]
+        format: Format,
+    },
     /// Check the explicit VS Code JSONC settings file against the Rust Analyzer policy.
     CheckRustAnalyzer {
         settings: PathBuf,
@@ -196,6 +229,25 @@ fn run_rust_analyzer(path: &Path, format: Format) -> io::Result<bool> {
 
 fn run(command: Command) -> io::Result<bool> {
     match command {
+        Command::CheckIntentComments {
+            files,
+            boundaries,
+            brace_depth,
+            indent_depth,
+            indent_width,
+            format,
+        } => run_intent_comments(
+            &files,
+            format,
+            &IntentBoundaries {
+                blank_line: boundaries.contains(&Boundary::BlankLine),
+                brace: boundaries.contains(&Boundary::Brace),
+                indentation: boundaries.contains(&Boundary::Indentation),
+                brace_depth,
+                indent_depth,
+                indent_width,
+            },
+        ),
         Command::CheckRustAnalyzer { settings, format } => run_rust_analyzer(&settings, format),
         Command::Check {
             files,
@@ -207,6 +259,32 @@ fn run(command: Command) -> io::Result<bool> {
         Command::CheckCommit { message, format } => run_commit(&message, format),
         Command::CheckDb { manifest, format } => run_db(&manifest, format),
     }
+}
+
+fn run_intent_comments(
+    files: &[PathBuf],
+    format: Format,
+    boundaries: &IntentBoundaries,
+) -> io::Result<bool> {
+    let worktree = Worktree::discover((!files.is_empty()).then_some(files))?;
+    let mut findings = Vec::new();
+    for path in worktree
+        .sources
+        .iter()
+        .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
+    {
+        let full_path = worktree.root.join(path);
+        let checked = (|| {
+            validate_file(&full_path)?;
+            let source = fs::read_to_string(full_path)?;
+            check_intent_comments(path, &source, boundaries).map_err(io::Error::other)
+        })();
+        findings.extend(
+            checked.map_err(|error| io::Error::other(format!("{}: {error}", human_path(path))))?,
+        );
+    }
+    render(io::stdout().lock(), format, &findings)?;
+    Ok(!findings.is_empty())
 }
 
 fn run_check(

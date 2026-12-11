@@ -57,8 +57,10 @@ name = "boring-linter"
 version = "0.1.1"
 dependencies = [
  "clap",
+ "proc-macro2",
  "serde",
  "serde_json",
+ "syn 2.0.119",
 ]
 
 [[package]]
