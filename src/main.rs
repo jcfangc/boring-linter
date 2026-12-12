@@ -11,6 +11,8 @@ use boring_linter::git_worktree::Worktree;
 use boring_linter::rust::{DatabaseConfig, check_operation, check_rust_analyzer};
 use clap::{Parser, Subcommand, ValueEnum};
 
+mod funcs_for_github_run_cli;
+use funcs_for_github_run_cli::{GitHubRunArgs, run_github_run};
 mod funcs_for_workflow_cli;
 use funcs_for_workflow_cli::{WorkflowArgs, run_workflow};
 
@@ -151,6 +153,8 @@ enum Command {
         #[arg(long, value_enum, default_value = "human")]
         format: Format,
     },
+    /// Check required job and step outcomes in a GitHub Actions jobs response.
+    CheckGithubRun(GitHubRunArgs),
     /// Check declared release job dependencies in a GitHub Actions workflow.
     CheckGithubReleaseNeeds(WorkflowArgs),
 
@@ -388,6 +392,7 @@ fn run(command: Command) -> io::Result<bool> {
         Command::CheckRustSingleDomain { manifest, format } => {
             run_single_domain_layout(&manifest, format)
         }
+        Command::CheckGithubRun(args) => run_github_run(args),
         Command::CheckGithubReleaseNeeds(args) => run_workflow(args),
 
         Command::CheckMigrations(args) => run_migrations(args),

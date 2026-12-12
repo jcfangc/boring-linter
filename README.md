@@ -101,6 +101,19 @@ PR 只执行验证，不发布。合入 main 后，流水线从 Cargo.toml 读�
 会给出 `GITHUB_RELEASE_FAILURE_POLICY` 复核提示。检查跳过引号中的文字，不对表达式求值。
 表达式是否另有成功验证、实际验证结果和分支保护仍需独立证据。
 
+
+### 核对 GitHub Actions 的运行结果
+
+先取一次明确的运行尝试的全部 jobs 页，再给出预期运行 ID、提交和必要检查。例如：
+
+```sh
+gh api --paginate --slurp "repos/$repo/actions/runs/$run/attempts/$attempt/jobs?per_page=100" > jobs.json
+boring-linter check-github-run jobs.json --run-id "$run" --head-sha "$sha" \
+  --requires "validate" --requires-step "validate" "Run repository checks"
+```
+
+`--requires` 和 `--requires-step JOB STEP` 可重复。两者使用 GitHub API 返回的完整显示名称。必要 job 和步骤必须各有唯一匹配，状态为 `completed` 且结论为 `success`。缺失、重复或跳过会报 `GITHUB_RUN_RESULT` 并退出 1；分页不全、混入其他运行或提交、格式无效时退出 2。若响应含 `run_attempt`，各 job 必须来自同一次尝试。用 `--run-attempt N` 时，每个 job 都必须显式报告该编号。采集方负责从指定 attempt 获取可信响应。用 `check-github-release-needs` 另核对工作流声明中的失败容忍。
+
 ### 检查暂存源码
 
 `boring-linter check --staged [FILES]...` 检查本次提交涉及的普通 Rust/Python 文件，
