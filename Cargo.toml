@@ -1,6 +1,6 @@
 [package]
 name = "boring-linter"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2024"
 
 [dependencies]
@@ -11,3 +11,4 @@ serde_yaml_ng = "0.10"
 syn = { version = "2", features = ["full", "visit"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
 tempfile = "3"
+heck = "0.5.0"

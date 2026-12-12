@@ -24,3 +24,6 @@ mod funcs_for_sqlx_queries;
 
 pub use funcs_for_sqlx_metadata::{check_sqlx_metadata, sqlx_workspace_root};
 pub use funcs_for_sqlx_queries::review_static_runtime_queries;
+
+mod funcs_for_layout;
+pub use funcs_for_layout::{check_type_layout, is_type_owner};
