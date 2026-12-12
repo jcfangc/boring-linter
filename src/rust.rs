@@ -41,3 +41,6 @@ pub use funcs_for_string_matches::review_string_matches;
 
 mod funcs_for_type_erasure;
 pub use funcs_for_type_erasure::check_any_types;
+
+mod funcs_for_intent_comments;
+pub use funcs_for_intent_comments::check_intent_comments;

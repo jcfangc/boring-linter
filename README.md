@@ -208,3 +208,11 @@ Python 表达式和 Rust 宏展开由当前语法检查范围留给人工审查�
 ### Rust 文档 lint
 
 `boring-linter check-rust-docs [Cargo.toml]` 要求在 Cargo manifest 里显式启用 Rust 原生的 `missing_docs`。在 `[lints.rust]` 中设为 `warn`、`deny` 或 `forbid`，或通过 `[lints] workspace = true` 继承工作区中同样的设置。工作区根 manifest 检查全部成员，成员 manifest 检查该成员。配置缺失、设为 `allow` 或使用 Cargo 已弃用的 `missing-docs` 拼写时，报告 `RUST_MISSING_DOCS` 并退出 1。`warnings = "allow"` 会压掉 `missing_docs = "warn"`，这种组合也会报错。用 `cargo check` 查看编译器报告的缺失文档；源文件中的 lint 属性仍由编译器处理。
+
+### 意图注释
+
+`check-intent-comments` 为 Git 工作树中的 Rust 和 Python 文件提示值得复核的意图注释。它从语法树定位候选语句和声明，诊断给出行号。是否构成独立逻辑块、注释是否说明意图，由人判断。
+
+- `--boundary blank-line,brace,indentation,keyword` 是默认信号列表，可以只选其中几项。空行需在两条实际语句之间。花括号只适用于 Rust，`--brace-depth` 默认 2，普通函数或方法的主体记为第 1 层。
+- `--indent-depth` 默认 2，`--indent-width` 默认 4 个空格，一个 tab 计为一级。Rust 检查相邻语句的等级变化，Python 检查进入更深语句组时的首句。所有深度和宽度参数均为正整数。
+- `--rust-comment-keyword` 默认 `struct,enum,trait`，`--python-comment-keyword` 默认 `class`。可独立覆盖，例如 `--boundary keyword --rust-comment-keyword enum --python-comment-keyword class`。Rust 声明上的文档注释，以及 Python 类和函数的 docstring，可以满足对应候选点。Rust 编译器另行检查公开项的文档。

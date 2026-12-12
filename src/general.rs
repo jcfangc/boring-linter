@@ -80,3 +80,6 @@ mod funcs_for_commit_body;
 pub use funcs_for_commit_body::check_commit_body;
 
 pub(crate) mod funcs_for_nesting;
+
+pub(crate) mod type_intent_boundaries;
+pub use type_intent_boundaries::IntentBoundaries;
