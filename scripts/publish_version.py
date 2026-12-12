@@ -46,7 +46,8 @@ def release_record(repo: str, tag: str) -> dict[str, object] | None:
     matches = [
         item for page in records for item in page
         if item["tag_name"] == tag
-        or (item["draft"] and item["tag_name"].startswith("untagged-") and item["name"] == tag)
+        or (item["draft"] and item["name"] == tag
+            and (not item["tag_name"] or item["tag_name"].startswith("untagged-")))
     ]
     if len(matches) > 1:
         raise RuntimeError(f"multiple GitHub release records found for {tag}")
@@ -143,10 +144,14 @@ def publish_release(tag: str) -> None:
     if capture("gh", "api", f"repos/{repo}/commits/{tag}", "--jq", ".sha") != sha:
         raise RuntimeError(f"version {tag} no longer points at {sha}")
     if record is None:
-        run("gh", "release", "create", tag, "--repo", repo, "--draft",
-            "--verify-tag", "--target", sha, "--title", tag, "--generate-notes")
-        record = release_record(repo, tag)
-    if record is None or record["draft"] is not True:
+        # The list endpoint need not expose a draft immediately after creation.
+        # Continue using the ID returned by the create endpoint.
+        record = json.loads(capture(
+            "gh", "api", "--method", "POST", f"repos/{repo}/releases",
+            "-f", f"tag_name={tag}", "-f", f"target_commitish={sha}",
+            "-f", f"name={tag}", "-F", "draft=true", "-F", "generate_release_notes=true",
+        ))
+    if record["draft"] is not True:
         raise RuntimeError(f"cannot safely resume draft {tag} for {sha}")
     asset_records = json.loads(capture("gh", "api", f"repos/{repo}/releases/{record['id']}/assets"))
     existing = {item["name"]: item for item in asset_records}
