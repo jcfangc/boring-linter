@@ -28,6 +28,9 @@ mod funcs_for_sqlx_queries_cli;
 use funcs_for_sqlx_metadata_cli::{SqlxMetadataArgs, run_sqlx_metadata};
 use funcs_for_sqlx_queries_cli::{SqlxQueryArgs, run_sqlx_queries};
 
+mod funcs_for_rust_layout_cli;
+use funcs_for_rust_layout_cli::run_rust_layout;
+
 #[derive(Parser)]
 #[command(version, about)]
 struct Cli {
@@ -43,6 +46,12 @@ enum Format {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Check owner types and modules declared by Rust type_*.rs files.
+    CheckRustLayout {
+        files: Vec<PathBuf>,
+        #[arg(long, value_enum, default_value = "human")]
+        format: Format,
+    },
     /// Check versioned query metadata in a SQLx Cargo workspace.
     CheckSqlxMetadata(SqlxMetadataArgs),
     /// Review static string literals passed to SQLx runtime queries.
@@ -235,6 +244,7 @@ fn run_rust_analyzer(path: &Path, format: Format) -> io::Result<bool> {
 
 fn run(command: Command) -> io::Result<bool> {
     match command {
+        Command::CheckRustLayout { files, format } => run_rust_layout(&files, format),
         Command::CheckSqlxMetadata(args) => run_sqlx_metadata(args),
         Command::CheckSqlxQueries(args) => run_sqlx_queries(args),
         Command::CheckRustPropertyTests(args) => run_rust_tests(args),

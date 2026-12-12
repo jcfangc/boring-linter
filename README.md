@@ -125,3 +125,18 @@ Cargo 元数据定位实际使用的 `src/lib.rs` 和 `src/main.rs`，对直接�
 `sqlx::query_as` 和 `sqlx::query_scalar` 调用进行复核。如果 SQL 参数为字符串
 字面量，就提示确认能否改用编译期查询宏。检查不解析导入别名，也不判断动态 SQL
 的参数绑定、安全约束或业务理由。
+
+### Rust 类型归属文件
+
+`check-rust-layout [FILES]...` 检查采用 `type_*.rs` 命名约定的 Rust 源码。文件中应有顶层
+PascalCase 类型定义，转成 snake_case 后与文件名后缀一致。例如，`HTTPClient` 对应
+`type_http_client.rs`。顶层宏调用可能生成归属类型，这类文件缺少可见定义时保留为未知。
+此检查的输入角色由文件名前缀声明，普通模块不参与判断。
+
+同一检查还核对归属文件中的直接 `#[cfg(test)] mod tests_for_…` 声明。比如
+`type_cart.rs` 中声明的 `tests_for_save` 应放在 `type_cart/tests_for_save.rs`。直接标有 `#[cfg(test)]` 的内联模块如果定义了原生
+`#[test]` 函数，也会提示移入独立的 `tests_for_<behavior>.rs` 文件。
+同样，归属文件中无条件声明的 `impls_for_totals` 应放在
+`type_cart/impls_for_totals.rs`。无条件声明的外部附属类型模块 `types_for_cart`
+可放在 `type_cart/types_for_cart.rs` 或 `type_cart/types_for_cart/mod.rs`。
+使用 `#[path]`、`cfg_attr` 或更复杂条件的声明留给 Cargo。
