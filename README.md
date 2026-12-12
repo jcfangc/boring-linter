@@ -87,6 +87,17 @@ PascalCase 类型定义，转成 snake_case 后与文件名后缀一致。例如
 Cargo 元数据定位实际使用的 `src/lib.rs` 和 `src/main.rs`，对直接声明的
 `domain_*` 模块给出复核提示。是否构成有意义的领域边界由审查确定。自定义入口不在这条布局检查的范围内。
 
+### Rust 和 Python 具名结果
+
+`check-rust-results [FILES]...` 对 Rust 函数和固有方法直接写出的多元素元组返回值给出复核提示。
+检查也识别源码里写成 `Result<元组, E>` 的成功值，支持 `std::result::Result` 和
+`core::result::Result`。错误通道、trait 签名及其实现不参与此检查。
+裸写的 `Result` 按语法识别，类型别名和宏不展开。返回项是否构成应具名的业务结果由审查判断。
+
+`check-python-results [FILES]...` 复核 Python 模块顶层同步及异步函数直接写出的
+`tuple[T1, T2]` 和 `typing.Tuple[T1, T2]` 返回标注。变长或解包的元组不触发检查。
+方法、字符串标注、别名及推断类型超出当前检查范围。
+
 ### Rust 性质测试依赖
 
 `check-rust-property-tests [Cargo.toml]` 用于显式选定有性质测试的 Cargo 包。
@@ -114,7 +125,15 @@ pytest 未收集到测试时报告 `PYTEST_COLLECTION` 并退出 1；收集过�
 `check-python-types [FILES]...` 仅检查 Git 工作树范围内的 Python 源码。它根据 Python 词法识别
 `# type: ignore` 和 `# pyright: ignore`，包括带诊断代码列表的指令。字符串中的示例和
 `# type: int` 等类型注释可以保留。发现指令时报告 `PYTHON_TYPE_IGNORE` 并退出 1，
-遇到读取、编码或词法错误时退出 2。
+遇到读取、编码或词法错误时退出 2。传入 `--ruff <可执行文件>` 会复用 Ruff
+的 `ANN401` 检查，对函数参数和返回标注中的显式 `Any` 输出 `PYTHON_ANY_TYPE`
+复核提示。类型别名、运行期数据验证和收窄仍需额外证据。
+
+### Rust 类型擦除复核
+
+`check-rust-types [FILES]...` 对类型表达式或 trait bound 中显式写出的 `std::any::Any`
+和 `core::any::Any` 给出 `RUST_ANY_TYPE` 复核提示。检查不解析重导出、类型别名
+或宏展开。是否处于类型擦除边界、值是否在使用前得到验证和收窄，由审查判断。
 
 ### 逻辑嵌套
 

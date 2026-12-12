@@ -1,13 +1,11 @@
 use std::io;
-use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use boring_linter::{Diagnostic, Severity};
 use clap::Args;
-use serde::Deserialize;
 
 use crate::funcs_for_pyright::check_types;
+use crate::funcs_for_ruff::{RuffFinding, run_ruff};
 use crate::{Format, render, validate_file};
 
 #[derive(Args)]
@@ -23,19 +21,6 @@ pub(crate) struct PythonScriptArgs {
     pyright: Option<PathBuf>,
     #[arg(long, value_enum, default_value = "human")]
     format: Format,
-}
-
-#[derive(Deserialize)]
-struct RuffFinding {
-    filename: PathBuf,
-    location: RuffLocation,
-    code: String,
-    message: String,
-}
-
-#[derive(Deserialize)]
-struct RuffLocation {
-    row: NonZeroUsize,
 }
 
 pub(crate) fn run_python_scripts(args: PythonScriptArgs) -> io::Result<bool> {
@@ -119,44 +104,4 @@ impl RuffFinding {
             exemption_reason: None,
         }
     }
-}
-
-fn run_ruff(executable: &Path, files: &[PathBuf], mode: &[&str]) -> io::Result<Vec<RuffFinding>> {
-    let output = Command::new(executable)
-        .args(mode)
-        .args([
-            "--no-cache",
-            "--no-force-exclude",
-            "--output-format",
-            "json",
-            "--",
-        ])
-        .args(files)
-        .output()
-        .map_err(|error| io::Error::other(format!("could not run Ruff: {error}")))?;
-    if !matches!(output.status.code(), Some(0 | 1)) {
-        return Err(io::Error::other(format!(
-            "Ruff failed ({}): {}",
-            output.status,
-            String::from_utf8_lossy(&output.stderr).trim_end()
-        )));
-    }
-    let results: Vec<RuffFinding> = serde_json::from_slice(&output.stdout)?;
-    if output.status.success() != results.is_empty() {
-        return Err(io::Error::other(
-            "Ruff exit status and JSON findings disagree.",
-        ));
-    }
-    if let Some(error) = results
-        .iter()
-        .find(|result| result.code == "invalid-syntax")
-    {
-        return Err(io::Error::other(format!(
-            "{}:{}: {}",
-            error.filename.display(),
-            error.location.row,
-            error.message
-        )));
-    }
-    Ok(results)
 }

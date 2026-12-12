@@ -20,6 +20,7 @@ use funcs_for_nesting_cli::{NestingArgs, run_nesting};
 mod funcs_for_pyright;
 mod funcs_for_python_collection_cli;
 mod funcs_for_python_scripts_cli;
+mod funcs_for_ruff;
 use funcs_for_python_scripts_cli::{PythonScriptArgs, run_python_scripts};
 mod funcs_for_python_types_cli;
 use funcs_for_intent_comments_cli::run_intent_comments;
@@ -27,6 +28,8 @@ use funcs_for_python_collection_cli::{PythonCollectionArgs, run_python_collectio
 mod funcs_for_rust_docs_cli;
 mod funcs_for_rust_layout_cli;
 mod funcs_for_rust_tests_cli;
+mod funcs_for_source_checks_cli;
+use funcs_for_source_checks_cli::{run_python_results, run_rust_results, run_rust_types};
 mod funcs_for_sqlx_metadata_cli;
 use funcs_for_python_types_cli::run_python_types;
 use funcs_for_rust_docs_cli::run_rust_docs;
@@ -69,6 +72,24 @@ enum Command {
     CheckMigrations(MigrationArgs),
     /// Check versioned query metadata in a SQLx Cargo workspace.
     CheckSqlxMetadata(SqlxMetadataArgs),
+    /// Review fixed tuple return annotations on Python module-level functions.
+    CheckPythonResults {
+        files: Vec<PathBuf>,
+        #[arg(long, value_enum, default_value = "human")]
+        format: Format,
+    },
+    /// Review explicit std::any::Any and core::any::Any types in Rust source.
+    CheckRustTypes {
+        files: Vec<PathBuf>,
+        #[arg(long, value_enum, default_value = "human")]
+        format: Format,
+    },
+    /// Review explicitly written Rust tuple return payloads.
+    CheckRustResults {
+        files: Vec<PathBuf>,
+        #[arg(long, value_enum, default_value = "human")]
+        format: Format,
+    },
     /// Check the owner type declared by Rust type_*.rs files.
     CheckRustLayout {
         files: Vec<PathBuf>,
@@ -85,6 +106,9 @@ enum Command {
     /// Check Python source for type suppression directives.
     CheckPythonTypes {
         files: Vec<PathBuf>,
+        /// Also review explicit Any annotations using this Ruff executable.
+        #[arg(long)]
+        ruff: Option<PathBuf>,
         #[arg(long, value_enum, default_value = "human")]
         format: Format,
     },
@@ -249,11 +273,18 @@ fn run(command: Command) -> io::Result<bool> {
         Command::CheckNesting(args) => run_nesting(args),
         Command::CheckMigrations(args) => run_migrations(args),
         Command::CheckSqlxMetadata(args) => run_sqlx_metadata(args),
+        Command::CheckPythonResults { files, format } => run_python_results(&files, format),
+        Command::CheckRustTypes { files, format } => run_rust_types(&files, format),
+        Command::CheckRustResults { files, format } => run_rust_results(&files, format),
         Command::CheckRustLayout { files, format } => run_rust_layout(&files, format),
         Command::CheckRustSingleDomain { manifest, format } => {
             run_single_domain_layout(&manifest, format)
         }
-        Command::CheckPythonTypes { files, format } => run_python_types(&files, format),
+        Command::CheckPythonTypes {
+            files,
+            format,
+            ruff,
+        } => run_python_types(&files, format, ruff.as_deref()),
         Command::CheckRustDocs { manifest, format } => run_rust_docs(&manifest, format),
         Command::CheckIntentComments {
             files,

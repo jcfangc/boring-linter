@@ -31,3 +31,9 @@ pub use funcs_for_property_tests::has_proptest_dependency;
 
 mod funcs_for_crate_layout;
 pub use funcs_for_crate_layout::{DomainWrapper, domain_wrappers};
+
+mod funcs_for_named_results;
+pub use funcs_for_named_results::check_result_tuples;
+
+mod funcs_for_type_erasure;
+pub use funcs_for_type_erasure::check_any_types;

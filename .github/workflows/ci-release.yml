@@ -27,7 +27,7 @@ jobs:
           "$BORING_LINTER_TEST_PYTHON" -m pip install pytest==9.2.0 hypothesis==6.173.2 ruff==0.17.7 pyright==1.1.414
           export BORING_LINTER_TEST_RUFF="$RUNNER_TEMP/boring-linter-python/bin/ruff"
           export BORING_LINTER_TEST_PYRIGHT="$RUNNER_TEMP/boring-linter-python/bin/pyright"
-          cargo +1.92 test --locked --test check_python_tests --test check_python_scripts -- --ignored
+          cargo +1.92 test --locked --test check_python_tests --test check_python_scripts --test check_python_types -- --ignored
           cargo +1.92 run --locked -- check-python-scripts \
             --ruff "$BORING_LINTER_TEST_RUFF" --pyright "$BORING_LINTER_TEST_PYRIGHT" \
             scripts/publish_version.py scripts/test_publish_version.py
