@@ -111,6 +111,7 @@ fn unchanged_commit_dimension_must_stand_alone() {
         ("Invariant: Unchanged", true),
         ("## Invariant\n\nUnchanged", true),
         ("Invariant: The CLI now prints the word Unchanged.", true),
+        ("## Invariant\nThe output is:\n> Unchanged", true),
         (
             "## Invariant\nThe output is:\n~~~text\nUnchanged\n~~~",
             true,
@@ -119,7 +120,7 @@ fn unchanged_commit_dimension_must_stand_alone() {
         ("## Invariant\nAdded a new CLI guarantee.\nUnchanged", false),
         ("Invariant: Unchanged\n~~~text\nNew evidence\n~~~", false),
         ("Invariant: Unchanged\nUnchanged", false),
-        ("## Invariant\n  Unchanged\nAdded a guarantee.", false),
+        ("## Invariant\n1. The output is:\n   Unchanged", true),
         ("## Invariant\nThe output is:\n\n    Unchanged", true),
     ] {
         fixture.write(

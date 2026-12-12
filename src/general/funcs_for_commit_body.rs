@@ -95,9 +95,7 @@ impl Body {
         if line.trim().is_empty() {
             return true;
         }
-        let prose = line.trim_start_matches(' ');
-        let unchanged =
-            marker_allowed && line.len() - prose.len() <= 3 && prose.trim_end() == "Unchanged";
+        let unchanged = marker_allowed && line.trim_end() == "Unchanged";
         match (*self, unchanged) {
             (Self::Empty, true) => *self = Self::Unchanged,
             (Self::Unchanged, _) | (Self::Evidence, true) => return false,
