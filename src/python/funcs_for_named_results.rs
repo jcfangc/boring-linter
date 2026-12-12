@@ -18,33 +18,59 @@ pub fn check_result_tuples<'a>(
     let line_starts: Vec<_> = std::iter::once(0)
         .chain(source.match_indices('\n').map(|(offset, _)| offset + 1))
         .collect();
-    let mut findings = Vec::new();
-    for statement in &suite {
-        let (name, annotation) = match statement {
-            Stmt::FunctionDef(function) => (&function.name, &function.returns),
-            Stmt::AsyncFunctionDef(function) => (&function.name, &function.returns),
-            _ => continue,
-        };
-        let Some(annotation) = annotation.as_deref() else {
-            continue;
+    let mut scan = Scan {
+        path,
+        line_starts: &line_starts,
+        findings: Vec::new(),
+    };
+    scan.suite(&suite, "");
+    Ok(scan.findings)
+}
+
+struct Scan<'a, 'source> {
+    path: &'a Path,
+    line_starts: &'source [usize],
+    findings: Vec<Diagnostic<'a>>,
+}
+
+impl Scan<'_, '_> {
+    fn suite(&mut self, suite: &[Stmt], prefix: &str) {
+        for statement in suite {
+            match statement {
+                Stmt::FunctionDef(function) => {
+                    self.signature(prefix, function.name.as_str(), function.returns.as_deref());
+                }
+                Stmt::AsyncFunctionDef(function) => {
+                    self.signature(prefix, function.name.as_str(), function.returns.as_deref());
+                }
+                Stmt::ClassDef(class) => {
+                    self.suite(&class.body, &format!("{prefix}{}.", class.name));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn signature(&mut self, prefix: &str, name: &str, annotation: Option<&Expr>) {
+        let Some(annotation) = annotation else {
+            return;
         };
         let Some(arity) = fixed_tuple_arity(annotation) else {
-            continue;
+            return;
         };
         let offset = annotation.range().start().to_usize();
-        findings.push(Diagnostic {
+        self.findings.push(Diagnostic {
             rule: "PYTHON_RESULT_TUPLE",
-            path,
-            line: line_starts.partition_point(|start| *start <= offset),
+            path: self.path,
+            line: self.line_starts.partition_point(|start| *start <= offset),
             severity: Severity::Review,
             cause: format!(
-                "Function {name} declares a return tuple with {arity} positional items."
+                "Function {prefix}{name} declares a return tuple with {arity} positional items."
             ),
             remedy: "Use a named type if the returned items form one business result.",
             exemption_reason: None,
         });
     }
-    Ok(findings)
 }
 
 fn fixed_tuple_arity(annotation: &Expr) -> Option<usize> {

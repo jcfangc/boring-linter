@@ -10,6 +10,7 @@ pub fn check_result_tuples<'a>(path: &'a Path, source: &str) -> syn::Result<Vec<
     let mut scan = Scan {
         path,
         findings: Vec::new(),
+        trait_implementation: false,
     };
     scan.visit_file(&file);
     Ok(scan.findings)
@@ -18,6 +19,7 @@ pub fn check_result_tuples<'a>(path: &'a Path, source: &str) -> syn::Result<Vec<
 struct Scan<'a> {
     path: &'a Path,
     findings: Vec<Diagnostic<'a>>,
+    trait_implementation: bool,
 }
 
 impl Scan<'_> {
@@ -55,13 +57,23 @@ impl<'ast> Visit<'ast> for Scan<'_> {
     }
 
     fn visit_item_impl(&mut self, implementation: &'ast syn::ItemImpl) {
-        if implementation.trait_.is_none() {
-            visit::visit_item_impl(self, implementation);
-        }
+        let outer = std::mem::replace(
+            &mut self.trait_implementation,
+            implementation.trait_.is_some(),
+        );
+        visit::visit_item_impl(self, implementation);
+        self.trait_implementation = outer;
+    }
+
+    fn visit_trait_item_fn(&mut self, method: &'ast syn::TraitItemFn) {
+        self.check_signature(&method.sig);
+        visit::visit_trait_item_fn(self, method);
     }
 
     fn visit_impl_item_fn(&mut self, method: &'ast syn::ImplItemFn) {
-        self.check_signature(&method.sig);
+        if !self.trait_implementation {
+            self.check_signature(&method.sig);
+        }
         visit::visit_impl_item_fn(self, method);
     }
 }
