@@ -1,9 +1,11 @@
 use std::fs::{self, File};
 use std::io::{self, BufReader, IsTerminal, Write};
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use boring_linter::Diagnostic;
+use boring_linter::general::IntentBoundaries;
 use boring_linter::general::{LENGTH_RULE, check_commit_body};
 use boring_linter::git_worktree::Worktree;
 use boring_linter::rust::{DatabaseConfig, check_operation, check_rust_analyzer};
@@ -44,6 +46,8 @@ mod funcs_for_python_collection_cli;
 use funcs_for_python_collection_cli::{PythonCollectionArgs, run_python_collection};
 
 mod funcs_for_check_cli;
+mod funcs_for_intent_comments_cli;
+use funcs_for_intent_comments_cli::run_intent_comments;
 mod funcs_for_nesting_cli;
 use funcs_for_check_cli::run_check;
 use funcs_for_nesting_cli::{NestingArgs, run_nesting};
@@ -65,6 +69,14 @@ struct Cli {
 enum Format {
     Human,
     Json,
+}
+
+#[derive(ValueEnum, Clone, Copy, PartialEq, Eq)]
+enum Boundary {
+    BlankLine,
+    Brace,
+    Indentation,
+    Keyword,
 }
 
 #[derive(Subcommand)]
@@ -139,6 +151,35 @@ enum Command {
 
     /// Check applied migrations against an explicit Git baseline.
     CheckMigrations(MigrationArgs),
+    /// Review Rust and Python logic block candidates for preceding intent comments.
+    CheckIntentComments {
+        files: Vec<PathBuf>,
+        /// Candidate boundary signals to use.
+        #[arg(
+            long = "boundary",
+            value_enum,
+            value_delimiter = ',',
+            default_value = "blank-line,brace,indentation,keyword"
+        )]
+        boundaries: Vec<Boundary>,
+        /// Rust keywords that mark statements or declarations for review.
+        #[arg(long = "rust-comment-keyword", value_delimiter = ',', default_value = "struct,enum,trait", value_parser = parse_comment_keyword)]
+        rust_keywords: Vec<String>,
+        /// Python keywords that mark statements or declarations for review.
+        #[arg(long = "python-comment-keyword", value_delimiter = ',', default_value = "class", value_parser = parse_comment_keyword)]
+        python_keywords: Vec<String>,
+        /// Minimum brace depth. A function body starts at depth one.
+        #[arg(long, default_value = "2")]
+        brace_depth: NonZeroUsize,
+        /// Minimum indentation level after a change in indentation.
+        #[arg(long, default_value = "2")]
+        indent_depth: NonZeroUsize,
+        /// Spaces per indentation level. Each tab counts as one level.
+        #[arg(long, default_value = "4")]
+        indent_width: NonZeroUsize,
+        #[arg(long, value_enum, default_value = "human")]
+        format: Format,
+    },
     /// Check the explicit VS Code JSONC settings file against the Rust Analyzer policy.
     CheckRustAnalyzer {
         settings: PathBuf,
@@ -172,6 +213,18 @@ enum Command {
         #[arg(long, requires = "exempt")]
         reason: Option<String>,
     },
+}
+
+fn parse_comment_keyword(word: &str) -> Result<String, String> {
+    let mut bytes = word.bytes();
+    if bytes
+        .next()
+        .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+        && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    {
+        return Ok(word.to_owned());
+    }
+    Err("expected one keyword, or a comma-separated list of keywords".into())
 }
 
 fn human_path(path: &Path) -> String {
@@ -329,6 +382,41 @@ fn run(command: Command) -> io::Result<bool> {
         Command::CheckGithubReleaseNeeds(args) => run_workflow(args),
 
         Command::CheckMigrations(args) => run_migrations(args),
+        Command::CheckIntentComments {
+            files,
+            boundaries,
+            rust_keywords,
+            python_keywords,
+            brace_depth,
+            indent_depth,
+            indent_width,
+            format,
+        } => {
+            let keywords_enabled = boundaries.contains(&Boundary::Keyword);
+            let rust = IntentBoundaries {
+                blank_line: boundaries.contains(&Boundary::BlankLine),
+                brace: boundaries.contains(&Boundary::Brace),
+                indentation: boundaries.contains(&Boundary::Indentation),
+                keywords: if keywords_enabled {
+                    rust_keywords
+                } else {
+                    Vec::new()
+                },
+                brace_depth,
+                indent_depth,
+                indent_width,
+            };
+            let python = IntentBoundaries {
+                brace: false,
+                keywords: if keywords_enabled {
+                    python_keywords
+                } else {
+                    Vec::new()
+                },
+                ..rust.clone()
+            };
+            run_intent_comments(&files, format, &rust, &python)
+        }
         Command::CheckRustAnalyzer { settings, format } => run_rust_analyzer(&settings, format),
         Command::Check {
             files,
