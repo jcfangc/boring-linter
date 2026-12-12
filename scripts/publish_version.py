@@ -15,12 +15,14 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+
 def run(*args: str, env: dict[str, str] | None = None) -> None:
     subprocess.run(args, env=env, check=True)
 
 
 def capture(*args: str) -> str:
     return subprocess.check_output(args, text=True).strip()
+
 
 def source_sha() -> str:
     return os.environ.get("PUBLISHED_SOURCE_SHA") or os.environ["GITHUB_SHA"]
@@ -42,11 +44,21 @@ def summary(message: str) -> None:
 
 
 def release_record(repo: str, tag: str) -> dict[str, object] | None:
-    records = json.loads(capture("gh", "api", "--paginate", "--slurp", f"repos/{repo}/releases?per_page=100"))
+    records = json.loads(
+        capture(
+            "gh", "api", "--paginate", "--slurp", f"repos/{repo}/releases?per_page=100"
+        )
+    )
     matches = [
-        item for page in records for item in page
+        item
+        for page in records
+        for item in page
         if item["tag_name"] == tag
-        or (item["draft"] and item["tag_name"].startswith("untagged-") and item["name"] == tag)
+        or (
+            item["draft"]
+            and item["tag_name"].startswith("untagged-")
+            and item["name"] == tag
+        )
     ]
     if len(matches) > 1:
         raise RuntimeError(f"multiple GitHub release records found for {tag}")
@@ -56,7 +68,10 @@ def release_record(repo: str, tag: str) -> dict[str, object] | None:
 def make_archive(output: Path) -> None:
     run("cargo", "+1.92", "build", "--locked", "--release")
     source = Path("target/release/boring-linter")
-    with output.open("wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", filename="", mtime=0) as compressed:
+    with (
+        output.open("wb") as raw,
+        gzip.GzipFile(fileobj=raw, mode="wb", filename="", mtime=0) as compressed,
+    ):
         with tarfile.open(fileobj=compressed, mode="w") as archive:
             info = tarfile.TarInfo("boring-linter")
             info.size = source.stat().st_size
@@ -73,9 +88,17 @@ def checksum(archive: Path) -> str:
 def download_asset(repo: str, asset: dict[str, object], location: Path) -> None:
     with location.open("wb") as output:
         subprocess.run(
-            ["gh", "api", "-H", "Accept: application/octet-stream", f"repos/{repo}/releases/assets/{asset['id']}"],
-            stdout=output, check=True,
+            [
+                "gh",
+                "api",
+                "-H",
+                "Accept: application/octet-stream",
+                f"repos/{repo}/releases/assets/{asset['id']}",
+            ],
+            stdout=output,
+            check=True,
         )
+
 
 def upload_asset(record: dict[str, object], asset: Path) -> None:
     template = record["upload_url"]
@@ -98,7 +121,9 @@ def upload_asset(record: dict[str, object], asset: Path) -> None:
     )
     with urllib.request.urlopen(request, timeout=120) as response:
         if response.status != 201:
-            raise RuntimeError(f"unexpected GitHub asset upload response: {response.status}")
+            raise RuntimeError(
+                f"unexpected GitHub asset upload response: {response.status}"
+            )
 
 
 def verify_download(directory: Path, bundle: Path, tag: str) -> None:
@@ -108,7 +133,11 @@ def verify_download(directory: Path, bundle: Path, tag: str) -> None:
     binary_path = directory / "boring-linter"
     with tarfile.open(bundle, "r:gz") as archive:
         members = archive.getmembers()
-        if len(members) != 1 or members[0].name != binary_path.name or not members[0].isfile():
+        if (
+            len(members) != 1
+            or members[0].name != binary_path.name
+            or not members[0].isfile()
+        ):
             raise RuntimeError("unexpected release archive contents")
         extracted = archive.extractfile(members[0])
         if extracted is None:
@@ -119,14 +148,30 @@ def verify_download(directory: Path, bundle: Path, tag: str) -> None:
     if capture(str(binary_path), "--version") != f"boring-linter {tag[1:]}":
         raise RuntimeError("downloaded binary version does not match release tag")
     run(
-        "cargo", "+1.92", "test", "--locked", "--tests",
+        "cargo",
+        "+1.92",
+        "test",
+        "--locked",
+        "--tests",
         env=os.environ | {"BORING_LINTER_TEST_RUNNER": str(binary_path)},
     )
 
 
 def published_assets(repo: str, tag: str, folder: Path, filename: str) -> None:
-    run("gh", "release", "download", tag, "--repo", repo, "--dir", str(folder),
-        "--pattern", filename, "--pattern", "SHA256SUMS")
+    run(
+        "gh",
+        "release",
+        "download",
+        tag,
+        "--repo",
+        repo,
+        "--dir",
+        str(folder),
+        "--pattern",
+        filename,
+        "--pattern",
+        "SHA256SUMS",
+    )
     verify_download(folder, folder / filename, tag)
 
 
@@ -138,17 +183,34 @@ def publish_release(tag: str) -> None:
     if record and record["draft"] is False:
         with tempfile.TemporaryDirectory(prefix="boring-published-") as location:
             published_assets(repo, tag, Path(location), filename)
-        summary(f"GitHub Release {tag} already published; skipped: {record['html_url']}")
+        summary(
+            f"GitHub Release {tag} already published; skipped: {record['html_url']}"
+        )
         return
     if capture("gh", "api", f"repos/{repo}/commits/{tag}", "--jq", ".sha") != sha:
         raise RuntimeError(f"version {tag} no longer points at {sha}")
     if record is None:
-        run("gh", "release", "create", tag, "--repo", repo, "--draft",
-            "--verify-tag", "--target", sha, "--title", tag, "--generate-notes")
+        run(
+            "gh",
+            "release",
+            "create",
+            tag,
+            "--repo",
+            repo,
+            "--draft",
+            "--verify-tag",
+            "--target",
+            sha,
+            "--title",
+            tag,
+            "--generate-notes",
+        )
         record = release_record(repo, tag)
     if record is None or record["draft"] is not True:
         raise RuntimeError(f"cannot safely resume draft {tag} for {sha}")
-    asset_records = json.loads(capture("gh", "api", f"repos/{repo}/releases/{record['id']}/assets"))
+    asset_records = json.loads(
+        capture("gh", "api", f"repos/{repo}/releases/{record['id']}/assets")
+    )
     existing = {item["name"]: item for item in asset_records}
     with tempfile.TemporaryDirectory(prefix="boring-release-") as location:
         folder = Path(location)
@@ -169,31 +231,60 @@ def publish_release(tag: str) -> None:
         # Download the actual uploaded assets before exposing the draft.
         draft = folder / "draft-download"
         draft.mkdir()
-        uploaded = json.loads(capture("gh", "api", f"repos/{repo}/releases/{record['id']}/assets"))
+        uploaded = json.loads(
+            capture("gh", "api", f"repos/{repo}/releases/{record['id']}/assets")
+        )
         assets = {item["name"]: item for item in uploaded}
         for name in (filename, "SHA256SUMS"):
             download_asset(repo, assets[name], draft / name)
         verify_download(draft, draft / filename, tag)
-        run("gh", "api", "--method", "PATCH", f"repos/{repo}/releases/{record['id']}",
-            "-f", f"tag_name={tag}", "-F", "draft=false", "--silent")
+        run(
+            "gh",
+            "api",
+            "--method",
+            "PATCH",
+            f"repos/{repo}/releases/{record['id']}",
+            "-f",
+            f"tag_name={tag}",
+            "-F",
+            "draft=false",
+            "--silent",
+        )
         delivered = folder / "published-download"
         delivered.mkdir()
         published_assets(repo, tag, delivered, filename)
-    summary(f"Published and verified GitHub Release {tag}: https://github.com/{repo}/releases/tag/{tag}")
+    summary(
+        f"Published and verified GitHub Release {tag}: https://github.com/{repo}/releases/tag/{tag}"
+    )
 
 
 def pin_version(tag: str) -> None:
     repo = os.environ["GITHUB_REPOSITORY"]
     sha = os.environ["GITHUB_SHA"]
     ref = f"refs/tags/{tag}"
-    matches = json.loads(capture("gh", "api", f"repos/{repo}/git/matching-refs/tags/{tag}"))
+    matches = json.loads(
+        capture("gh", "api", f"repos/{repo}/git/matching-refs/tags/{tag}")
+    )
     if not any(match["ref"] == ref for match in matches):
-        run("gh", "api", "--method", "POST", f"repos/{repo}/git/refs", "-f", f"ref={ref}", "-f", f"sha={sha}", "--silent")
+        run(
+            "gh",
+            "api",
+            "--method",
+            "POST",
+            f"repos/{repo}/git/refs",
+            "-f",
+            f"ref={ref}",
+            "-f",
+            f"sha={sha}",
+            "--silent",
+        )
     pinned = capture("gh", "api", f"repos/{repo}/commits/{tag}", "--jq", ".sha")
     if not re.fullmatch(r"[0-9a-f]{40}", pinned):
         raise RuntimeError(f"invalid pinned commit: {pinned!r}")
     if pinned != sha:
-        summary(f"{tag} remains pinned to {pinned}. Reuse that source for any unfinished publication.")
+        summary(
+            f"{tag} remains pinned to {pinned}. Reuse that source for any unfinished publication."
+        )
     with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
         output.write(f"source_sha={pinned}\n")
 

@@ -28,6 +28,9 @@ jobs:
           export BORING_LINTER_TEST_RUFF="$RUNNER_TEMP/boring-linter-python/bin/ruff"
           export BORING_LINTER_TEST_PYRIGHT="$RUNNER_TEMP/boring-linter-python/bin/pyright"
           cargo +1.92 test --locked --test check_python_tests --test check_python_scripts -- --ignored
+          cargo +1.92 run --locked -- check-python-scripts \
+            --ruff "$BORING_LINTER_TEST_RUFF" --pyright "$BORING_LINTER_TEST_PYRIGHT" \
+            scripts/publish_version.py scripts/test_publish_version.py
 
   pin-version:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

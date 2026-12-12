@@ -15,7 +15,12 @@ ENV = {
 class PublicationTests(unittest.TestCase):
     def test_existing_release_leaves_assets_untouched(self) -> None:
         record = {"draft": False, "html_url": "https://example.test/release"}
-        with patch.dict("os.environ", ENV), patch.object(publication, "release_record", return_value=record), patch.object(publication, "published_assets") as verify, patch.object(publication, "run") as run:
+        with (
+            patch.dict("os.environ", ENV),
+            patch.object(publication, "release_record", return_value=record),
+            patch.object(publication, "published_assets") as verify,
+            patch.object(publication, "run") as run,
+        ):
             publication.publish_release("v0.1.1")
         verify.assert_called_once()
         run.assert_not_called()
@@ -29,8 +34,20 @@ class PublicationTests(unittest.TestCase):
         with (
             patch.dict("os.environ", ENV),
             patch.object(publication, "release_record", return_value=draft),
-            patch.object(publication, "capture", side_effect=["abc", publication.json.dumps([original]), publication.json.dumps([original, sums])]),
-            patch.object(publication, "download_asset", side_effect=lambda _repo, _asset, path: path.write_bytes(b"artifact")),
+            patch.object(
+                publication,
+                "capture",
+                side_effect=[
+                    "abc",
+                    publication.json.dumps([original]),
+                    publication.json.dumps([original, sums]),
+                ],
+            ),
+            patch.object(
+                publication,
+                "download_asset",
+                side_effect=lambda _repo, _asset, path: path.write_bytes(b"artifact"),
+            ),
             patch.object(publication, "make_archive") as build,
             patch.object(publication, "verify_download") as verify,
             patch.object(publication, "published_assets") as delivered,
@@ -45,22 +62,49 @@ class PublicationTests(unittest.TestCase):
         upload.assert_called_once()
         self.assertEqual(upload.call_args.args[1].name, "SHA256SUMS")
         self.assertEqual(len(commands), 1)
-        self.assertEqual(commands[0][:5], ("gh", "api", "--method", "PATCH", "repos/jcfangc/boring-linter/releases/42"))
+        self.assertEqual(
+            commands[0][:5],
+            (
+                "gh",
+                "api",
+                "--method",
+                "PATCH",
+                "repos/jcfangc/boring-linter/releases/42",
+            ),
+        )
 
     def test_existing_pin_reuses_the_original_commit(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "out"
             pinned = "1" * 40
-            with patch.dict("os.environ", ENV | {"GITHUB_OUTPUT": str(output)}), patch.object(publication, "capture", side_effect=['[{"ref":"refs/tags/v0.1.1"}]', pinned]), patch.object(publication, "run") as run:
+            with (
+                patch.dict("os.environ", ENV | {"GITHUB_OUTPUT": str(output)}),
+                patch.object(
+                    publication,
+                    "capture",
+                    side_effect=['[{"ref":"refs/tags/v0.1.1"}]', pinned],
+                ),
+                patch.object(publication, "run") as run,
+            ):
                 publication.pin_version("v0.1.1")
             self.assertEqual(output.read_text(), f"source_sha={pinned}\n")
         run.assert_not_called()
 
     def test_github_temporary_draft_tag_is_discovered_by_title(self) -> None:
         draft = {"draft": True, "id": 42, "tag_name": "untagged-123", "name": "v0.1.1"}
-        unrelated = {"draft": True, "id": 43, "tag_name": "untagged-456", "name": "v0.1.0"}
-        with patch.object(publication, "capture", return_value=publication.json.dumps([[unrelated, draft]])):
+        unrelated = {
+            "draft": True,
+            "id": 43,
+            "tag_name": "untagged-456",
+            "name": "v0.1.0",
+        }
+        with patch.object(
+            publication,
+            "capture",
+            return_value=publication.json.dumps([[unrelated, draft]]),
+        ):
             self.assertEqual(publication.release_record("owner/repo", "v0.1.1"), draft)
+
 
 if __name__ == "__main__":
     unittest.main()

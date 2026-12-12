@@ -94,10 +94,10 @@ Cargo 元数据定位实际使用的 `src/lib.rs` 和 `src/main.rs`，对直接�
 `proptest`，支持重命名和工作区继承。虚拟工作区应传入具体成员的 manifest。
 通过只证明依赖已声明。特定 feature 或目标下的实际可用性、用例调用和覆盖仍需测试验证。
 
-### Python 工程脚本标注
+### Python 工程脚本
 
 `check-python-scripts FILE.py [FILES.py]...` 调用 Ruff 核对指定工程脚本的格式、参数和返回值标注。格式使用项目的 Ruff 配置和 `format --check`，不会写回文件。CI 使用支持 JSON 格式诊断的 Ruff 0.17.7。
-可用 `--ruff` 指定工具路径。检查启用固定的标注规则，不读取项目级忽略配置或
+可用 `--ruff` 指定工具路径。缺少 `check` 参数的 `subprocess.run` 调用会报告 `PYTHON_SCRIPT_SUBPROCESS_CHECK`。Ruff 核对的是参数是否存在，显式参数能否传播命令失败仍需审查。Ruff 识别到脱离上下文管理器打开的文件时会报告 `PYTHON_SCRIPT_RESOURCE_CONTEXT`。这些质量检查使用固定规则，不读取项目级忽略配置或
 `noqa`。语法错误会中止检查。传入 `--pyright <可执行文件>` 可同时运行 Pyright，按当前项目的配置报告类型错误。该配置的严格程度、导入环境和抑制设置由项目管理。
 
 ### Python 测试发现

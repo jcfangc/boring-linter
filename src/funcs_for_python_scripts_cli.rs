@@ -55,7 +55,7 @@ pub(crate) fn run_python_scripts(args: PythonScriptArgs) -> io::Result<bool> {
             "--isolated",
             "--ignore-noqa",
             "--select",
-            "ANN001,ANN002,ANN003,ANN201,ANN202,ANN204,ANN205,ANN206",
+            "ANN001,ANN002,ANN003,ANN201,ANN202,ANN204,ANN205,ANN206,PLW1510,SIM115",
         ],
     )?;
     results.extend(run_ruff(&args.ruff, &args.files, &["format", "--check"])?);
@@ -80,32 +80,45 @@ pub(crate) fn run_python_scripts(args: PythonScriptArgs) -> io::Result<bool> {
     };
     let mut findings: Vec<_> = results
         .iter()
-        .map(|result| Diagnostic {
-            rule: if result.code == "unformatted" {
-                "PYTHON_SCRIPT_FORMAT"
-            } else {
-                "PYTHON_SCRIPT_ANNOTATIONS"
-            },
-            path: result
-                .filename
-                .strip_prefix(&current)
-                .unwrap_or(&result.filename),
-            line: result.location.row.get(),
-            severity: Severity::Error,
-            cause: format!("Ruff {}: {}", result.code, result.message),
-            remedy: if result.code == "unformatted" {
-                "Run ruff format on the file."
-            } else {
-                "Use explicit parameter and return annotations in engineering scripts."
-            },
-            exemption_reason: None,
-        })
+        .map(|result| result.diagnostic(&current))
         .collect();
     if let Some(report) = &type_report {
         findings.extend(report.diagnostics(&current));
     }
     render(io::stdout().lock(), args.format, &findings)?;
     Ok(!findings.is_empty())
+}
+
+impl RuffFinding {
+    fn diagnostic(&self, current: &Path) -> Diagnostic<'_> {
+        let (rule, remedy) = match self.code.as_str() {
+            "unformatted" => ("PYTHON_SCRIPT_FORMAT", "Run ruff format on the file."),
+            "PLW1510" => (
+                "PYTHON_SCRIPT_SUBPROCESS_CHECK",
+                "Use subprocess.run(..., check=True) so command failures raise an exception.",
+            ),
+            "SIM115" => (
+                "PYTHON_SCRIPT_RESOURCE_CONTEXT",
+                "Open the file with a context manager so exceptions still trigger cleanup.",
+            ),
+            _ => (
+                "PYTHON_SCRIPT_ANNOTATIONS",
+                "Use explicit parameter and return annotations in engineering scripts.",
+            ),
+        };
+        Diagnostic {
+            rule,
+            path: self
+                .filename
+                .strip_prefix(current)
+                .unwrap_or(&self.filename),
+            line: self.location.row.get(),
+            severity: Severity::Error,
+            cause: format!("Ruff {}: {}", self.code, self.message),
+            remedy,
+            exemption_reason: None,
+        }
+    }
 }
 
 fn run_ruff(executable: &Path, files: &[PathBuf], mode: &[&str]) -> io::Result<Vec<RuffFinding>> {

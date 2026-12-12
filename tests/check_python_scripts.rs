@@ -91,3 +91,48 @@ fn reports_formatting_without_rewriting_script() {
         source
     );
 }
+
+#[test]
+#[ignore = "requires Ruff in the selected tool environment"]
+fn reports_missing_subprocess_check_with_aliased_import() {
+    let fixture = Fixture::new("report-missing-subprocess-check-with-aliased-import");
+    fixture.write(
+        "build.py",
+        r#"from subprocess import run as invoke
+
+invoke(["cargo", "build"], check=True)
+invoke(["cargo", "test"])
+"#,
+    );
+    let output = run_ruff(&fixture);
+    assert_eq!(output.status.code(), Some(1), "{:?}", output);
+    let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0]["rule"], "PYTHON_SCRIPT_SUBPROCESS_CHECK");
+    assert_eq!(findings[0]["path"], "build.py");
+    assert_eq!(findings[0]["line"], 4);
+}
+
+#[test]
+#[ignore = "requires Ruff in the selected tool environment"]
+fn reports_unmanaged_temporary_file_but_accepts_context_manager() {
+    let fixture = Fixture::new("report-unmanaged-temporary-file-with-managed-control");
+    fixture.write(
+        "build.py",
+        r#"from tempfile import TemporaryFile
+
+with TemporaryFile() as managed:
+    managed.write(b"managed")
+
+unmanaged = TemporaryFile()
+unmanaged.close()
+"#,
+    );
+    let output = run_ruff(&fixture);
+    assert_eq!(output.status.code(), Some(1), "{:?}", output);
+    let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0]["rule"], "PYTHON_SCRIPT_RESOURCE_CONTEXT");
+    assert_eq!(findings[0]["path"], "build.py");
+    assert_eq!(findings[0]["line"], 6);
+}
