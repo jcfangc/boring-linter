@@ -26,7 +26,7 @@ JSON 配置示例。文件路径相对于配置所在目录，命令行路径相
 
 V0 编码和扫描范围按 [issue #2 的决定](https://github.com/jcfangc/boring-linter/issues/2#issuecomment-7620974341) 执行。跨语言规则归入 general，特定语言规则分别归入 rust 或 python。当前只校验字节是否为有效 UTF-8，不推断其原始编码。例如，无 BOM 的其他编码也可能恰好形成有效 UTF-8 字节。
 
-`check-commit` 用 `COMMIT_BODY` 检查显式传入的 UTF-8 提交消息（已清理，不含编辑器模板注释）。第一行是标题，正文按顺序包含 `Abstraction`、`Algorithm`、`Organization` 和 `Invariant`。每节可以写成 `Algorithm: Unchanged` 或从 `## Algorithm` 开始在后续行写内容。围栏代码中的标签不算章节，末尾独立的常见 Git trailer 块不算正文。检查只验证顺序和内容是否为空，不验证证据是否真实，也不代替审查员。
+`check-commit` 用 `COMMIT_BODY` 检查显式传入的 UTF-8 提交消息（已清理，不含编辑器模板注释）。第一行是标题，正文按顺序包含 `Abstraction`、`Algorithm`、`Organization` 和 `Invariant`。每节可以写成 `Algorithm: Unchanged` 或从 `## Algorithm` 开始在后续行写内容。围栏代码中的标签不算章节，末尾独立的常见 Git trailer 块不算正文。检查只验证顺序和内容是否为空，不验证证据是否真实，也不代替审查员。 每个维度的独立 `Unchanged` 标记须单独出现，正文里的引用或代码示例仍按正文处理。
 
 `check-db db.json --format json` 只检查清单显式声明的 Rust 数据库操作。清单中的路径相对于 Git 工作树根，`source_root` 和 `test_root` 可省略，默认为 `src` 和 `tests`。
 
