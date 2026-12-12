@@ -3,3 +3,6 @@ pub use funcs_for_type_ignores::check_type_ignores;
 
 mod funcs_for_nesting;
 pub use funcs_for_nesting::check_nesting;
+
+mod funcs_for_named_results;
+pub use funcs_for_named_results::check_result_tuples;
