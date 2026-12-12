@@ -194,3 +194,6 @@ fn relative_selectors(root: &Path, selectors: &[PathBuf]) -> io::Result<BTreeSet
     }
     Ok(selected)
 }
+
+mod staged;
+pub use staged::{StagedFiles, StagedSource};

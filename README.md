@@ -80,6 +80,14 @@ PR 只执行验证，不发布。合入 main 后，流水线从 Cargo.toml 读�
 会给出 `GITHUB_RELEASE_FAILURE_POLICY` 复核提示。检查跳过引号中的文字，不对表达式求值。
 表达式是否另有成功验证、实际验证结果和分支保护仍需独立证据。
 
+### 检查暂存源码
+
+`boring-linter check --staged [FILES]...` 检查本次提交涉及的普通 Rust/Python 文件，
+从 Git 索引读取新增、修改和类型变更后的 blob。默认的 `check` 仍读取工作树。
+文件选择和 `--config` 可以进一步缩小暂存范围；删除、符号链接和仅标记为意图添加的文件不参与检查。
+重命名按删除旧路径、添加新路径处理。检查使用当前的 Git 索引，包括 `GIT_INDEX_FILE` 指定的替代索引，
+不会改写它。
+
 ### 已应用迁移的历史
 
 `check-migrations --baseline <tag-or-commit> --directory migrations` 核对指定目录的直接 `.sql` 文件。
