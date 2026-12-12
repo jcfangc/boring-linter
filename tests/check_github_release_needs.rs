@@ -311,3 +311,85 @@ fn reviews_status_override_on_transitive_validation_path() {
     assert_eq!(findings[0]["rule"], "GITHUB_RELEASE_FAILURE_POLICY");
     assert!(findings[0]["cause"].as_str().unwrap().contains("summarize"));
 }
+
+#[test]
+fn classifies_conditions_on_required_release_steps() {
+    let fixture = Fixture::new("required-release-step-conditions");
+    for (condition, severity) in [
+        ("", None),
+        ("        if: true\n", None),
+        ("        if: ${{ SuCcEsS( ) }}\n", None),
+        ("        if: false\n", Some("error")),
+        ("        if: ${{ FALSE }}\n", Some("error")),
+        (
+            "        if: ${{ github.event_name == 'pull_request' }}\n",
+            Some("review"),
+        ),
+    ] {
+        fixture.write(
+            "release.yml",
+            format!(
+                "jobs:\n  test:\n    steps:\n      - id: database-tests\n{condition}        run: cargo test\n      - id: optional-report\n        if: false\n        run: echo summary\n  publish:\n    needs: test\n"
+            ),
+        );
+        let result = fixture.run(
+            "check-github-release-needs",
+            &[
+                "release.yml",
+                "--release-job",
+                "publish",
+                "--requires-step",
+                "test:database-tests",
+                "--format",
+                "json",
+            ],
+        );
+        assert_eq!(
+            result.status.code(),
+            Some(i32::from(severity.is_some())),
+            "{condition}: {:?}",
+            result.stderr
+        );
+        let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+        if let Some(severity) = severity {
+            assert_eq!(findings.len(), 1, "{condition}: {findings:?}");
+            assert_eq!(findings[0]["rule"], "GITHUB_RELEASE_STEP");
+            assert_eq!(findings[0]["severity"], severity);
+            assert!(
+                findings[0]["cause"]
+                    .as_str()
+                    .unwrap()
+                    .contains("database-tests")
+            );
+        } else {
+            assert!(findings.is_empty(), "{condition}: {findings:?}");
+        }
+    }
+}
+
+#[test]
+fn rejects_ambiguous_required_step_id() {
+    let fixture = Fixture::new("duplicate-required-release-step");
+    fixture.write(
+        "release.yml",
+        "jobs:\n  test:\n    steps:\n      - id: rust-tests\n        run: echo skipped\n      - id: rust-tests\n        run: cargo test\n  publish:\n    needs: test\n",
+    );
+    let result = fixture.run(
+        "check-github-release-needs",
+        &[
+            "release.yml",
+            "--release-job",
+            "publish",
+            "--requires-step",
+            "test:rust-tests",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(result.status.code(), Some(1), "{:?}", result.stderr);
+    let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0]["rule"], "GITHUB_RELEASE_STEP");
+    assert_eq!(findings[0]["severity"], "error");
+    assert!(findings[0]["cause"].as_str().unwrap().contains("duplicate"));
+}

@@ -68,6 +68,8 @@ struct Job {
 #[derive(Deserialize)]
 struct Step {
     id: Option<String>,
+    #[serde(rename = "if")]
+    condition: Option<String>,
     #[serde(rename = "continue-on-error")]
     continue_on_error: Option<serde_yaml_ng::Value>,
 }
@@ -135,23 +137,10 @@ pub(crate) fn run_workflow(args: WorkflowArgs) -> io::Result<bool> {
     }
     for required in args.requires_step.iter().collect::<BTreeSet<_>>() {
         if predecessors.contains(&required.job)
-            && !workflow.jobs[&required.job]
-                .steps
-                .iter()
-                .any(|step| step.id.as_deref() == Some(&required.step))
+            && let Some(finding) =
+                workflow.jobs[&required.job].review_required_step(required, &args.workflow)
         {
-            findings.push(Diagnostic {
-                rule: "GITHUB_RELEASE_STEP",
-                path: &args.workflow,
-                line: 1,
-                severity: Severity::Error,
-                cause: format!(
-                    "Required job {:?} does not declare a step with ID {:?}.",
-                    required.job, required.step
-                ),
-                remedy: "Declare the verification step with an explicit id in the specified job.",
-                exemption_reason: None,
-            });
+            findings.push(finding);
         }
     }
     for job in workflow
@@ -176,6 +165,72 @@ pub(crate) fn run_workflow(args: WorkflowArgs) -> io::Result<bool> {
 }
 
 impl Job {
+    fn review_required_step<'a>(
+        &self,
+        required: &RequiredStep,
+        path: &'a Path,
+    ) -> Option<Diagnostic<'a>> {
+        let mut matches = self
+            .steps
+            .iter()
+            .filter(|step| step.id.as_deref() == Some(&required.step));
+        let (severity, detail, remedy) = match (matches.next(), matches.next()) {
+            (None, _) => (
+                Severity::Error,
+                "is missing",
+                "Declare the verification step with an explicit id in the specified job.",
+            ),
+            (Some(_), Some(_)) => (
+                Severity::Error,
+                "has a duplicate id",
+                "Use that step id only once in the required job.",
+            ),
+            (Some(step), None) => {
+                let condition = step.condition.as_deref()?.trim();
+                let expression = condition
+                    .strip_prefix("${{")
+                    .and_then(|inner| inner.strip_suffix("}}"))
+                    .unwrap_or(condition)
+                    .trim();
+                if expression.eq_ignore_ascii_case("true")
+                    || expression.split_once('(').is_some_and(|(name, arguments)| {
+                        name.trim_end().eq_ignore_ascii_case("success")
+                            && arguments
+                                .strip_suffix(')')
+                                .is_some_and(|arguments| arguments.trim().is_empty())
+                    })
+                {
+                    return None;
+                }
+                if expression.eq_ignore_ascii_case("false") {
+                    (
+                        Severity::Error,
+                        "is disabled by if: false",
+                        "Enable the required verification step.",
+                    )
+                } else {
+                    (
+                        Severity::Review,
+                        "has an if condition that can affect whether verification runs",
+                        "Verify that the required step runs successfully on every path that publishes a release.",
+                    )
+                }
+            }
+        };
+        Some(Diagnostic {
+            rule: "GITHUB_RELEASE_STEP",
+            path,
+            line: 1,
+            severity,
+            cause: format!(
+                "Step {:?} in required job {:?} {detail}.",
+                required.step, required.job
+            ),
+            remedy,
+            exemption_reason: None,
+        })
+    }
+
     fn review_failure_policy<'a>(
         &self,
         name: &str,
