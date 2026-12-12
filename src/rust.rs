@@ -9,3 +9,12 @@ pub use funcs_for_rust_analyzer::check_rust_analyzer;
 
 mod funcs_for_migration_history;
 pub use funcs_for_migration_history::check_migrations;
+
+mod funcs_for_cargo_metadata;
+mod funcs_for_crate_layout;
+mod funcs_for_property_tests;
+mod funcs_for_workspace_roles;
+
+pub use funcs_for_crate_layout::{DomainWrapper, domain_wrappers};
+pub use funcs_for_property_tests::has_proptest_dependency;
+pub use funcs_for_workspace_roles::{RoleDependency, WorkspaceRole, check_workspace_roles};

@@ -15,6 +15,14 @@ use funcs_for_workflow_cli::{WorkflowArgs, run_workflow};
 mod funcs_for_migration_cli;
 use funcs_for_migration_cli::{MigrationArgs, run_migrations};
 
+mod funcs_for_rust_tests_cli;
+mod funcs_for_single_domain_cli;
+mod funcs_for_workspace_roles_cli;
+
+use funcs_for_rust_tests_cli::{RustTestArgs, run_rust_tests};
+use funcs_for_single_domain_cli::run_single_domain_layout;
+use funcs_for_workspace_roles_cli::{WorkspaceRoleArgs, run_workspace_roles};
+
 #[derive(Parser)]
 #[command(version, about)]
 struct Cli {
@@ -30,6 +38,17 @@ enum Format {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Verify the proptest dependency of a Cargo package selected for property tests.
+    CheckRustPropertyTests(RustTestArgs),
+    /// Review dependencies between explicitly assigned Cargo workspace roles.
+    CheckRustWorkspaceRoles(WorkspaceRoleArgs),
+    /// Review domain wrappers in a Cargo package explicitly selected as single-domain.
+    CheckRustSingleDomain {
+        #[arg(default_value = "Cargo.toml")]
+        manifest: PathBuf,
+        #[arg(long, value_enum, default_value = "human")]
+        format: Format,
+    },
     /// Check declared release job dependencies in a GitHub Actions workflow.
     CheckGithubReleaseNeeds(WorkflowArgs),
 
@@ -207,6 +226,11 @@ fn run_rust_analyzer(path: &Path, format: Format) -> io::Result<bool> {
 
 fn run(command: Command) -> io::Result<bool> {
     match command {
+        Command::CheckRustPropertyTests(args) => run_rust_tests(args),
+        Command::CheckRustWorkspaceRoles(args) => run_workspace_roles(args),
+        Command::CheckRustSingleDomain { manifest, format } => {
+            run_single_domain_layout(&manifest, format)
+        }
         Command::CheckGithubReleaseNeeds(args) => run_workflow(args),
 
         Command::CheckMigrations(args) => run_migrations(args),
