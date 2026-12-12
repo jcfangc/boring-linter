@@ -6,7 +6,8 @@ use std::str::FromStr;
 
 use boring_linter::{Diagnostic, Severity};
 use clap::Args;
-use serde::Deserialize;
+use serde::de::{self, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
 
 use crate::{Format, render, validate_file};
 
@@ -42,7 +43,7 @@ impl FromStr for RequiredStep {
             .filter(|(job, step)| !job.is_empty() && !step.is_empty() && !step.contains(':'))
             .ok_or("use JOB:STEP with the workflow job and step IDs")?;
         Ok(Self {
-            job: job.into(),
+            job: job.to_ascii_lowercase(),
             step: step.to_ascii_lowercase(),
         })
     }
@@ -50,7 +51,45 @@ impl FromStr for RequiredStep {
 
 #[derive(Deserialize)]
 struct Workflow {
+    #[serde(deserialize_with = "deserialize_jobs")]
     jobs: BTreeMap<String, Job>,
+}
+
+fn deserialize_jobs<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, Job>, D::Error> {
+    struct Jobs;
+
+    impl<'de> Visitor<'de> for Jobs {
+        type Value = BTreeMap<String, Job>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("workflow jobs keyed by unique job ID")
+        }
+
+        fn visit_map<M: MapAccess<'de>>(self, mut entries: M) -> Result<Self::Value, M::Error> {
+            let mut jobs = BTreeMap::new();
+            while let Some((name, mut job)) = entries.next_entry::<String, Job>()? {
+                let mut seen = BTreeSet::new();
+                for dependency in job.needs.jobs_mut() {
+                    dependency.make_ascii_lowercase();
+                    if !seen.insert(dependency.as_str()) {
+                        return Err(de::Error::custom(format!(
+                            "Job {name:?} repeats dependency {dependency:?}; job IDs are case insensitive."
+                        )));
+                    }
+                }
+                if jobs.insert(name.to_ascii_lowercase(), job).is_some() {
+                    return Err(de::Error::custom(format!(
+                        "Duplicate job ID {name:?}; job IDs are case insensitive."
+                    )));
+                }
+            }
+            Ok(jobs)
+        }
+    }
+
+    deserializer.deserialize_map(Jobs)
 }
 
 #[derive(Deserialize)]
@@ -91,14 +130,25 @@ impl Needs {
             Self::None => &[],
         }
     }
+    fn jobs_mut(&mut self) -> &mut [String] {
+        match self {
+            Self::One(job) => std::slice::from_mut(job),
+            Self::Many(jobs) => jobs,
+            Self::None => &mut [],
+        }
+    }
 }
 
-pub(crate) fn run_workflow(args: WorkflowArgs) -> io::Result<bool> {
+pub(crate) fn run_workflow(mut args: WorkflowArgs) -> io::Result<bool> {
     validate_file(&args.workflow)?;
     let source = fs::read_to_string(&args.workflow)?;
     let workflow: Workflow = serde_yaml_ng::from_str(&source)
         .map_err(|error| io::Error::other(format!("{}: {error}", args.workflow.display())))?;
     workflow.validate_dependencies()?;
+    args.release_job.make_ascii_lowercase();
+    for job in &mut args.requires {
+        job.make_ascii_lowercase();
+    }
     let predecessors = workflow.predecessors(&args.release_job);
     let required: BTreeSet<_> = args
         .requires
