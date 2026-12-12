@@ -78,3 +78,49 @@ fn workspace_lints_require_explicit_inheritance() {
     assert_eq!(package.status.code(), Some(0));
     assert_eq!(package.stdout, b"[]\n");
 }
+
+#[cfg(unix)]
+#[test]
+fn symlinked_member_manifest_keeps_its_workspace_context() {
+    let fixture = Fixture::new("rust-doc-workspace-symlinked-member-manifest");
+    fixture.write(
+        "Cargo.toml",
+        "[workspace]\nmembers = ['member']\nresolver = '2'\n[workspace.lints.rust]\nmissing_docs = 'deny'\n",
+    );
+    std::fs::create_dir_all(fixture.0.join("member/src")).unwrap();
+    fixture.write("member/src/lib.rs", "pub struct Public;");
+    fixture.write(
+        "template.toml",
+        "[package]\nname = 'member'\nversion = '0.1.0'\n[lints]\nworkspace = true\n",
+    );
+    std::os::unix::fs::symlink("../template.toml", fixture.0.join("member/Cargo.toml")).unwrap();
+    let result = fixture.run(
+        "check-rust-docs",
+        &["member/Cargo.toml", "--format", "json"],
+    );
+    assert_eq!(result.status.code(), Some(0), "{:?}", result.stderr);
+    assert_eq!(result.stdout, b"[]\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinked_member_directory_and_parent_components_follow_cargo() {
+    let fixture = Fixture::new("rust-doc-workspace-symlinked-member-directory");
+    std::fs::create_dir(fixture.0.join("ws")).unwrap();
+    std::fs::create_dir_all(fixture.0.join("template/src")).unwrap();
+    fixture.write(
+        "ws/Cargo.toml",
+        "[workspace]\nmembers = ['member']\nresolver = '2'\n[workspace.lints.rust]\nmissing_docs = 'deny'\n",
+    );
+    fixture.write("template/src/lib.rs", "pub struct Public;");
+    fixture.write(
+        "template/Cargo.toml",
+        "[package]\nname = 'member'\nversion = '0.1.0'\n[lints]\nworkspace = true\n",
+    );
+    std::os::unix::fs::symlink("../template", fixture.0.join("ws/member")).unwrap();
+    for path in ["ws/member/Cargo.toml", "ws/member/../Cargo.toml"] {
+        let result = fixture.run("check-rust-docs", &[path, "--format", "json"]);
+        assert_eq!(result.status.code(), Some(0), "{path}: {:?}", result.stderr);
+        assert_eq!(result.stdout, b"[]\n");
+    }
+}

@@ -3,7 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use toml::Value;
 
-use super::funcs_for_cargo_metadata::read_cargo_metadata;
+use super::funcs_for_cargo_metadata::{locate_cargo_manifest, read_cargo_metadata};
 
 fn read_manifest(path: &Path) -> io::Result<Value> {
     let read = || -> io::Result<Value> {
@@ -33,7 +33,8 @@ fn missing_docs_enabled(lints: Option<&Value>) -> bool {
 }
 
 pub fn manifests_missing_docs(manifest: &Path) -> io::Result<Vec<PathBuf>> {
-    let metadata = read_cargo_metadata(manifest)?;
+    let manifest = locate_cargo_manifest(manifest, false)?;
+    let metadata = read_cargo_metadata(&manifest)?;
     let workspace_manifest = metadata.workspace_root.join("Cargo.toml");
     let workspace = read_manifest(&workspace_manifest)?;
     let inherited = workspace

@@ -61,3 +61,31 @@ pub(super) fn read_cargo_metadata(manifest: &Path) -> io::Result<CargoMetadata> 
     }
     serde_json::from_slice(&output.stdout).map_err(io::Error::other)
 }
+
+#[derive(Deserialize)]
+struct CargoLocation {
+    root: PathBuf,
+}
+
+pub(super) fn locate_cargo_manifest(manifest: &Path, workspace: bool) -> io::Result<PathBuf> {
+    let mut command = Command::new("cargo");
+    command.args([
+        "locate-project",
+        "--message-format",
+        "json",
+        "--manifest-path",
+    ]);
+    command.arg(manifest);
+    if workspace {
+        command.arg("--workspace");
+    }
+    let output = command.output()?;
+    if !output.status.success() {
+        return Err(io::Error::other(format!(
+            "cargo locate-project failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim_end()
+        )));
+    }
+    let location: CargoLocation = serde_json::from_slice(&output.stdout)?;
+    Ok(location.root)
+}

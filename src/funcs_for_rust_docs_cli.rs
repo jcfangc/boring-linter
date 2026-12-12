@@ -1,16 +1,13 @@
-use std::fs;
 use std::io;
 use std::path::Path;
 
 use boring_linter::rust::manifests_missing_docs;
 use boring_linter::{Diagnostic, Severity};
 
-use crate::{Format, render, validate_file};
+use crate::{Format, render};
 
 pub(crate) fn run_rust_docs(manifest: &Path, format: Format) -> io::Result<bool> {
-    validate_file(manifest)?;
-    let path = fs::canonicalize(manifest)?;
-    let manifests = manifests_missing_docs(&path)?;
+    let manifests = manifests_missing_docs(manifest)?;
     let current = std::env::current_dir()?;
     let findings: Vec<_> = manifests.iter().map(|manifest| Diagnostic {
         rule: "RUST_MISSING_DOCS",
