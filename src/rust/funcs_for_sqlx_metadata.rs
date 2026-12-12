@@ -1,16 +1,9 @@
+use crate::git_worktree::tracked_paths;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
-use serde::Deserialize;
-
-use crate::git_worktree::tracked_paths;
-
-#[derive(Deserialize)]
-struct CargoLocation {
-    root: PathBuf,
-}
+use super::funcs_for_cargo_metadata::locate_cargo_manifest;
 
 pub struct SqlxMetadataFinding {
     pub path: PathBuf,
@@ -18,25 +11,7 @@ pub struct SqlxMetadataFinding {
 }
 
 pub fn sqlx_workspace_root(manifest: &Path) -> io::Result<PathBuf> {
-    let output = Command::new("cargo")
-        .args([
-            "locate-project",
-            "--workspace",
-            "--message-format",
-            "json",
-            "--manifest-path",
-        ])
-        .arg(manifest)
-        .output()?;
-    if !output.status.success() {
-        return Err(io::Error::other(format!(
-            "cargo locate-project failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim_end()
-        )));
-    }
-    let location: CargoLocation = serde_json::from_slice(&output.stdout)?;
-    location
-        .root
+    locate_cargo_manifest(manifest, true)?
         .parent()
         .map(Path::to_path_buf)
         .ok_or_else(|| io::Error::other("Cargo did not provide a workspace directory"))

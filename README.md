@@ -203,3 +203,8 @@ Python 表达式和 Rust 宏展开由当前语法检查范围留给人工审查�
 `check-rust-types [FILES]...` 对类型表达式或 trait bound 中显式写出的 `std::any::Any`
 和 `core::any::Any` 给出 `RUST_ANY_TYPE` 复核提示。检查不解析重导出、类型别名
 或宏展开。是否处于类型擦除边界、值是否在使用前得到验证和收窄，由审查判断。
+
+
+### Rust 文档 lint
+
+`boring-linter check-rust-docs [Cargo.toml]` 要求在 Cargo manifest 里显式启用 Rust 原生的 `missing_docs`。在 `[lints.rust]` 中设为 `warn`、`deny` 或 `forbid`，或通过 `[lints] workspace = true` 继承工作区中同样的设置。工作区根 manifest 检查全部成员，成员 manifest 检查该成员。配置缺失、设为 `allow` 或使用 Cargo 已弃用的 `missing-docs` 拼写时，报告 `RUST_MISSING_DOCS` 并退出 1。`warnings = "allow"` 会压掉 `missing_docs = "warn"`，这种组合也会报错。用 `cargo check` 查看编译器报告的缺失文档；源文件中的 lint 属性仍由编译器处理。
