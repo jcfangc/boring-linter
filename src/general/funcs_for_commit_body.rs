@@ -95,14 +95,8 @@ pub fn check_commit_body<'a>(path: &'a Path, message: &str) -> Option<Diagnostic
         remedy: "Use a title and ordered Abstraction, Algorithm, Organization, and Invariant sections. Record evidence or write Unchanged.",
         exemption_reason: None,
     };
-    let Some((_, title)) = lines.next().filter(|(_, line)| !line.trim().is_empty()) else {
+    if lines.next().is_none_or(|(_, line)| line.trim().is_empty()) {
         return Some(report(1, "Missing commit title.".into()));
-    };
-    if section(title).is_some() {
-        return Some(report(
-            1,
-            "Start with a title before the four dimensions.".into(),
-        ));
     }
     let mut seen = 0;
     let mut start_line = 1;

@@ -202,3 +202,36 @@ fn long_config_unions_batches_and_ignores_internal_git_tracing() {
     assert_eq!(diagnostics[0]["path"], files[0]);
     assert_eq!(diagnostics[1]["path"], *files.last().unwrap());
 }
+
+#[cfg(unix)]
+#[test]
+fn explicit_file_link_does_not_substitute_its_target() {
+    let fixture = Fixture::new("ignore-explicit-link-to-ordinary-source");
+    fixture.write("real.rs", "// long\n".repeat(501));
+    fixture.write(".gitignore", "alias.rs\n");
+    std::os::unix::fs::symlink("real.rs", fixture.0.join("alias.rs")).unwrap();
+
+    let linked = fixture.run("check", &["alias.rs", "--format", "json"]);
+    assert_eq!(linked.status.code(), Some(0), "{:?}", linked);
+    assert_eq!(linked.stdout, b"[]\n");
+
+    let ordinary = fixture.run("check", &["./real.rs", "--format", "json"]);
+    assert_eq!(ordinary.status.code(), Some(1), "{:?}", ordinary);
+    let findings: Vec<Value> = serde_json::from_slice(&ordinary.stdout).unwrap();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0]["path"], "real.rs");
+}
+
+#[cfg(unix)]
+#[test]
+fn configured_link_ancestor_does_not_read_invalid_utf8_target() {
+    let fixture = Fixture::new("ignore-configured-source-beneath-link-ancestor");
+    std::fs::create_dir(fixture.0.join("real")).unwrap();
+    fixture.write("real/invalid.rs", [0xff]);
+    std::os::unix::fs::symlink("real", fixture.0.join("linked")).unwrap();
+    fixture.write("config.json", r#"{"files":["linked/./invalid.rs"]}"#);
+
+    let result = fixture.run("check", &["--config", "config.json", "--format", "json"]);
+    assert_eq!(result.status.code(), Some(0), "{:?}", result);
+    assert_eq!(result.stdout, b"[]\n");
+}

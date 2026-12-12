@@ -72,3 +72,34 @@ fn commit_mixed_and_folded_trailers_do_not_supply_invariant_evidence() {
         assert_eq!(output.status.code(), Some(expected), "{tail}");
     }
 }
+
+#[test]
+fn dimension_prefix_in_commit_title_is_not_a_body_section() {
+    let fixture = Fixture::new("accept-dimension-prefix-in-complete-commit-title");
+    let body = "Abstraction: Unchanged\nAlgorithm: Read one bounded buffer at a time.\nOrganization: Unchanged\nInvariant: Unchanged";
+    for title in [
+        "Use bounded reads",
+        "Abstraction: retain the public API",
+        "Algorithm: use bounded reads",
+        "Organization: keep the file layout",
+        "Invariant: keep results valid",
+    ] {
+        fixture.write("message.txt", format!("{title}\n\n{body}\n"));
+        let result = fixture.run("check-commit", &["message.txt", "--format", "json"]);
+        assert_eq!(result.status.code(), Some(0), "{:?}", result);
+        assert_eq!(result.stdout, b"[]\n");
+    }
+}
+
+#[test]
+fn dimensions_without_separate_title_still_report_incomplete_body() {
+    let fixture = Fixture::new("reject-commit-with-body-dimensions-and-no-title");
+    fixture.write(
+        "message.txt",
+        "Abstraction: Unchanged\nAlgorithm: Unchanged\nOrganization: Unchanged\nInvariant: Unchanged\n",
+    );
+    let result = fixture.run("check-commit", &["message.txt", "--format", "json"]);
+    assert_eq!(result.status.code(), Some(1), "{:?}", result);
+    let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(findings[0]["rule"], "COMMIT_BODY");
+}

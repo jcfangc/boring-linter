@@ -164,7 +164,17 @@ fn collect_sources(
 fn relative_selectors(root: &Path, selectors: &[PathBuf]) -> io::Result<BTreeSet<PathBuf>> {
     let mut selected = BTreeSet::new();
     for selector in selectors.iter().filter(|file| is_source(file)) {
-        let canonical = match fs::canonicalize(selector) {
+        let absolute = std::path::absolute(selector)?;
+        let anchor = absolute
+            .ancestors()
+            .last()
+            .ok_or_else(|| io::Error::other("absolute source selector has no filesystem root"))?;
+        let from_anchor = absolute.strip_prefix(anchor).map_err(io::Error::other)?;
+        // Check the input components before canonicalize can substitute a symlink target.
+        if !is_worktree_file(anchor, from_anchor)? {
+            continue;
+        }
+        let canonical = match fs::canonicalize(&absolute) {
             Ok(path) => path,
             Err(error)
                 if matches!(
