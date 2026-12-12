@@ -161,6 +161,10 @@ Cargo 元数据定位实际使用的 `src/lib.rs` 和 `src/main.rs`，对直接�
 `--features`、`--all-features` 和 `--no-default-features` 可传入不同受支持的配置。
 有结构问题时先返回规则诊断，原生命令失败时返回 2。
 
+SQLite 项目可以运行 `check-sqlx-metadata --prepare-sqlite-from migrations`。迁移目录相对于调用目录。
+命令用支持 SQLite 的 SQLx CLI 创建全新的临时库、应用迁移，再用同一份库运行 `prepare --check`。
+此模式使用自己的数据库 URL，并覆盖 Cargo 中会替换测试连接的 `[env]` 设置。Cargo 无法合并的字段类型冲突会报错。临时库和独立构建目录在退出时清理。Unix 上若临时路径含 `%`，构建目录使用 `/tmp`，避免链接器误解路径。它验证空库重建与元数据一致性。历史升级、业务不变量和其他数据库的行为仍需要运行相应项目测试。
+
 `--offline-check` 可单独验证 Cargo workspace 的 SQLx 离线编译。它启用 `SQLX_OFFLINE=true`，
 清除继承的 `DATABASE_URL`，在独立临时构建目录运行 `cargo check --locked --workspace --all-targets`，
 并在检查结束后清理目录。它接受同样的 feature 选择。Cargo 仍可能需要下载未缓存的依赖。
