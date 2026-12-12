@@ -1,6 +1,6 @@
 [package]
 name = "boring-linter"
-version = "0.1.15"
+version = "0.1.16"
 edition = "2024"
 
 [dependencies]
@@ -13,3 +13,4 @@ proc-macro2 = { version = "1", features = ["span-locations"] }
 tempfile = "3"
 heck = "0.5.0"
 rustpython-parser = { version = "0.4.0", default-features = false, features = ["num-bigint", "full-lexer"] }
+toml = "0.8.23"

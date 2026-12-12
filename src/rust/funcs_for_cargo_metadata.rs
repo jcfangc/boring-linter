@@ -6,6 +6,7 @@ use serde::Deserialize;
 
 #[derive(Deserialize)]
 pub(super) struct CargoMetadata {
+    pub(super) workspace_root: PathBuf,
     pub(super) workspace_members: Vec<String>,
     pub(super) packages: Vec<CargoPackage>,
 }

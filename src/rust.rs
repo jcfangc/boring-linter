@@ -11,6 +11,8 @@ mod funcs_for_migration_history;
 pub use funcs_for_migration_history::check_migrations;
 
 mod funcs_for_cargo_metadata;
+mod funcs_for_doc_policy;
+pub use funcs_for_doc_policy::manifests_missing_docs;
 mod funcs_for_crate_layout;
 mod funcs_for_property_tests;
 mod funcs_for_workspace_roles;

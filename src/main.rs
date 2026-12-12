@@ -28,6 +28,8 @@ mod funcs_for_sqlx_queries_cli;
 use funcs_for_sqlx_metadata_cli::{SqlxMetadataArgs, run_sqlx_metadata};
 use funcs_for_sqlx_queries_cli::{SqlxQueryArgs, run_sqlx_queries};
 
+mod funcs_for_rust_docs_cli;
+use funcs_for_rust_docs_cli::run_rust_docs;
 mod funcs_for_rust_layout_cli;
 use funcs_for_rust_layout_cli::run_rust_layout;
 
@@ -67,6 +69,13 @@ enum Format {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Require Cargo to enable the native missing_docs lint.
+    CheckRustDocs {
+        #[arg(default_value = "Cargo.toml")]
+        manifest: PathBuf,
+        #[arg(long, value_enum, default_value = "human")]
+        format: Format,
+    },
     /// Review explicit std::any::Any and core::any::Any types in Rust source.
     CheckRustTypes {
         files: Vec<PathBuf>,
@@ -295,6 +304,7 @@ fn run_rust_analyzer(path: &Path, format: Format) -> io::Result<bool> {
 
 fn run(command: Command) -> io::Result<bool> {
     match command {
+        Command::CheckRustDocs { manifest, format } => run_rust_docs(&manifest, format),
         Command::CheckRustTypes { files, format } => run_rust_types(&files, format),
         Command::CheckRustStrings(args) => run_rust_strings(args),
         Command::CheckPythonStrings(args) => run_python_strings(args),
