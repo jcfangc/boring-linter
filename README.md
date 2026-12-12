@@ -157,3 +157,12 @@ PascalCase 类型定义，转成 snake_case 后与文件名后缀一致。例如
 遇到读取、编码或词法错误时退出 2。传入 `--ruff <可执行文件>` 会复用 Ruff
 的 `ANN401` 检查，对函数参数和返回标注中的显式 `Any` 输出 `PYTHON_ANY_TYPE`
 复核提示。类型别名、运行期数据验证和收窄仍需额外证据。
+
+### Python 测试发现
+
+`check-python-tests --project <目录> [测试路径或节点 ID]...` 在选定项目执行
+`python3 -m pytest --collect-only`。用 `--python` 指定测试环境的解释器。
+pytest 未收集到测试时报告 `PYTEST_COLLECTION` 并退出 1；收集过程出错时退出 2。
+加 `--require-hypothesis` 时，显式指定的范围应只包含性质测试。检查用 Hypothesis 的
+`is_hypothesis_test()` 识别收集到的测试对象，支持 `@given` 和 stateful TestCase。
+这条检查验证测试发现和框架使用，测试通过及覆盖范围需要执行证据。
