@@ -83,6 +83,28 @@ fn fence_marker(line: &str) -> Option<(u8, usize, &str)> {
     (width >= 3).then(|| (first, width, &marker[width..]))
 }
 
+#[derive(Clone, Copy)]
+enum Body {
+    Empty,
+    Unchanged,
+    Evidence,
+}
+
+impl Body {
+    fn record(&mut self, line: &str, marker_allowed: bool) -> bool {
+        if line.trim().is_empty() {
+            return true;
+        }
+        let unchanged = marker_allowed && line.trim_end() == "Unchanged";
+        match (*self, unchanged) {
+            (Self::Empty, true) => *self = Self::Unchanged,
+            (Self::Unchanged, _) | (Self::Evidence, true) => return false,
+            (_, false) => *self = Self::Evidence,
+        }
+        true
+    }
+}
+
 pub fn check_commit_body<'a>(path: &'a Path, message: &str) -> Option<Diagnostic<'a>> {
     let message = message.strip_prefix('\u{feff}').unwrap_or(message);
     let mut lines = message.lines().enumerate();
@@ -100,7 +122,13 @@ pub fn check_commit_body<'a>(path: &'a Path, message: &str) -> Option<Diagnostic
     }
     let mut seen = 0;
     let mut start_line = 1;
-    let mut has_text = true;
+    let mut body = Body::Evidence;
+    let mixed_unchanged = |line, section| {
+        report(
+            line,
+            format!("{section} uses Unchanged alongside other content."),
+        )
+    };
     let metadata = trailer_start(message);
     let mut fence = None;
     for (index, line) in lines.take_while(|(index, _)| *index < metadata) {
@@ -110,8 +138,8 @@ pub fn check_commit_body<'a>(path: &'a Path, message: &str) -> Option<Diagnostic
                 next == delimiter && n >= width && rest.trim().is_empty()
             }) {
                 fence = None;
-            } else {
-                has_text |= !line.trim().is_empty();
+            } else if !body.record(line, false) {
+                return Some(mixed_unchanged(start_line, DIMENSIONS[seen - 1]));
             }
             continue;
         }
@@ -123,10 +151,12 @@ pub fn check_commit_body<'a>(path: &'a Path, message: &str) -> Option<Diagnostic
         }
         let number = index + 1;
         let Some((dimension, inline_text)) = section(line) else {
-            has_text |= !line.trim().is_empty();
+            if !body.record(line, seen > 0) {
+                return Some(mixed_unchanged(start_line, DIMENSIONS[seen - 1]));
+            }
             continue;
         };
-        if !has_text {
+        if matches!(body, Body::Empty) {
             return Some(report(
                 start_line,
                 format!("{} is empty.", DIMENSIONS[seen - 1]),
@@ -144,9 +174,10 @@ pub fn check_commit_body<'a>(path: &'a Path, message: &str) -> Option<Diagnostic
         }
         seen += 1;
         start_line = number;
-        has_text = !inline_text.is_empty();
+        body = Body::Empty;
+        body.record(inline_text, true);
     }
-    if !has_text {
+    if matches!(body, Body::Empty) {
         return Some(report(
             start_line,
             format!("{} is empty.", DIMENSIONS[seen - 1]),

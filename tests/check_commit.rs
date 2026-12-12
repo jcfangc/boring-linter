@@ -103,3 +103,44 @@ fn dimensions_without_separate_title_still_report_incomplete_body() {
     let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
     assert_eq!(findings[0]["rule"], "COMMIT_BODY");
 }
+
+#[test]
+fn unchanged_commit_dimension_must_stand_alone() {
+    let fixture = Fixture::new("commit-unchanged-is-a-standalone-marker");
+    for (invariant, valid) in [
+        ("Invariant: Unchanged", true),
+        ("## Invariant\n\nUnchanged", true),
+        ("Invariant: The CLI now prints the word Unchanged.", true),
+        ("## Invariant\nThe output is:\n> Unchanged", true),
+        (
+            "## Invariant\nThe output is:\n~~~text\nUnchanged\n~~~",
+            true,
+        ),
+        ("Invariant: Unchanged\nAdded a new CLI guarantee.", false),
+        ("## Invariant\nAdded a new CLI guarantee.\nUnchanged", false),
+        ("Invariant: Unchanged\n~~~text\nNew evidence\n~~~", false),
+        ("Invariant: Unchanged\nUnchanged", false),
+        ("## Invariant\n1. The output is:\n   Unchanged", true),
+        ("## Invariant\nThe output is:\n\n    Unchanged", true),
+    ] {
+        fixture.write(
+            "message.txt",
+            format!("Title\n\nAbstraction: Unchanged\nAlgorithm: Unchanged\nOrganization: Unchanged\n{invariant}\n\nReviewed-by: Dev <dev@example.org>\n"),
+        );
+        let result = fixture.run("check-commit", &["message.txt", "--format", "json"]);
+        assert_eq!(
+            result.status.code(),
+            Some(i32::from(!valid)),
+            "{invariant}: {:?}",
+            result.stderr
+        );
+        let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+        if valid {
+            assert!(findings.is_empty(), "{invariant}: {findings:?}");
+        } else {
+            assert_eq!(findings.len(), 1, "{invariant}: {findings:?}");
+            assert_eq!(findings[0]["rule"], "COMMIT_BODY");
+            assert!(findings[0]["cause"].as_str().unwrap().contains("Unchanged"));
+        }
+    }
+}
