@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use boring_linter::git_worktree::Worktree;
 use boring_linter::{Diagnostic, python, rust};
+use clap::Args;
 
 use crate::{Format, human_path, render, validate_file};
 
@@ -22,6 +23,19 @@ pub(crate) fn run_python_results(files: &[PathBuf], format: Format) -> io::Resul
 pub(crate) fn run_rust_types(files: &[PathBuf], format: Format) -> io::Result<bool> {
     run_source_check(files, format, "rs", |path, source| {
         rust::check_any_types(path, source).map_err(io::Error::other)
+    })
+}
+
+#[derive(Args)]
+pub(crate) struct SqlxQueryArgs {
+    files: Vec<PathBuf>,
+    #[arg(long, value_enum, default_value = "human")]
+    format: Format,
+}
+
+pub(crate) fn run_sqlx_queries(args: SqlxQueryArgs) -> io::Result<bool> {
+    run_source_check(&args.files, args.format, "rs", |path, source| {
+        rust::review_static_runtime_queries(path, source).map_err(io::Error::other)
     })
 }
 

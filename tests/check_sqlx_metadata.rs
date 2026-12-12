@@ -79,7 +79,7 @@ fn a_placeholder_is_not_query_metadata() {
 }
 
 #[cfg(unix)]
-fn project_for_native_prepare(name: &str) -> Fixture {
+fn project_for_native_sqlx_check(name: &str) -> Fixture {
     use std::os::unix::fs::PermissionsExt;
     let fixture = Fixture::new(name);
     for dir in ["src", ".sqlx", "bin"] {
@@ -98,6 +98,16 @@ set -eu
 case "$1" in
     locate-project)
         printf '{"root":"%s/Cargo.toml"}\n' "$PWD"
+        ;;
+    check)
+        [ "${DATABASE_URL+x}" != x ]
+        [ "$SQLX_OFFLINE" = true ]
+        [ "$SQLX_OFFLINE_DIR" = "$PWD/.sqlx" ]
+        [ "$2 $3 $4 $5" = '--locked --workspace --all-targets --target-dir' ]
+        [ -d "$6" ]
+        printf '%s\n' "$6" > offline-target
+        [ "$7 $8" = '--features queries' ]
+        exit "${TEST_SQLX_EXIT:-0}"
         ;;
     sqlx)
         [ "$DATABASE_URL" = 'test-only://temporary' ]
@@ -164,7 +174,7 @@ fn run_native_prepare(
 #[cfg(unix)]
 #[test]
 fn native_prepare_uses_explicit_test_database_and_preserves_json_stdout() {
-    let fixture = project_for_native_prepare("run-prepare-check-with-selected-features");
+    let fixture = project_for_native_sqlx_check("run-prepare-check-with-selected-features");
     let output = run_native_prepare(&fixture, true, "0");
     assert_eq!(output.status.code(), Some(0), "{:?}", output.stderr);
     assert_eq!(output.stdout, b"[]\n");
@@ -178,7 +188,8 @@ fn native_prepare_uses_explicit_test_database_and_preserves_json_stdout() {
 #[cfg(unix)]
 #[test]
 fn native_prepare_does_not_use_an_ambient_database_url() {
-    let fixture = project_for_native_prepare("reject-prepare-check-without-explicit-test-database");
+    let fixture =
+        project_for_native_sqlx_check("reject-prepare-check-without-explicit-test-database");
     let output = run_native_prepare(&fixture, false, "0");
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());
@@ -192,11 +203,59 @@ fn native_prepare_does_not_use_an_ambient_database_url() {
 #[test]
 fn native_prepare_failure_does_not_leak_unstructured_output() {
     let fixture =
-        project_for_native_prepare("fail-prepare-check-without-leaking-connection-output");
+        project_for_native_sqlx_check("fail-prepare-check-without-leaking-connection-output");
     let output = run_native_prepare(&fixture, true, "1");
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("cargo sqlx prepare --check failed"));
     assert!(!stderr.contains("test-only://temporary"));
+}
+
+#[cfg(unix)]
+fn run_native_offline(fixture: &Fixture, status: &str) -> std::process::Output {
+    let current_path = std::env::var_os("PATH").unwrap();
+    let paths = std::iter::once(fixture.0.join("bin")).chain(std::env::split_paths(&current_path));
+    lab_for_cli::cli()
+        .current_dir(&fixture.0)
+        .args([
+            "check-sqlx-metadata",
+            "--offline-check",
+            "--features",
+            "queries",
+            "--format",
+            "json",
+        ])
+        .env("PATH", std::env::join_paths(paths).unwrap())
+        .env("DATABASE_URL", "not-the-offline-database")
+        .env("SQLX_OFFLINE", "false")
+        .env("SQLX_OFFLINE_DIR", "not-the-workspace-metadata")
+        .env("TEST_SQLX_EXIT", status)
+        .output()
+        .unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn native_offline_check_uses_a_fresh_target_directory() {
+    let fixture = project_for_native_sqlx_check("run-sqlx-offline-check-with-fresh-target");
+    let output = run_native_offline(&fixture, "0");
+    assert_eq!(output.status.code(), Some(0), "{:?}", output.stderr);
+    assert_eq!(output.stdout, b"[]\n");
+    let directory = std::fs::read_to_string(fixture.0.join("offline-target")).unwrap();
+    assert!(!std::path::Path::new(directory.trim_end()).exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn native_offline_check_cleans_target_after_cargo_failure() {
+    let fixture = project_for_native_sqlx_check("remove-sqlx-offline-target-after-cargo-failure");
+    let output = run_native_offline(&fixture, "1");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("Cargo check in SQLx offline mode failed")
+    );
+    let directory = std::fs::read_to_string(fixture.0.join("offline-target")).unwrap();
+    assert!(!std::path::Path::new(directory.trim_end()).exists());
 }

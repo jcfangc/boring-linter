@@ -209,3 +209,105 @@ jobs:
     assert_eq!(result.status.code(), Some(0), "{:?}", result);
     assert_eq!(result.stdout, b"[]\n");
 }
+
+#[test]
+fn accepts_required_step_id_in_transitive_validation_job() {
+    let fixture = Fixture::new("accept-required-step-in-transitive-validation-job");
+    fixture.write(
+        "release.yml",
+        concat!(
+            "jobs:\n",
+            "  test:\n",
+            "    steps:\n",
+            "      - id: database-tests\n",
+            "        run: cargo test\n",
+            "  pin:\n",
+            "    needs: test\n",
+            "  publish:\n",
+            "    needs: pin\n",
+        ),
+    );
+    let result = fixture.run(
+        "check-github-release-needs",
+        &[
+            "release.yml",
+            "--release-job",
+            "publish",
+            "--requires-step",
+            "test:database-tests",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(result.status.code(), Some(0), "{:?}", result);
+    assert_eq!(result.stdout, b"[]\n");
+}
+
+#[test]
+fn rejects_step_display_name_in_place_of_declared_id() {
+    let fixture = Fixture::new("reject-display-name-without-required-workflow-step-id");
+    fixture.write(
+        "release.yml",
+        concat!(
+            "jobs:\n",
+            "  test:\n",
+            "    steps:\n",
+            "      - name: database-tests\n",
+            "        run: cargo test\n",
+            "  publish:\n",
+            "    needs: test\n",
+        ),
+    );
+    let result = fixture.run(
+        "check-github-release-needs",
+        &[
+            "release.yml",
+            "--release-job",
+            "publish",
+            "--requires-step",
+            "test:database-tests",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(result.status.code(), Some(1), "{:?}", result);
+    let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0]["rule"], "GITHUB_RELEASE_STEP");
+}
+
+#[test]
+fn reviews_status_override_on_transitive_validation_path() {
+    let fixture = Fixture::new("review-status-override-on-transitive-release-path");
+    fixture.write(
+        "release.yml",
+        concat!(
+            "jobs:\n",
+            "  test: {}\n",
+            "  summarize:\n",
+            "    needs: test\n",
+            "    if: always()\n",
+            "  telemetry:\n",
+            "    if: always()\n",
+            "  publish:\n",
+            "    needs: [summarize, telemetry]\n",
+        ),
+    );
+    let result = fixture.run(
+        "check-github-release-needs",
+        &[
+            "release.yml",
+            "--release-job",
+            "publish",
+            "--requires",
+            "test",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(result.status.code(), Some(1), "{:?}", result);
+    let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0]["rule"], "GITHUB_RELEASE_FAILURE_POLICY");
+    assert!(findings[0]["cause"].as_str().unwrap().contains("summarize"));
+}

@@ -37,3 +37,6 @@ pub use funcs_for_named_results::check_result_tuples;
 
 mod funcs_for_type_erasure;
 pub use funcs_for_type_erasure::check_any_types;
+
+mod funcs_for_sqlx_queries;
+pub use funcs_for_sqlx_queries::review_static_runtime_queries;

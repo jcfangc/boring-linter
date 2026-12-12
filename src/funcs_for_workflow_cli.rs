@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 
 use boring_linter::{Diagnostic, Severity};
 use clap::Args;
@@ -17,10 +18,34 @@ pub(crate) struct WorkflowArgs {
     #[arg(long)]
     release_job: String,
     /// Job ID that must precede publication. Repeat for each required job.
-    #[arg(long, required = true)]
+    #[arg(long, required_unless_present = "requires_step")]
     requires: Vec<String>,
+    /// Required verification step, written JOB:STEP using workflow IDs.
+    #[arg(long)]
+    requires_step: Vec<RequiredStep>,
     #[arg(long, value_enum, default_value = "human")]
     format: Format,
+}
+
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
+struct RequiredStep {
+    job: String,
+    step: String,
+}
+
+impl FromStr for RequiredStep {
+    type Err = &'static str;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        let (job, step) = value
+            .split_once(':')
+            .filter(|(job, step)| !job.is_empty() && !step.is_empty() && !step.contains(':'))
+            .ok_or("use JOB:STEP with the workflow job and step IDs")?;
+        Ok(Self {
+            job: job.into(),
+            step: step.into(),
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -42,6 +67,7 @@ struct Job {
 
 #[derive(Deserialize)]
 struct Step {
+    id: Option<String>,
     #[serde(rename = "continue-on-error")]
     continue_on_error: Option<serde_yaml_ng::Value>,
 }
@@ -72,7 +98,11 @@ pub(crate) fn run_workflow(args: WorkflowArgs) -> io::Result<bool> {
         .map_err(|error| io::Error::other(format!("{}: {error}", args.workflow.display())))?;
     workflow.validate_dependencies()?;
     let predecessors = workflow.predecessors(&args.release_job);
-    let required: BTreeSet<_> = args.requires.iter().collect();
+    let required: BTreeSet<_> = args
+        .requires
+        .iter()
+        .chain(args.requires_step.iter().map(|required| &required.job))
+        .collect();
     let mut findings: Vec<_> = if workflow.jobs.contains_key(&args.release_job) {
         required
             .difference(&predecessors)
@@ -103,19 +133,43 @@ pub(crate) fn run_workflow(args: WorkflowArgs) -> io::Result<bool> {
     for name in required.intersection(&predecessors) {
         workflow.jobs[*name].review_failure_policy(name, &args.workflow, &mut findings);
     }
-    if let Some(release) = workflow.jobs.get(&args.release_job)
-        && release
-            .condition
-            .as_deref()
-            .is_some_and(has_failure_status_call)
+    for required in args.requires_step.iter().collect::<BTreeSet<_>>() {
+        if predecessors.contains(&required.job)
+            && !workflow.jobs[&required.job]
+                .steps
+                .iter()
+                .any(|step| step.id.as_deref() == Some(&required.step))
+        {
+            findings.push(Diagnostic {
+                rule: "GITHUB_RELEASE_STEP",
+                path: &args.workflow,
+                line: 1,
+                severity: Severity::Error,
+                cause: format!(
+                    "Required job {:?} does not declare a step with ID {:?}.",
+                    required.job, required.step
+                ),
+                remedy: "Declare the verification step with an explicit id in the specified job.",
+                exemption_reason: None,
+            });
+        }
+    }
+    for job in workflow
+        .intermediate_gates(&predecessors, &required)
+        .into_iter()
+        .chain(std::iter::once(args.release_job.as_str()))
     {
-        findings.push(failure_review(
-            &args.workflow,
-            format!(
-                "Release job {:?} uses a status function that overrides the implicit success check.",
-                args.release_job
-            ),
-        ));
+        if workflow
+            .jobs
+            .get(job)
+            .and_then(|entry| entry.condition.as_deref())
+            .is_some_and(has_failure_status_call)
+        {
+            findings.push(failure_review(
+                &args.workflow,
+                format!("Job {job:?} on the release path uses a status function that overrides the implicit success check."),
+            ));
+        }
     }
     render(io::stdout().lock(), args.format, &findings)?;
     Ok(!findings.is_empty())
@@ -208,6 +262,35 @@ impl Workflow {
             }
         }
         found
+    }
+
+    fn intermediate_gates<'a>(
+        &'a self,
+        predecessors: &BTreeSet<&'a String>,
+        required: &BTreeSet<&String>,
+    ) -> BTreeSet<&'a str> {
+        let mut successors: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for job in predecessors {
+            for dependency in self.jobs[*job].needs.jobs() {
+                successors.entry(dependency).or_default().push(job);
+            }
+        }
+
+        let mut pending: Vec<_> = required
+            .iter()
+            .filter_map(|job| successors.get(job.as_str()))
+            .flatten()
+            .copied()
+            .collect();
+        let mut gates = BTreeSet::new();
+        while let Some(job) = pending.pop() {
+            if gates.insert(job)
+                && let Some(next) = successors.get(job)
+            {
+                pending.extend(next);
+            }
+        }
+        gates
     }
 
     fn validate_dependencies(&self) -> io::Result<()> {

@@ -29,7 +29,9 @@ mod funcs_for_rust_docs_cli;
 mod funcs_for_rust_layout_cli;
 mod funcs_for_rust_tests_cli;
 mod funcs_for_source_checks_cli;
-use funcs_for_source_checks_cli::{run_python_results, run_rust_results, run_rust_types};
+use funcs_for_source_checks_cli::{
+    SqlxQueryArgs, run_python_results, run_rust_results, run_rust_types, run_sqlx_queries,
+};
 mod funcs_for_sqlx_metadata_cli;
 mod funcs_for_workflow_cli;
 use funcs_for_python_types_cli::run_python_types;
@@ -76,6 +78,8 @@ enum Command {
     CheckMigrations(MigrationArgs),
     /// Check versioned query metadata in a SQLx Cargo workspace.
     CheckSqlxMetadata(SqlxMetadataArgs),
+    /// Review static string literals passed to SQLx runtime queries.
+    CheckSqlxQueries(SqlxQueryArgs),
     /// Review fixed tuple return annotations on Python module-level functions.
     CheckPythonResults {
         files: Vec<PathBuf>,
@@ -278,6 +282,7 @@ fn run(command: Command) -> io::Result<bool> {
         Command::CheckNesting(args) => run_nesting(args),
         Command::CheckMigrations(args) => run_migrations(args),
         Command::CheckSqlxMetadata(args) => run_sqlx_metadata(args),
+        Command::CheckSqlxQueries(args) => run_sqlx_queries(args),
         Command::CheckPythonResults { files, format } => run_python_results(&files, format),
         Command::CheckRustTypes { files, format } => run_rust_types(&files, format),
         Command::CheckRustResults { files, format } => run_rust_results(&files, format),
