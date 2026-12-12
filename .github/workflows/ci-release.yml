@@ -19,6 +19,7 @@ jobs:
       - run: cargo +1.92 fmt --check
       - run: cargo +1.92 test --locked
       - run: cargo +1.92 clippy --locked --all-targets -- -D warnings
+      - run: cargo +1.92 run --locked -- check-github-release-needs .github/workflows/ci-release.yml --release-job github-release --requires validate
       - run: python3 -m unittest discover -s scripts -p 'test_*.py'
       - name: Verify native Python tooling
         run: |

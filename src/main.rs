@@ -31,11 +31,13 @@ mod funcs_for_rust_tests_cli;
 mod funcs_for_source_checks_cli;
 use funcs_for_source_checks_cli::{run_python_results, run_rust_results, run_rust_types};
 mod funcs_for_sqlx_metadata_cli;
+mod funcs_for_workflow_cli;
 use funcs_for_python_types_cli::run_python_types;
 use funcs_for_rust_docs_cli::run_rust_docs;
 use funcs_for_rust_layout_cli::{run_rust_layout, run_single_domain_layout};
 use funcs_for_rust_tests_cli::{RustTestArgs, run_rust_tests};
 use funcs_for_sqlx_metadata_cli::{SqlxMetadataArgs, run_sqlx_metadata};
+use funcs_for_workflow_cli::{WorkflowArgs, run_workflow};
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -62,6 +64,8 @@ enum Boundary {
 enum Command {
     /// Verify that pytest can collect the selected Python tests.
     CheckPythonTests(PythonCollectionArgs),
+    /// Check declared release job dependencies in a GitHub Actions workflow.
+    CheckGithubReleaseNeeds(WorkflowArgs),
     /// Check formatting and annotations in selected Python engineering scripts with Ruff.
     CheckPythonScripts(PythonScriptArgs),
     /// Verify the proptest dependency of a Cargo package selected for property tests.
@@ -268,6 +272,7 @@ fn run_rust_analyzer(path: &Path, format: Format) -> io::Result<bool> {
 fn run(command: Command) -> io::Result<bool> {
     match command {
         Command::CheckPythonTests(args) => run_python_collection(args),
+        Command::CheckGithubReleaseNeeds(args) => run_workflow(args),
         Command::CheckPythonScripts(args) => run_python_scripts(args),
         Command::CheckRustPropertyTests(args) => run_rust_tests(args),
         Command::CheckNesting(args) => run_nesting(args),

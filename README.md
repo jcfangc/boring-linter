@@ -68,6 +68,15 @@ V0 编码和扫描范围按 [issue #2 的决定](https://github.com/jcfangc/bori
 `--features`、`--all-features` 和 `--no-default-features` 可传入不同受支持的配置。
 有结构问题时先返回规则诊断，原生命令失败时返回 2。
 
+### GitHub Actions 发布依赖
+
+`check-github-release-needs WORKFLOW --release-job JOB --requires JOB` 检查指定发布 job
+的直接或传递 `needs` 依赖。每个必要验证 job 都可用一次 `--requires` 指定。
+检查缺失路径，也会拒绝循环或引用不存在 job 的依赖图。必要 job 或其步骤允许失败，
+或者发布 job 条件包含 `always()`、`failure()` 或 `cancelled()` 调用时，
+会给出 `GITHUB_RELEASE_FAILURE_POLICY` 复核提示。检查跳过引号中的文字，不对表达式求值。
+表达式是否另有成功验证、实际验证结果和分支保护仍需独立证据。
+
 ### Rust 类型归属文件
 
 `check-rust-layout [FILES]...` 检查采用 `type_*.rs` 命名约定的 Rust 源码。文件中应有顶层
