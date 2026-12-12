@@ -21,6 +21,12 @@ pub(crate) fn run_python_results(files: &[PathBuf], format: Format) -> io::Resul
     })
 }
 
+pub(crate) fn run_rust_types(files: &[PathBuf], format: Format) -> io::Result<bool> {
+    run_source_check(files, format, "rs", |path, source| {
+        rust::check_any_types(path, source).map_err(io::Error::other)
+    })
+}
+
 #[derive(Args)]
 pub(crate) struct StringMatchArgs {
     files: Vec<PathBuf>,

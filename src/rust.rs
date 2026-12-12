@@ -36,3 +36,6 @@ pub use funcs_for_named_results::check_result_tuples;
 
 mod funcs_for_string_matches;
 pub use funcs_for_string_matches::review_string_matches;
+
+mod funcs_for_type_erasure;
+pub use funcs_for_type_erasure::check_any_types;

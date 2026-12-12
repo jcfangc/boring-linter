@@ -10,7 +10,7 @@
 | Commit 正文 | 已实现 `COMMIT_BODY`，用 `check-commit` 验证显式输入的四维顺序和非空正文，支持冒号与二级标题格式 | 增量陈述是否真实、证据能否复现、是否按单元提交 |
 | 字符串与枚举 | `check-rust-strings` 和 `check-python-strings` 复核一个 `match` 的多个无守卫字符串模式 | 重复字面量的业务含义、外部约定及是否适合枚举需要审查 |
 | 具名结果与 DTO | `check-rust-results` 和 `check-python-results` 复核明确声明的多项元组结果 | 业务语义、真实类型别名和第三方约定需要审查 |
-| Python 强类型 | 词法识别真实类型忽略注释，不把字符串当注释；优先复用成熟解析器 | 类型边界是否设计合理 |
+| 强类型与数据边界 | 默认 `check` 识别实际 Python 类型忽略注释。`check-python-types --ruff` 复核显式 `Any` 标注。`check-rust-types` 复核类型和 trait bound 中显式写出的标准 `Any` 路径 | 数据边界验证及收窄、别名和生成代码的实际类型需独立证据 |
 | Rust 文件与模块命名 | 从语法或显式配置声明的角色出发，检查已知类型、测试及其目录约定 | 仅凭文件名推断主要类型、职责、复用情况 |
 | Rust 数据库操作目录 | 已实现显式清单模式的 DB_PATH、DB_TEST 和 DB_SQL，检查 Kind、签名排序及去重、镜像源码和明确声明的静态 SQL 文件配对 | 目录是否完整反映 SQL 真实读写集合、测试是否覆盖行为 |
 | Rust Analyzer 工作区设置 | 已实现 `RUST_ANALYZER`，核对显式传入的 VS Code JSONC 设置中上游规定的键和值，保留其他设置 | 编辑器实际运行状态 |
