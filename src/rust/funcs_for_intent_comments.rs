@@ -31,6 +31,7 @@ pub fn check_intent_comments<'a>(
         source,
         boundaries,
         depth: None,
+        function_inner_attrs_end: None,
         missing: BTreeSet::new(),
     };
     scan.visit_file(&syntax);
@@ -45,6 +46,7 @@ struct IntentScan<'a> {
     source: &'a str,
     boundaries: &'a IntentBoundaries,
     depth: Option<usize>,
+    function_inner_attrs_end: Option<usize>,
     missing: BTreeSet<usize>,
 }
 
@@ -54,14 +56,8 @@ impl IntentScan<'_> {
         let Some(gap) = self.source.get(previous_end..start) else {
             return;
         };
-        let gap = if first {
-            gap
-        } else {
-            gap.split_once('\n').map_or("", |(_, later)| later)
-        };
-        // The syntax tree bounds this gap to trivia. String literals and
-        // tokens inside a macro cannot masquerade as preceding comments.
-        if !comment_has_text(gap) {
+        // The syntax tree bounds the gap to trivia, but comments can span lines.
+        if !comment_has_text(gap, first) {
             self.missing.insert(span.start().line);
         }
     }
@@ -78,7 +74,7 @@ impl IntentScan<'_> {
             && self
                 .source
                 .get(before.end..after.start)
-                .is_some_and(has_blank_line);
+                .is_some_and(trivia_has_blank_line);
         let changed_indent = self.boundaries.indentation
             && self
                 .indentation_at(before.start)
@@ -87,10 +83,17 @@ impl IntentScan<'_> {
         blank_line || changed_indent
     }
 
-    fn visit_function(&mut self, visit: impl FnOnce(&mut Self)) {
+    fn visit_function(&mut self, attrs: &[syn::Attribute], visit: impl FnOnce(&mut Self)) {
+        let last_inner = attrs
+            .iter()
+            .rev()
+            .find(|attr| matches!(attr.style, syn::AttrStyle::Inner(_)))
+            .map(|attr| attr.span().byte_range().end);
         let outer = self.depth.replace(0);
+        let outer_attrs = std::mem::replace(&mut self.function_inner_attrs_end, last_inner);
         visit(self);
         self.depth = outer;
+        self.function_inner_attrs_end = outer_attrs;
     }
 
     fn keyword_candidate(&self, span: Span) -> bool {
@@ -150,15 +153,19 @@ impl<'ast> Visit<'ast> for IntentScan<'_> {
     }
 
     fn visit_item_fn(&mut self, function: &'ast syn::ItemFn) {
-        self.visit_function(|scan| visit::visit_item_fn(scan, function));
+        self.visit_function(&function.attrs, |scan| visit::visit_item_fn(scan, function));
     }
 
     fn visit_impl_item_fn(&mut self, method: &'ast syn::ImplItemFn) {
-        self.visit_function(|scan| visit::visit_impl_item_fn(scan, method));
+        self.visit_function(&method.attrs, |scan| {
+            visit::visit_impl_item_fn(scan, method)
+        });
     }
 
     fn visit_trait_item_fn(&mut self, method: &'ast syn::TraitItemFn) {
-        self.visit_function(|scan| visit::visit_trait_item_fn(scan, method));
+        self.visit_function(&method.attrs, |scan| {
+            visit::visit_trait_item_fn(scan, method)
+        });
     }
 
     fn visit_block(&mut self, block: &'ast Block) {
@@ -169,6 +176,7 @@ impl<'ast> Visit<'ast> for IntentScan<'_> {
         let depth = outer + 1;
         self.depth = Some(depth);
         let opening = block.brace_token.span.open().byte_range().end;
+        let inner_attrs_end = self.function_inner_attrs_end.filter(|_| depth == 1);
         let mut previous: Option<&Stmt> = None;
         let mut first = true;
         for statement in &block.stmts {
@@ -177,9 +185,14 @@ impl<'ast> Visit<'ast> for IntentScan<'_> {
                 && ((first && self.boundaries.brace && depth >= self.boundaries.brace_depth.get())
                     || previous.is_some_and(|before| self.layout_boundary(before, statement)));
             if layout_candidate || self.keyword_candidate(statement.span()) {
-                let previous_end =
-                    previous.map_or(opening, |before| before.span().byte_range().end);
-                self.inspect(previous_end, previous.is_none(), statement.span());
+                let previous_end = previous.map_or(inner_attrs_end.unwrap_or(opening), |before| {
+                    before.span().byte_range().end
+                });
+                self.inspect(
+                    previous_end,
+                    previous.is_none() && inner_attrs_end.is_none(),
+                    statement.span(),
+                );
             }
             if executable {
                 first = false;
@@ -207,9 +220,65 @@ fn has_docs(attrs: &[syn::Attribute]) -> bool {
     })
 }
 
-fn comment_has_text(gap: &str) -> bool {
-    // Rust has only line and block comments in this trivia, and either may
-    // be preceded by blank lines. Delimiters and whitespace alone do not count.
-    let gap = gap.trim_start();
-    (gap.starts_with("//") || gap.starts_with("/*")) && gap.chars().any(char::is_alphanumeric)
+fn comment_has_text(gap: &str, first: bool) -> bool {
+    let mut rest = gap;
+    while !rest.is_empty() {
+        rest = rest.trim_start();
+        let offset = gap.len() - rest.len();
+        let prefix = &gap[..offset];
+        let starts_on_own_line = prefix
+            .rsplit_once('\n')
+            .is_some_and(|(_, line)| line.trim().is_empty());
+        let Some(end) = comment_end(rest) else {
+            return false;
+        };
+        if (first || starts_on_own_line) && rest[..end].chars().any(char::is_alphanumeric) {
+            return true;
+        }
+        rest = &rest[end..];
+    }
+    false
+}
+
+fn trivia_has_blank_line(mut trivia: &str) -> bool {
+    loop {
+        let rest = trivia.trim_start();
+        if has_blank_line(&trivia[..trivia.len() - rest.len()]) {
+            return true;
+        }
+        let Some(end) = comment_end(rest) else {
+            return false;
+        };
+        trivia = &rest[end..];
+    }
+}
+
+fn comment_end(trivia: &str) -> Option<usize> {
+    if trivia.starts_with("//") {
+        return Some(trivia.find('\n').unwrap_or(trivia.len()));
+    }
+    trivia
+        .strip_prefix("/*")
+        .map(|body| 2 + block_comment_end(body))
+}
+
+fn block_comment_end(body: &str) -> usize {
+    let mut rest = body;
+    let mut depth = 1;
+    while let Some(position) = rest.find(['/', '*']) {
+        rest = &rest[position..];
+        if let Some(after) = rest.strip_prefix("/*") {
+            depth += 1;
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix("*/") {
+            depth -= 1;
+            if depth == 0 {
+                return body.len() - after.len();
+            }
+            rest = after;
+        } else {
+            rest = &rest[1..];
+        }
+    }
+    body.len()
 }

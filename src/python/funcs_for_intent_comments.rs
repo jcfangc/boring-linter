@@ -73,19 +73,36 @@ impl IntentScan<'_> {
             gap.split_once('\n').map_or("", |(_, lines)| lines)
         };
         let level = self.level(anchor);
+        let start_line = self.line(start);
         remaining
             .lines()
             .rev()
-            .skip_while(|line| line.trim().is_empty())
-            .take_while(|line| line.trim_start().starts_with('#'))
-            .any(|line| {
+            .zip((1..start_line).rev())
+            .skip_while(|(line, _)| line.trim().is_empty())
+            .take_while(|(line, _)| line.trim_start().starts_with('#'))
+            .any(|(line, number)| {
                 let (prefix, text) = line.split_once('#').expect("comment prefix");
                 indentation_level(prefix, self.boundaries.indent_width) == level
-                    && !text.starts_with('!')
-                    && !text.contains("coding:")
-                    && !text.contains("coding=")
-                    && text.chars().any(char::is_alphanumeric)
+                    && self.is_explanatory_comment(number, text)
             })
+    }
+
+    fn is_explanatory_comment(&self, line: usize, text: &str) -> bool {
+        let text = text.trim_start();
+        let encoding_line = line == 1
+            || (line == 2 && {
+                let first = self.source[..self.line_starts[1]].trim();
+                first.is_empty() || first.starts_with('#')
+            });
+        let directive = ["noqa", "noqa:", "fmt:", "ruff:", "pylint:", "pyright:"]
+            .iter()
+            .any(|prefix| text == *prefix || (prefix.ends_with(':') && text.starts_with(prefix)))
+            || text == "type: ignore"
+            || text.starts_with("type: ignore[");
+        !(directive
+            || (line == 1 && text.starts_with('!'))
+            || (encoding_line && (text.contains("coding:") || text.contains("coding="))))
+            && text.chars().any(char::is_alphanumeric)
     }
 
     fn suite(

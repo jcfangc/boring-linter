@@ -409,3 +409,70 @@ fn python_configured_soft_keywords_need_their_statement_syntax() {
         .collect();
     assert_eq!(lines, [3, 4]);
 }
+
+#[test]
+fn rust_trailing_block_comment_does_not_claim_the_next_statement() {
+    let fixture = Fixture::new("intent-rust-trailing-block-comment");
+    fixture.write(
+        "example.rs",
+        concat!(
+            "fn run() {\n",
+            "    prepare(); /* comment on prepare\n",
+            "    // Still inside the trailing comment. /* nested */\n",
+            "    */\n\n",
+            "    persist();\n",
+            "    cleanup(); /* comment on cleanup\n",
+            "    */\n\n",
+            "    // Retry only once to maintain the ordering guarantee.\n",
+            "    retry();\n",
+            "    next(); /* An empty line inside this comment is not a boundary.\n\n",
+            "    */\n",
+            "    finish();\n",
+            "}\n",
+        ),
+    );
+    let result = fixture.run(
+        "check-intent-comments",
+        &["--boundary", "blank-line", "--format", "json"],
+    );
+    assert_eq!(result.status.code(), Some(1), "{:?}", result.stderr);
+    let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(findings[0]["line"], 6);
+}
+
+#[test]
+fn rust_function_inner_attribute_preserves_comment_on_first_statement() {
+    let fixture = Fixture::new("intent-rust-inner-attribute-comment");
+    fixture.write("example.rs", "fn f() {\n    #![allow(unused)]\n    // Keep the original copy for comparisons.\n    let data = 1;\n}\n");
+    let result = fixture.run(
+        "check-intent-comments",
+        &[
+            "--boundary",
+            "brace",
+            "--brace-depth",
+            "1",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(result.status.code(), Some(0), "{:?}", result.stderr);
+    assert_eq!(result.stdout, b"[]\n");
+}
+
+#[test]
+fn python_tool_directives_are_not_intent_comments() {
+    let fixture = Fixture::new("intent-python-directive-comment");
+    fixture.write("example.py", "#!/usr/bin/env python3\n# coding: utf-8\nclass First:\n    pass\n\n# noqa: F401\nclass Second:\n    pass\n\n# Preserve coding: UTF-8 for compatibility with archived inputs.\nclass Third:\n    pass\n");
+    let result = fixture.run(
+        "check-intent-comments",
+        &["--boundary", "keyword", "--format", "json"],
+    );
+    assert_eq!(result.status.code(), Some(1), "{:?}", result.stderr);
+    let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+    let lines: Vec<u64> = findings
+        .iter()
+        .map(|item| item["line"].as_u64().unwrap())
+        .collect();
+    assert_eq!(lines, [3, 7]);
+}
