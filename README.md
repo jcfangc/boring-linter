@@ -106,6 +106,13 @@ PascalCase 类型定义，转成 snake_case 后与文件名后缀一致。例如
 Cargo 元数据定位实际使用的 `src/lib.rs` 和 `src/main.rs`，对直接声明的
 `domain_*` 模块给出复核提示。是否构成有意义的领域边界由审查确定。自定义入口不在这条布局检查的范围内。
 
+### Rust 和 Python 字符串分派
+
+`check-rust-strings [FILES]...` 和 `check-python-strings [FILES]...` 分别复核
+两种语言的 `match` 中无守卫的字符串字面量分支。
+同一 `match` 中按解码后的值去重，默认至少 3 个不同值时提示，可用 `--min-values`
+调整。外部协议边界和业务枚举可能采用相同写法，是否需要具名类型由审查判断。
+
 ### Rust 和 Python 具名结果
 
 `check-rust-results [FILES]...` 对 Rust 函数和固有方法直接写出的多元素元组返回值给出复核提示。

@@ -6,12 +6,14 @@ use std::process::ExitCode;
 
 use boring_linter::general::{IntentBoundaries, LENGTH_RULE, check_commit_body, check_length};
 use boring_linter::git_worktree::Worktree;
-use boring_linter::rust::{DatabaseConfig, check_operation, check_rust_analyzer};
+use boring_linter::rust::check_rust_analyzer;
 use boring_linter::{Config, Severity};
 use clap::{Parser, Subcommand, ValueEnum};
 
 mod funcs_for_cli_output;
+mod funcs_for_database_cli;
 use funcs_for_cli_output::{human_path, render};
+use funcs_for_database_cli::run_db;
 mod funcs_for_intent_comments_cli;
 mod funcs_for_migration_cli;
 mod funcs_for_nesting_cli;
@@ -30,7 +32,8 @@ mod funcs_for_rust_layout_cli;
 mod funcs_for_rust_tests_cli;
 mod funcs_for_source_checks_cli;
 use funcs_for_source_checks_cli::{
-    SqlxQueryArgs, run_python_results, run_rust_results, run_rust_types, run_sqlx_queries,
+    SqlxQueryArgs, StringMatchArgs, run_python_results, run_python_strings, run_rust_results,
+    run_rust_strings, run_rust_types, run_sqlx_queries,
 };
 mod funcs_for_sqlx_metadata_cli;
 mod funcs_for_workflow_cli;
@@ -92,6 +95,10 @@ enum Command {
         #[arg(long, value_enum, default_value = "human")]
         format: Format,
     },
+    /// Review Rust match expressions with several distinct string literal patterns.
+    CheckRustStrings(StringMatchArgs),
+    /// Review Python match statements with several distinct string literal patterns.
+    CheckPythonStrings(StringMatchArgs),
     /// Review explicitly written Rust tuple return payloads.
     CheckRustResults {
         files: Vec<PathBuf>,
@@ -234,34 +241,6 @@ fn validate_file(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn run_db(manifest: &Path, format: Format) -> io::Result<bool> {
-    let checked = (|| {
-        validate_file(manifest)?;
-        let config: DatabaseConfig =
-            serde_json::from_reader(BufReader::new(File::open(manifest)?))?;
-        config.layouts()
-    })();
-    let layouts =
-        checked.map_err(|error| io::Error::other(format!("{}: {error}", human_path(manifest))))?;
-    let root = Worktree::root()?;
-    let selected: Vec<_> = layouts
-        .iter()
-        .flat_map(|entry| std::iter::once(entry.source.as_path()).chain(entry.test_candidate()))
-        .map(|path| root.join(path))
-        .collect();
-    let worktree = Worktree::discover_at(root, Some(&selected))?;
-    let mut diagnostics = Vec::new();
-    for operation in &layouts {
-        diagnostics.extend(check_operation(
-            operation,
-            &worktree.sources,
-            &worktree.root,
-        )?);
-    }
-    render(io::stdout().lock(), format, &diagnostics)?;
-    Ok(!diagnostics.is_empty())
-}
-
 fn run_rust_analyzer(path: &Path, format: Format) -> io::Result<bool> {
     let checked = (|| {
         validate_file(path)?;
@@ -285,6 +264,8 @@ fn run(command: Command) -> io::Result<bool> {
         Command::CheckSqlxQueries(args) => run_sqlx_queries(args),
         Command::CheckPythonResults { files, format } => run_python_results(&files, format),
         Command::CheckRustTypes { files, format } => run_rust_types(&files, format),
+        Command::CheckRustStrings(args) => run_rust_strings(args),
+        Command::CheckPythonStrings(args) => run_python_strings(args),
         Command::CheckRustResults { files, format } => run_rust_results(&files, format),
         Command::CheckRustLayout { files, format } => run_rust_layout(&files, format),
         Command::CheckRustSingleDomain { manifest, format } => {

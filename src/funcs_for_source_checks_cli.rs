@@ -1,5 +1,6 @@
 use std::fs;
 use std::io;
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
 use boring_linter::git_worktree::Worktree;
@@ -36,6 +37,28 @@ pub(crate) struct SqlxQueryArgs {
 pub(crate) fn run_sqlx_queries(args: SqlxQueryArgs) -> io::Result<bool> {
     run_source_check(&args.files, args.format, "rs", |path, source| {
         rust::review_static_runtime_queries(path, source).map_err(io::Error::other)
+    })
+}
+
+#[derive(Args)]
+pub(crate) struct StringMatchArgs {
+    files: Vec<PathBuf>,
+    /// Minimum number of distinct literal patterns in one match.
+    #[arg(long, default_value = "3")]
+    min_values: NonZeroUsize,
+    #[arg(long, value_enum, default_value = "human")]
+    format: Format,
+}
+
+pub(crate) fn run_rust_strings(args: StringMatchArgs) -> io::Result<bool> {
+    run_source_check(&args.files, args.format, "rs", |path, source| {
+        rust::review_string_matches(path, source, args.min_values.get()).map_err(io::Error::other)
+    })
+}
+
+pub(crate) fn run_python_strings(args: StringMatchArgs) -> io::Result<bool> {
+    run_source_check(&args.files, args.format, "py", |path, source| {
+        python::review_string_matches(path, source, args.min_values.get()).map_err(io::Error::other)
     })
 }
 

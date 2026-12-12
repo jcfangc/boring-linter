@@ -40,3 +40,6 @@ pub use funcs_for_type_erasure::check_any_types;
 
 mod funcs_for_sqlx_queries;
 pub use funcs_for_sqlx_queries::review_static_runtime_queries;
+
+mod funcs_for_string_matches;
+pub use funcs_for_string_matches::review_string_matches;
