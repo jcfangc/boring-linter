@@ -9,6 +9,9 @@ use boring_linter::rust::{DatabaseConfig, check_operation, check_rust_analyzer};
 use boring_linter::{Config, Diagnostic, Severity};
 use clap::{Parser, Subcommand, ValueEnum};
 
+mod funcs_for_workflow_cli;
+use funcs_for_workflow_cli::{WorkflowArgs, run_workflow};
+
 #[derive(Parser)]
 #[command(version, about)]
 struct Cli {
@@ -24,6 +27,8 @@ enum Format {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Check declared release job dependencies in a GitHub Actions workflow.
+    CheckGithubReleaseNeeds(WorkflowArgs),
     /// Check the explicit VS Code JSONC settings file against the Rust Analyzer policy.
     CheckRustAnalyzer {
         settings: PathBuf,
@@ -196,6 +201,7 @@ fn run_rust_analyzer(path: &Path, format: Format) -> io::Result<bool> {
 
 fn run(command: Command) -> io::Result<bool> {
     match command {
+        Command::CheckGithubReleaseNeeds(args) => run_workflow(args),
         Command::CheckRustAnalyzer { settings, format } => run_rust_analyzer(&settings, format),
         Command::Check {
             files,
