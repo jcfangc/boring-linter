@@ -51,10 +51,17 @@ V0 编码和扫描范围按 [issue #2 的决定](https://github.com/jcfangc/bori
 
 ## 安装和发布
 
-优先从 [GitHub Releases](https://github.com/jcfangc/boring-linter/releases) 下载
-Linux x86-64 二进制压缩包与 SHA256SUMS。把两份文件放在同一目录，运行
-`sha256sum --check SHA256SUMS`，再解包并在 Git 工作树内运行
-`boring-linter check`。不需要 Docker、Rust 或 Python 工具链。
+Linux x86-64（glibc）用户登录有仓库访问权限的 GitHub CLI 后，可用一行命令安装最新版。
+
+```bash
+installer=$(printf 'Authorization: Bearer %s\n' "$(gh auth token)" | curl -fsSL -H @- -H 'Accept: application/vnd.github.raw+json' 'https://api.github.com/repos/jcfangc/boring-linter/contents/scripts/install.sh?ref=main') && bash -c "$installer"
+```
+
+脚本校验发布包并安装到 `~/.local/bin/boring-linter`。可通过
+`BORING_LINTER_VERSION=v0.1.1` 指定版本，通过 `BORING_LINTER_INSTALL_DIR`
+指定安装目录。进入要检查的 Git 工作树后运行 `~/.local/bin/boring-linter check`。
+手动安装时，从 [GitHub Releases](https://github.com/jcfangc/boring-linter/releases)
+下载压缩包和 SHA256SUMS，再运行 `sha256sum --check SHA256SUMS`。
 
 PR 只执行验证，不发布。合入 main 后，流水线从 Cargo.toml 读取版本，
 用 Git tag 将该版本固定到首次发布的提交。GitHub Release 已发布则不覆盖资产。
@@ -72,3 +79,10 @@ PR 只执行验证，不发布。合入 main 后，流水线从 Cargo.toml 读�
 或者发布 job 及其必要验证路径上的中间 job 条件包含 `always()`、`failure()` 或 `cancelled()` 调用时，
 会给出 `GITHUB_RELEASE_FAILURE_POLICY` 复核提示。检查跳过引号中的文字，不对表达式求值。
 表达式是否另有成功验证、实际验证结果和分支保护仍需独立证据。
+
+### 已应用迁移的历史
+
+`check-migrations --baseline <tag-or-commit> --directory migrations` 核对指定目录的直接 `.sql` 文件。
+基线应指向所选环境已应用的迁移。检查 Git 暂存区，并逐字节比较工作树文件和基线 blob。换行变化也视为改写，Git 的索引忽略标记无法跳过该比较。已应用文件被改写、删除或改名时报告
+`MIGRATION_IMMUTABLE`。可加 `--sqlx-order`，检查纳入 Git 范围的新文件的数字版本是否晚于基线的最大版本。
+迁移能否重建数据库、能否从历史版本升级，需由真实迁移测试验证。

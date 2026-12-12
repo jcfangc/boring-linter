@@ -12,6 +12,9 @@ use clap::{Parser, Subcommand, ValueEnum};
 mod funcs_for_workflow_cli;
 use funcs_for_workflow_cli::{WorkflowArgs, run_workflow};
 
+mod funcs_for_migration_cli;
+use funcs_for_migration_cli::{MigrationArgs, run_migrations};
+
 #[derive(Parser)]
 #[command(version, about)]
 struct Cli {
@@ -29,6 +32,9 @@ enum Format {
 enum Command {
     /// Check declared release job dependencies in a GitHub Actions workflow.
     CheckGithubReleaseNeeds(WorkflowArgs),
+
+    /// Check applied migrations against an explicit Git baseline.
+    CheckMigrations(MigrationArgs),
     /// Check the explicit VS Code JSONC settings file against the Rust Analyzer policy.
     CheckRustAnalyzer {
         settings: PathBuf,
@@ -202,6 +208,8 @@ fn run_rust_analyzer(path: &Path, format: Format) -> io::Result<bool> {
 fn run(command: Command) -> io::Result<bool> {
     match command {
         Command::CheckGithubReleaseNeeds(args) => run_workflow(args),
+
+        Command::CheckMigrations(args) => run_migrations(args),
         Command::CheckRustAnalyzer { settings, format } => run_rust_analyzer(&settings, format),
         Command::Check {
             files,

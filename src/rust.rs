@@ -6,3 +6,6 @@ mod funcs_for_jsonc;
 mod funcs_for_rust_analyzer;
 
 pub use funcs_for_rust_analyzer::check_rust_analyzer;
+
+mod funcs_for_migration_history;
+pub use funcs_for_migration_history::check_migrations;
