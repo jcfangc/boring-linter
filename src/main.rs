@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use boring_linter::general::{LENGTH_RULE, check_commit_body, check_length};
-use boring_linter::git_worktree::Worktree;
+use boring_linter::git_worktree::{StagedFiles, Worktree};
 use boring_linter::python::check_type_ignores;
 use boring_linter::rust::{DatabaseConfig, check_operation, check_rust_analyzer};
 use boring_linter::{Config, Diagnostic, Severity};
@@ -107,6 +107,9 @@ enum Command {
     /// Check Rust and Python sources in the current Git worktree.
     Check {
         files: Vec<PathBuf>,
+        /// Read changed source blobs from the Git index.
+        #[arg(long)]
+        staged: bool,
         #[arg(long)]
         config: Option<PathBuf>,
         #[arg(long, value_enum, default_value = "human")]
@@ -277,11 +280,12 @@ fn run(command: Command) -> io::Result<bool> {
         Command::CheckRustAnalyzer { settings, format } => run_rust_analyzer(&settings, format),
         Command::Check {
             files,
+            staged,
             config,
             format,
             reason,
             ..
-        } => run_check(files, config, format, reason),
+        } => run_check(files, config, format, reason, staged),
         Command::CheckCommit { message, format } => run_commit(&message, format),
         Command::CheckDb { manifest, format } => run_db(&manifest, format),
     }
@@ -292,6 +296,7 @@ fn run_check(
     config: Option<PathBuf>,
     format: Format,
     reason: Option<String>,
+    staged: bool,
 ) -> io::Result<bool> {
     let reason = reason.as_deref().map(str::trim);
     if reason.is_some_and(|text| !text.chars().any(is_reason_text)) {
@@ -306,35 +311,62 @@ fn run_check(
                 .map_err(|err| io::Error::other(format!("{}: {err}", human_path(&path))))?,
         );
     }
-    let worktree = Worktree::discover(restrict.then_some(files.as_slice()))?;
+    let selectors = restrict.then_some(files.as_slice());
     let mut diagnostics = Vec::new();
-    for path in &worktree.sources {
-        let full_path = worktree.root.join(path);
-        let checked = (|| {
-            validate_file(&full_path)?;
-            if path.extension().is_some_and(|extension| extension == "py") {
-                let source = fs::read(&full_path)?;
-                diagnostics.extend(check_length(path, source.as_slice(), reason)?);
-                let source = str::from_utf8(&source).map_err(io::Error::other)?;
-                diagnostics.extend(
-                    check_type_ignores(path, source)
-                        .map_err(|error| io::Error::other(format!("{error:?}")))?,
-                );
-            } else {
-                diagnostics.extend(check_length(
-                    path,
-                    BufReader::new(File::open(&full_path)?),
-                    reason,
-                )?);
-            }
-            Ok::<(), io::Error>(())
-        })();
-        checked.map_err(|err| io::Error::other(format!("{}: {err}", human_path(path))))?;
+    let index;
+    let worktree;
+    if staged {
+        index = StagedFiles::discover(selectors)?;
+        for entry in &index.sources {
+            let checked = (|| {
+                let source = index.read(entry)?;
+                check_buffered_source(&entry.path, &source, reason, &mut diagnostics)
+            })();
+            checked
+                .map_err(|err| io::Error::other(format!("{}: {err}", human_path(&entry.path))))?;
+        }
+    } else {
+        worktree = Worktree::discover(selectors)?;
+        for path in &worktree.sources {
+            let full_path = worktree.root.join(path);
+            let checked = (|| {
+                validate_file(&full_path)?;
+                if path.extension().is_some_and(|extension| extension == "py") {
+                    let source = fs::read(&full_path)?;
+                    check_buffered_source(path, &source, reason, &mut diagnostics)?;
+                } else {
+                    diagnostics.extend(check_length(
+                        path,
+                        BufReader::new(File::open(&full_path)?),
+                        reason,
+                    )?);
+                }
+                Ok::<(), io::Error>(())
+            })();
+            checked.map_err(|err| io::Error::other(format!("{}: {err}", human_path(path))))?;
+        }
     }
     render(io::stdout().lock(), format, &diagnostics)?;
     Ok(diagnostics
         .iter()
         .any(|item| !matches!(item.severity, Severity::Exempt)))
+}
+
+fn check_buffered_source<'a>(
+    path: &'a Path,
+    source: &[u8],
+    reason: Option<&'a str>,
+    diagnostics: &mut Vec<Diagnostic<'a>>,
+) -> io::Result<()> {
+    diagnostics.extend(check_length(path, source, reason)?);
+    if path.extension().is_some_and(|extension| extension == "py") {
+        let source = str::from_utf8(source).map_err(io::Error::other)?;
+        diagnostics.extend(
+            check_type_ignores(path, source)
+                .map_err(|error| io::Error::other(format!("{error:?}")))?,
+        );
+    }
+    Ok(())
 }
 
 fn is_reason_text(character: char) -> bool {
