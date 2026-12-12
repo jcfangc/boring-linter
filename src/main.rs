@@ -11,13 +11,17 @@ use boring_linter::{Config, Diagnostic, Severity};
 use clap::{Parser, Subcommand, ValueEnum};
 
 mod funcs_for_intent_comments_cli;
+mod funcs_for_migration_cli;
+use funcs_for_migration_cli::{MigrationArgs, run_migrations};
 mod funcs_for_python_types_cli;
 use funcs_for_intent_comments_cli::run_intent_comments;
 mod funcs_for_rust_docs_cli;
 mod funcs_for_rust_layout_cli;
+mod funcs_for_sqlx_metadata_cli;
 use funcs_for_python_types_cli::run_python_types;
 use funcs_for_rust_docs_cli::run_rust_docs;
 use funcs_for_rust_layout_cli::run_rust_layout;
+use funcs_for_sqlx_metadata_cli::{SqlxMetadataArgs, run_sqlx_metadata};
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -42,6 +46,10 @@ enum Boundary {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Check applied SQL migrations against an explicit Git baseline.
+    CheckMigrations(MigrationArgs),
+    /// Check versioned query metadata in a SQLx Cargo workspace.
+    CheckSqlxMetadata(SqlxMetadataArgs),
     /// Check the owner type declared by Rust type_*.rs files.
     CheckRustLayout {
         files: Vec<PathBuf>,
@@ -274,6 +282,8 @@ fn run_rust_analyzer(path: &Path, format: Format) -> io::Result<bool> {
 
 fn run(command: Command) -> io::Result<bool> {
     match command {
+        Command::CheckMigrations(args) => run_migrations(args),
+        Command::CheckSqlxMetadata(args) => run_sqlx_metadata(args),
         Command::CheckRustLayout { files, format } => run_rust_layout(&files, format),
         Command::CheckPythonTypes { files, format } => run_python_types(&files, format),
         Command::CheckRustDocs { manifest, format } => run_rust_docs(&manifest, format),

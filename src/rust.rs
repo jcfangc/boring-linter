@@ -15,3 +15,9 @@ pub use funcs_for_doc_policy::manifests_missing_docs;
 
 mod funcs_for_layout;
 pub use funcs_for_layout::{check_type_layout, is_type_owner};
+
+mod funcs_for_sqlx_metadata;
+pub use funcs_for_sqlx_metadata::{check_sqlx_metadata, sqlx_workspace_root};
+
+mod funcs_for_migration_history;
+pub use funcs_for_migration_history::check_migrations;

@@ -51,6 +51,23 @@ V0 编码和扫描范围按 [issue #2 的决定](https://github.com/jcfangc/bori
 
 `check-rust-analyzer` 只核对显式传入的 VS Code 设置文件。它接受 JSONC 注释和尾逗号，拒绝重复键，并对照上游规定的值及类型检查 Rust Analyzer、`[rust]` 和监听排除项。无关设置可以保留。它不会读取用户级或更高优先级的设置，也不判断 VS Code 实际生效的配置。
 
+### 已应用迁移的历史
+
+`check-migrations --baseline <tag-or-commit> --directory migrations` 核对指定目录的直接 `.sql` 文件。
+基线应指向所选环境已应用的迁移。Git 分别比较暂存区和工作树，已应用文件被改写、删除或改名时报告
+`MIGRATION_IMMUTABLE`。可加 `--sqlx-order`，检查纳入 Git 范围的新文件的数字版本是否晚于基线的最大版本。
+迁移能否重建数据库、能否从历史版本升级，需由真实迁移测试验证。
+
+### SQLx 离线元数据
+
+在使用 SQLx 编译期查询的项目里运行 `check-sqlx-metadata [Cargo.toml]`。它用 Cargo 定位 workspace 根，
+并核对根目录下 `.sqlx/query-*.json` 是否为普通文件、是否已进入 Git 索引。通过显式调用声明适用范围。
+需要验证元数据和当前查询是否一致时，由项目先用当前迁移构造临时数据库，再设置
+`BORING_LINTER_SQLX_TEST_DATABASE_URL` 并加 `--prepare-check`。检查委托给
+`cargo sqlx prepare --check --workspace --no-dotenv -- --all-targets`，需要兼容项目版本的 SQLx CLI。
+`--features`、`--all-features` 和 `--no-default-features` 可传入不同受支持的配置。
+有结构问题时先返回规则诊断，原生命令失败时返回 2。
+
 ### Rust 类型归属文件
 
 `check-rust-layout [FILES]...` 检查采用 `type_*.rs` 命名约定的 Rust 源码。文件中应有顶层
