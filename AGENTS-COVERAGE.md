@@ -2,13 +2,13 @@
 
 以 [上游 AGENTS.md](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md) 的 Git blob `40b9136c9ee7d967c87096faecf4301265e5280f` 为准。下面按原文顺序核对全部 32 个二级小节。每条链接跳转到固定快照里的原文。
 
-完成列只列已核实的结果。**已发布**表示该行列出的检查已随正式版本交付。即使一行有已发布检查，待办列仍可能有剩余要求。**待合并**表示 PR 已提出。**人工**和**运行证据**表示该部分分别由 reviewer 或真实环境提供证据。已核对的主线基线为 [v0.1.23](https://github.com/jcfangc/boring-linter/releases/tag/v0.1.23) 的提交 `5ef1005b8137db9e48c42d76026ea757336c33df`，[下载、测试和安装验收](https://github.com/jcfangc/boring-linter/actions/runs/48933524242) 已通过。
+完成列只列已核实的结果。**已发布**表示该行列出的检查已随正式版本交付。即使一行有已发布检查，待办列仍可能有剩余要求。**待合并**表示 PR 已提出。**人工**和**运行证据**表示该部分分别由 reviewer 或真实环境提供证据。已核对的主线基线为 [v0.1.24](https://github.com/jcfangc/boring-linter/releases/tag/v0.1.24) 的提交 `34ccff80704068b3faf792ea1497522c145e31c2`，[下载、测试和安装验收](https://github.com/jcfangc/boring-linter/actions/runs/48935424686) 已通过。
 
 ## 全局动作审查规则
 
 | 上游条款 | 待办 | 已完成或现有证据 | 我的决策 |
 | --- | --- | --- | --- |
-| 01 [审查单元与节奏](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L3) | 记录范围、完成情况、证据和审查结论；BLOCK 后记录修复前后回归、原因及复审，无法自动化时说明原因 | **主线实现** `check-review-record` 核对四字段、BLOCK 逐项处理及最终 Git 快照。[回归项目](tests/check_review_record.rs)。独立 PR 的交付有例；[PR #12](https://github.com/jcfangc/boring-linter/pull/12) 的评论提出了迁移漏检，后续用独立回归复现并修复。该评论本身没有证明所有单元都经过 PASS/BLOCK 流程 | 沿用上游的意图与范围、完成情况、证据和审查四字段。记录可校验字段、PASS/BLOCK 和回归记录形状。证据真实性、单元独立性及复审结论由 reviewer 判断 |
+| 01 [审查单元与节奏](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L3) | 记录范围、完成情况、证据和审查结论；BLOCK 后记录修复前后回归、原因及复审，无法自动化时说明原因 | **已发布** `check-review-record` 核对四字段、BLOCK 逐项处理及最终 Git 快照。[回归项目](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_review_record.rs)。独立 PR 的交付有例；[PR #12](https://github.com/jcfangc/boring-linter/pull/12) 的评论提出了迁移漏检，后续用独立回归复现并修复。该评论本身没有证明所有单元都经过 PASS/BLOCK 流程 | 沿用上游的意图与范围、完成情况、证据和审查四字段。记录可校验字段、PASS/BLOCK 和回归记录形状。证据真实性、单元独立性及复审结论由 reviewer 判断 |
 | 02 [Reviewer 配置与会话复用](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L26) | 核对 reviewer 身份、模型、推理强度、会话复用和只读权限 | — | 由会话系统提供元数据。项目文件里的模型声明不足以证明实际使用的会话 |
 | 03 [Commit 审查与粒度](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L32) | 关联已审查的暂存 diff 与最终提交，确认内容属于同一单元 | **已发布** `check --staged` 能读取暂存快照，[PR #22](https://github.com/jcfangc/boring-linter/pull/22) 验证部分暂存和替代索引。`review-snapshot` 记录完整 Git raw diff 指纹与基准，可核对当前索引和实际提交。[PR #40](https://github.com/jcfangc/boring-linter/pull/40) | 指纹对照初始提交或普通单父提交的内容。身份、PASS/BLOCK、合并提交、交付粒度及是否混入用户改动由 reviewer 复核 |
 | 04 [Commit 正文](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L39) | 核对标题、正文四个维度、变化说明和证据 | **已发布** `check-commit` 检查非空标题、维度顺序与非空正文。[PR #20](https://github.com/jcfangc/boring-linter/pull/20) 修复合法维度前缀标题的误报。独立 `Unchanged` 标记须单独使用。[PR #39](https://github.com/jcfangc/boring-linter/pull/39) | 按字面识别行首标记或冒号后的唯一内容，引用可显式加 `>`。证据真假、性能是否实测以及 `Unchanged` 是否准确由 reviewer 判断 |
@@ -32,15 +32,15 @@
 | --- | --- | --- | --- |
 | 13 [总原则](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L109) | 核对命名、职责、逻辑归属与调用结构的一致性 | —。第 14、15 条有可验证的局部规则 | 通过具体角色和路径约定实现。职责是否合理由 reviewer 结合依赖及上下文判断 |
 | 14 [文件与模块命名](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L115) | 核对 owner、实现、附属类型、专属 helper 和测试的归属 | **已发布** `check-rust-layout` 检查 `type_*.rs`、特定声明的实现、附属类型及测试模块。[PR #19](https://github.com/jcfangc/boring-linter/pull/19) | 可见声明和文件路径可以检查。专属 helper、共享测试设施、宏和复杂条件需要额外证据 |
-| 15 [crate 顶层](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L131) | 核对单领域入口、领域包装，以及跨模块常量和错误类型归属 | **已发布** `check-rust-single-domain` 用 Cargo target 核对显式选定包的常规入口，复核 `domain_*`。[PR #16](https://github.com/jcfangc/boring-linter/pull/16) | 领域数由项目声明。共享常量或错误类型应等到有引用解析证据再检查 |
-| 16 [Rust 个人偏好](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L139) | 核对性质测试使用 proptest，文档和性能偏好需要审查 | **已发布** `check-rust-property-tests` 核对选定包的实际依赖声明，支持继承与重命名。[PR #16](https://github.com/jcfangc/boring-linter/pull/16) | 依赖声明与用例运行分别取证。样本是否覆盖边界、热路径性能和文档价值继续人工复核 |
+| 15 [crate 顶层](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L131) | 核对单领域入口、领域包装，以及跨模块常量和错误类型归属 | **已发布** `check-rust-single-domain` 用 Cargo target 核对显式选定包的常规入口，复核 `domain_*`。[PR #16](https://github.com/jcfangc/boring-linter/pull/16) | 成员包路径由 Cargo 定位，保留符号链接所在的工作区上下文。领域数由项目声明。共享常量或错误类型应等到有引用解析证据再检查 |
+| 16 [Rust 个人偏好](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L139) | 核对性质测试使用 proptest，文档和性能偏好需要审查 | **已发布** `check-rust-property-tests` 核对选定包的实际依赖声明，支持继承与重命名。[PR #16](https://github.com/jcfangc/boring-linter/pull/16) | 成员包选择可复用 Cargo 解析的符号链接与继承配置。依赖声明与用例运行分别取证。样本是否覆盖边界、热路径性能和文档价值继续人工复核 |
 
 ## Rust 数据库后端规范
 
 | 上游条款 | 待办 | 已完成或现有证据 | 我的决策 |
 | --- | --- | --- | --- |
 | 17 [基本原则](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L149) | 验证迁移可重建、行为可复现、环境隔离及恢复能力 | **部分证据**。第 19–24 条有静态及部分原生验证 | 各项目提供具体数据库、迁移和恢复演练报告。目录存在不足以证明能力 |
-| 18 [操作语义与目录](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L156) | 按操作类型与关系签名检查源码、镜像和配对 SQL | **已发布** `check-db` 验证显式清单的路径、镜像和配对 SQL。[回归用例](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check_db.rs) | 继续用项目声明表达读写关系。真实关系集合由 SQL 解析证据或审查确认 |
+| 18 [操作语义与目录](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L156) | 按操作类型与关系签名检查源码、镜像和配对 SQL | **已发布** `check-db` 验证显式清单的路径、镜像和配对 SQL。[回归用例](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_db.rs) | 继续用项目声明表达读写关系。真实关系集合由 SQL 解析证据或审查确认 |
 | 19 [SQL 与类型校验](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L180) | 验证静态 SQL 的编译期检查、动态 SQL 绑定及数据库约束 | **已发布** `check-sqlx-queries` 复核运行期 SQLx 调用里的字面量，编译验证见第 20 条。[PR #18](https://github.com/jcfangc/boring-linter/pull/18) | 复用 SQLx 编译器。动态 SQL、安全绑定、业务不变量及约束由项目提供语义和数据库测试证据 |
 | 20 [SQLx 离线元数据](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L187) | 验证元数据版本化、离线编译及从当前迁移验证元数据 | **已发布** `check-sqlx-metadata` 支持 Git、SQLx prepare 与独立目录的离线编译。SQLx 0.8.6 的真实 SQLite 小项目验证了有效缓存和过期缓存两条路径。[PR #18](https://github.com/jcfangc/boring-linter/pull/18) | 接受明确选择的 Cargo features 和临时数据库。项目应另行证明数据库由当前迁移生成，并覆盖受支持的查询配置 |
 | 21 [结构与迁移](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L201) | 核对已应用迁移不可变、追加顺序和实际升级能力 | **已发布** `check-migrations` 对照已应用基线核对暂存和工作树字节，支持 SQLx 顺序；回归覆盖 Git 索引忽略标记。[PR #13](https://github.com/jcfangc/boring-linter/pull/13) | 由项目明确提供已应用基线。空库重建、历史版本升级、重跑与破坏性迁移兼容性需真实执行 |
@@ -59,34 +59,34 @@
 
 | 上游条款 | 待办 | 已完成或现有证据 | 我的决策 |
 | --- | --- | --- | --- |
-| 32 [Rust Analyzer 工作区配置](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L269) | 核对指定工作区配置及实际编辑器行为 | **已发布** `check-rust-analyzer` 核对显式 JSONC 文件的规定键和类型。[回归用例](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check_rust_analyzer.rs) | 继续检查声明值。配置优先级和最终生效状态由编辑器运行证据验证 |
+| 32 [Rust Analyzer 工作区配置](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L269) | 核对指定工作区配置及实际编辑器行为 | **已发布** `check-rust-analyzer` 核对显式 JSONC 文件的规定键和类型。[回归用例](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_rust_analyzer.rs) | 继续检查声明值。配置优先级和最终生效状态由编辑器运行证据验证 |
 
 ## 已发布检查的回归入口
 
-以下测试文件固定到 v0.1.23 对应的提交。每个 `Fixture::new` 的名字描述小项目的测试目的。检出该版本后，例如用 `cargo test --locked --test check_staged` 运行暂存回归。真实 pytest、Hypothesis、Ruff 和 Pyright 用例由发布流水线单独运行。
+以下测试文件固定到 v0.1.24 对应的提交。每个 `Fixture::new` 的名字描述小项目的测试目的。检出该版本后，例如用 `cargo test --locked --test check_staged` 运行暂存回归。真实 pytest、Hypothesis、Ruff 和 Pyright 用例由发布流水线单独运行。
 
 | 条款 | 回归用例 | 可以复核的边界 |
 | --- | --- | --- |
-| 03 · 暂存源码 | [`check_staged.rs`](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check_staged.rs), [`git_worktree.rs`](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/git_worktree.rs), [`review_snapshot.rs`](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/review_snapshot.rs) | 部分暂存、替代索引、文件选择及提交与指纹对照 |
-| 04 · Commit 正文 | [`check_commit.rs`](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check_commit.rs) | 标题前缀、正文顺序、空维度、独占标记与 trailer |
-| 05 · 字符串与枚举 | [`check_rust_strings.rs`](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check_rust_strings.rs), [`check_python_strings.rs`](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check_python_strings.rs) | 字面值去重、守卫、阈值 |
-| 06 · 嵌套与长度 | [`check.rs`](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check.rs), [`check_nesting.rs`](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check_nesting.rs) | 长度门槛、例外说明及分语言深度 |
-| 08 · 具名结果 | [`check_rust_results.rs`](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check_rust_results.rs), [`check_python_results.rs`](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check_python_results.rs) | 位置载荷、错误通道及变长元组 |
-| 09 · 强类型 | [`check_python_types.rs`](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check_python_types.rs), [`check_rust_types.rs`](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check_rust_types.rs) | Python 真实注释、字符串对照及 Ruff Any，Rust 显式标准 Any 路径；Ruff 跨批合并与后批失败 |
-| 10 · 通用目录职责 | [`check_rust_workspace_roles.rs`](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check_rust_workspace_roles.rs) | 依赖方向、重命名依赖及仅测试依赖 |
-| 11 · Python 测试 | [`check_python_tests.rs`](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check_python_tests.rs) | 真实收集、提前退出、零测试及 Hypothesis |
-| 12 · 工程脚本 | [`check_python_scripts.rs`](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check_python_scripts.rs) | 格式、标注、子进程、文件管理、Pyright 及 Ruff 跨批路径去重 |
-| 14 · Rust owner 布局 | [`check_rust_layout.rs`](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check_rust_layout.rs) | 类型、实现、附属类型与测试模块 |
-| 15 · crate 顶层 | [`check_rust_single_domain.rs`](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check_rust_single_domain.rs) | 常规入口与自定义入口对照 |
-| 16 · Rust 性质测试 | [`check_rust_property_tests.rs`](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check_rust_property_tests.rs) | Cargo proptest 依赖声明及重命名 |
-| 18、23 · 数据库操作与镜像 | [`check_db.rs`](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check_db.rs) | 操作路径、测试镜像及 SQL 配对 |
-| 19、20 · SQLx | [`check_sqlx_queries.rs`](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check_sqlx_queries.rs), [`check_sqlx_metadata.rs`](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check_sqlx_metadata.rs) | 字面量查询、元数据和离线命令边界 |
-| 21 · 已应用迁移 | [`check_migrations.rs`](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check_migrations.rs) | 暂存改写、字节变化、索引标志和顺序 |
-| 23、24 · 验证步骤和发布 | [`check_github_release_needs.rs`](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check_github_release_needs.rs) | 必要步骤的唯一性和启用条件、大小写不敏感的依赖链、状态条件及失败容忍 |
-| 32 · Rust Analyzer | [`check_rust_analyzer.rs`](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check_rust_analyzer.rs) | 约定值、JSONC 及语法边界 |
+| 03 · 暂存源码 | [`check_staged.rs`](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_staged.rs), [`git_worktree.rs`](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/git_worktree.rs), [`review_snapshot.rs`](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/review_snapshot.rs) | 部分暂存、替代索引、文件选择及提交与指纹对照 |
+| 04 · Commit 正文 | [`check_commit.rs`](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_commit.rs) | 标题前缀、正文顺序、空维度、独占标记与 trailer |
+| 05 · 字符串与枚举 | [`check_rust_strings.rs`](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_rust_strings.rs), [`check_python_strings.rs`](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_python_strings.rs) | 字面值去重、守卫、阈值 |
+| 06 · 嵌套与长度 | [`check.rs`](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check.rs), [`check_nesting.rs`](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_nesting.rs) | 长度门槛、例外说明及分语言深度 |
+| 08 · 具名结果 | [`check_rust_results.rs`](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_rust_results.rs), [`check_python_results.rs`](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_python_results.rs) | 位置载荷、错误通道及变长元组 |
+| 09 · 强类型 | [`check_python_types.rs`](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_python_types.rs), [`check_rust_types.rs`](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_rust_types.rs) | Python 真实注释、字符串对照及 Ruff Any，Rust 显式标准 Any 路径；Ruff 跨批合并与后批失败 |
+| 10 · 通用目录职责 | [`check_rust_workspace_roles.rs`](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_rust_workspace_roles.rs) | 依赖方向、重命名依赖及仅测试依赖 |
+| 11 · Python 测试 | [`check_python_tests.rs`](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_python_tests.rs) | 真实收集、提前退出、零测试及 Hypothesis |
+| 12 · 工程脚本 | [`check_python_scripts.rs`](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_python_scripts.rs) | 格式、标注、子进程、文件管理、Pyright 及 Ruff 跨批路径去重 |
+| 14 · Rust owner 布局 | [`check_rust_layout.rs`](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_rust_layout.rs) | 类型、实现、附属类型与测试模块 |
+| 15 · crate 顶层 | [`check_rust_single_domain.rs`](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_rust_single_domain.rs) | 常规入口与自定义入口对照 |
+| 16 · Rust 性质测试 | [`check_rust_property_tests.rs`](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_rust_property_tests.rs) | Cargo proptest 依赖声明及重命名 |
+| 18、23 · 数据库操作与镜像 | [`check_db.rs`](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_db.rs) | 操作路径、测试镜像及 SQL 配对 |
+| 19、20 · SQLx | [`check_sqlx_queries.rs`](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_sqlx_queries.rs), [`check_sqlx_metadata.rs`](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_sqlx_metadata.rs) | 字面量查询、元数据和离线命令边界 |
+| 21 · 已应用迁移 | [`check_migrations.rs`](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_migrations.rs) | 暂存改写、字节变化、索引标志和顺序 |
+| 23、24 · 验证步骤和发布 | [`check_github_release_needs.rs`](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_github_release_needs.rs) | 必要步骤的唯一性和启用条件、大小写不敏感的依赖链、状态条件及失败容忍 |
+| 32 · Rust Analyzer | [`check_rust_analyzer.rs`](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_rust_analyzer.rs) | 约定值、JSONC 及语法边界 |
 
 ## 其他已发布检查与待决配置
 
-- **意图注释**。**已发布** [PR #33](https://github.com/jcfangc/boring-linter/pull/33) 从已关闭的草稿 #12 拆出显式可选的 `check-intent-comments`。开关选择布局信号，Rust/Python 各有独立关键字默认值。语法树定位候选点，意图质量由 reviewer 判断。单语句守卫分支的默认降噪待定。规则来源为本地上游草案 blob `4395cf021e79abe69db7a0ac131cbce92e020a84`。[项目用例](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check_intent_comments.rs)。
-- **Rust 文档 lint**。**已发布** [PR #32](https://github.com/jcfangc/boring-linter/pull/32) 拆出了 `check-rust-docs`。Cargo metadata 决定工作区成员，manifest 必须显式使用规范拼写 `missing_docs` 并启用 lint，实际缺失文档由 rustc 报告。[项目用例](https://github.com/jcfangc/boring-linter/blob/5ef1005b8137db9e48c42d76026ea757336c33df/tests/check_rust_docs.rs) 覆盖包配置、警告抑制、弃用拼写冲突与工作区符号链接。
+- **意图注释**。**已发布** [PR #33](https://github.com/jcfangc/boring-linter/pull/33) 从已关闭的草稿 #12 拆出显式可选的 `check-intent-comments`。开关选择布局信号，Rust/Python 各有独立关键字默认值。语法树定位候选点，意图质量由 reviewer 判断。单语句守卫分支的默认降噪待定。规则来源为本地上游草案 blob `4395cf021e79abe69db7a0ac131cbce92e020a84`。[项目用例](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_intent_comments.rs)。
+- **Rust 文档 lint**。**已发布** [PR #32](https://github.com/jcfangc/boring-linter/pull/32) 拆出了 `check-rust-docs`。Cargo metadata 决定工作区成员，manifest 必须显式使用规范拼写 `missing_docs` 并启用 lint，实际缺失文档由 rustc 报告。[项目用例](https://github.com/jcfangc/boring-linter/blob/34ccff80704068b3faf792ea1497522c145e31c2/tests/check_rust_docs.rs) 覆盖包配置、警告抑制、弃用拼写冲突与工作区符号链接。
 - **用户目录选择**。当前 `check --config` 的用户配置只支持 `files`。每个回归场景独立创建临时 Git 小项目。建议先确认用户是否需要目录配置，以及默认 Git 扫描是否已满足日常需求。`directories` 当前仍是提议。

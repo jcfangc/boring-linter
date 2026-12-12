@@ -136,6 +136,8 @@ Cargo 元数据定位实际使用的 `src/lib.rs` 和 `src/main.rs`，对直接�
 `proptest`，支持重命名和工作区继承。虚拟工作区应传入具体成员的 manifest。
 通过只证明依赖已声明。特定 feature 或目标下的实际可用性、用例调用和覆盖仍需测试验证。
 
+`check-rust-single-domain` 和 `check-rust-property-tests` 都用 Cargo 定位所选包。以符号链接提供成员目录或 manifest 时，按 Cargo 确定的工作区位置读取配置和入口。
+
 ### SQLx 离线元数据
 
 在使用 SQLx 编译期查询的项目里运行 `check-sqlx-metadata [Cargo.toml]`。它用 Cargo 定位 workspace 根，
