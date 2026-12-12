@@ -2,15 +2,21 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{git, git_path};
 
 #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReviewSnapshot {
+    #[serde(deserialize_with = "nullable_base")]
     base: Option<String>,
     staged_diff: String,
+}
+
+// Initial commits store null explicitly, so an omitted field is a malformed record.
+fn nullable_base<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    Option::deserialize(deserializer)
 }
 
 impl ReviewSnapshot {
@@ -111,16 +117,21 @@ impl ReviewSnapshot {
 
     pub fn read_record(path: &Path) -> io::Result<Self> {
         let record: Self = serde_json::from_reader(fs::File::open(path)?)?;
-        object_id(record.staged_diff.as_bytes())?;
-        if let Some(base) = &record.base {
+        record.validate()?;
+        Ok(record)
+    }
+
+    pub fn validate(&self) -> io::Result<()> {
+        object_id(self.staged_diff.as_bytes())?;
+        if let Some(base) = &self.base {
             object_id(base.as_bytes())?;
-            if base.len() != record.staged_diff.len() {
+            if base.len() != self.staged_diff.len() {
                 return Err(io::Error::other(
                     "Review snapshot IDs use different object formats.",
                 ));
             }
         }
-        Ok(record)
+        Ok(())
     }
 }
 

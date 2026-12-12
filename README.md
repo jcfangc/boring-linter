@@ -38,7 +38,16 @@ boring-linter review-snapshot --verify "$record"
 boring-linter review-snapshot --verify "$record" --commit HEAD
 ```
 
-匹配返回 0，内容不符返回 1，读取失败或无效记录返回 2。命令尊重 `GIT_INDEX_FILE`，支持初始提交与普通单父提交。合并提交另行审查。审查结论、审查员身份和范围记录附在快照之外。
+匹配返回 0，内容不符返回 1，读取失败或无效记录返回 2。命令尊重 `GIT_INDEX_FILE`，支持初始提交与普通单父提交。合并提交另行审查。把审查结论、审查员身份和范围记录在审查单元里。
+
+`check-review-record RECORD.json [--commit REF]` 对照最后一次审查的快照，并检查四个字段：
+
+- `intent_and_scope` 与 `completion` 为非空文字，分别记录预期范围和实际结果。
+- `evidence` 为非空文字数组，记录可核对的命令、diff 或产物。
+- `review` 按时间记录审查轮次。每轮填 `reviewer`、`model`、`reasoning_effort`、`snapshot`（直接嵌入 `review-snapshot` 输出的对象）及 `verdict`（`PASS` 或 `BLOCK`）。
+- 每个 `BLOCK` 轮次在 `findings` 里列出带 `id` 和 `detail` 的发现，`id` 在整个记录中唯一。下一轮在 `resolutions` 为每个发现记录同一 `id`、`fix`、`rationale` 和 `regression`。自动回归填写 `{"kind":"automated","before":"…","after":"…"}`，无法自动化时填写 `{"kind":"manual","reason":"…"}`。
+
+提交前可核对当前索引，提交后用 `--commit HEAD` 核对真实提交。最后一轮 `PASS` 且快照匹配时返回 0，`BLOCK` 或快照不符返回 1，记录格式无效或 Git 读取失败返回 2。审查员身份、会话配置和证据真实性需要外部依据。
 
 `check-db db.json --format json` 只检查清单显式声明的 Rust 数据库操作。清单中的路径相对于 Git 工作树根，`source_root` 和 `test_root` 可省略，默认为 `src` 和 `tests`。
 
