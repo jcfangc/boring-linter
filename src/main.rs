@@ -1,5 +1,5 @@
 use std::fs::{self, File};
-use std::io::{self, BufReader, IsTerminal, Write};
+use std::io::{self, BufReader};
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -7,14 +7,20 @@ use std::process::ExitCode;
 use boring_linter::general::{IntentBoundaries, LENGTH_RULE, check_commit_body, check_length};
 use boring_linter::git_worktree::Worktree;
 use boring_linter::rust::{DatabaseConfig, check_operation, check_rust_analyzer};
-use boring_linter::{Config, Diagnostic, Severity};
+use boring_linter::{Config, Severity};
 use clap::{Parser, Subcommand, ValueEnum};
 
+mod funcs_for_cli_output;
+use funcs_for_cli_output::{human_path, render};
 mod funcs_for_intent_comments_cli;
 mod funcs_for_migration_cli;
+mod funcs_for_nesting_cli;
 use funcs_for_migration_cli::{MigrationArgs, run_migrations};
+use funcs_for_nesting_cli::{NestingArgs, run_nesting};
+mod funcs_for_python_collection_cli;
 mod funcs_for_python_types_cli;
 use funcs_for_intent_comments_cli::run_intent_comments;
+use funcs_for_python_collection_cli::{PythonCollectionArgs, run_python_collection};
 mod funcs_for_rust_docs_cli;
 mod funcs_for_rust_layout_cli;
 mod funcs_for_sqlx_metadata_cli;
@@ -46,6 +52,10 @@ enum Boundary {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Verify that pytest can collect the selected Python tests.
+    CheckPythonTests(PythonCollectionArgs),
+    /// Review Rust and Python control-flow depth.
+    CheckNesting(NestingArgs),
     /// Check applied SQL migrations against an explicit Git baseline.
     CheckMigrations(MigrationArgs),
     /// Check versioned query metadata in a SQLx Cargo workspace.
@@ -152,71 +162,6 @@ fn configured_files(path: &Path) -> io::Result<Vec<PathBuf>> {
         .collect())
 }
 
-fn human_path(path: &Path) -> String {
-    human_text(&path.to_string_lossy(), true)
-}
-
-fn human_text(text: &str, escape_backslash: bool) -> String {
-    let mut result = String::new();
-    for character in text.chars() {
-        // Input-derived values must not introduce extra human diagnostic records.
-        if character.is_control()
-            || matches!(character, '\u{2028}' | '\u{2029}')
-            || (escape_backslash && character == '\\')
-        {
-            result.extend(character.escape_default());
-        } else {
-            result.push(character);
-        }
-    }
-    result
-}
-
-fn render(
-    mut out: io::StdoutLock<'_>,
-    format: Format,
-    diagnostics: &[Diagnostic<'_>],
-) -> io::Result<()> {
-    match format {
-        Format::Json => {
-            serde_json::to_writer(&mut out, diagnostics)?;
-            writeln!(out)
-        }
-        Format::Human => {
-            for item in diagnostics {
-                write!(
-                    out,
-                    "{}:{}: {} {} {} {}",
-                    human_path(item.path),
-                    item.line,
-                    item.severity.label(),
-                    item.rule,
-                    human_text(&item.cause, false),
-                    human_text(item.remedy, false)
-                )?;
-                if let Some(reason) = item.exemption_reason {
-                    write!(
-                        out,
-                        " Exemption reason: {}",
-                        human_text(&format!("{reason:?}"), false)
-                    )?;
-                }
-                writeln!(out)?;
-            }
-            let footer = "Repository: https://github.com/jcfangc/boring-linter  |  Report an issue: https://github.com/jcfangc/boring-linter/issues/new";
-            let color = out.is_terminal()
-                && std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty())
-                && std::env::var_os("TERM")
-                    .is_some_and(|value| value != "dumb" && !value.is_empty());
-            if color {
-                writeln!(out, "\x1b[37m{footer}\x1b[0m")
-            } else {
-                writeln!(out, "{footer}")
-            }
-        }
-    }
-}
-
 fn run_commit(path: &Path, format: Format) -> io::Result<bool> {
     let checked = (|| {
         validate_file(path)?;
@@ -282,6 +227,8 @@ fn run_rust_analyzer(path: &Path, format: Format) -> io::Result<bool> {
 
 fn run(command: Command) -> io::Result<bool> {
     match command {
+        Command::CheckPythonTests(args) => run_python_collection(args),
+        Command::CheckNesting(args) => run_nesting(args),
         Command::CheckMigrations(args) => run_migrations(args),
         Command::CheckSqlxMetadata(args) => run_sqlx_metadata(args),
         Command::CheckRustLayout { files, format } => run_rust_layout(&files, format),

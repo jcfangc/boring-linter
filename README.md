@@ -76,10 +76,21 @@ PascalCase 类型定义，转成 snake_case 后与文件名后缀一致。例如
 此检查的输入角色由文件名前缀声明，普通模块不参与判断。
 
 同一检查还核对归属文件中的直接 `#[cfg(test)] mod tests_for_…` 声明。比如
-`type_cart.rs` 中声明的 `tests_for_save` 应放在 `type_cart/tests_for_save.rs`。
+`type_cart.rs` 中声明的 `tests_for_save` 应放在 `type_cart/tests_for_save.rs`。直接标有 `#[cfg(test)]` 的内联模块如果定义了原生
+`#[test]` 函数，也会提示移入独立的 `tests_for_<behavior>.rs` 文件。
 同样，归属文件中无条件声明的 `impls_for_totals` 应放在
-`type_cart/impls_for_totals.rs`。
+`type_cart/impls_for_totals.rs`。无条件声明的外部附属类型模块 `types_for_cart`
+可放在 `type_cart/types_for_cart.rs` 或 `type_cart/types_for_cart/mod.rs`。
 使用 `#[path]`、`cfg_attr` 或更复杂条件的声明留给 Cargo。
+
+### Python 测试发现
+
+`check-python-tests --project <目录> [测试路径或节点 ID]...` 在选定项目执行
+`python3 -m pytest --collect-only`。用 `--python` 指定测试环境的解释器。
+pytest 未收集到测试时报告 `PYTEST_COLLECTION` 并退出 1；收集过程出错时退出 2。
+加 `--require-hypothesis` 时，显式指定的范围应只包含性质测试。检查用 Hypothesis 的
+`is_hypothesis_test()` 识别收集到的测试对象，支持 `@given` 和 stateful TestCase。
+这条检查验证测试发现和框架使用，测试通过及覆盖范围需要执行证据。
 
 ### Python 类型忽略指令
 
@@ -87,6 +98,13 @@ PascalCase 类型定义，转成 snake_case 后与文件名后缀一致。例如
 `# type: ignore` 和 `# pyright: ignore`，包括带诊断代码列表的指令。字符串中的示例和
 `# type: int` 等类型注释可以保留。发现指令时报告 `PYTHON_TYPE_IGNORE` 并退出 1，
 遇到读取、编码或词法错误时退出 2。
+
+### 逻辑嵌套
+
+`check-nesting [FILES]...` 对 Rust 和 Python 的分支及循环给出 `NESTING_DEPTH` 复核提示。
+`--max-depth` 默认为 2。检查在超过门槛的控制结构处报告。Rust 的 `else if` 和 Python 的
+`elif` 都与前一条件处于同一层。新函数重新计数。Python 的 `try` 和 `with` 保持当前深度，
+Python 表达式和 Rust 宏展开由当前语法检查范围留给人工审查。
 
 ### 意图注释和 Rust 文档
 

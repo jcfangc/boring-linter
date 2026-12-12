@@ -21,3 +21,6 @@ pub use funcs_for_sqlx_metadata::{check_sqlx_metadata, sqlx_workspace_root};
 
 mod funcs_for_migration_history;
 pub use funcs_for_migration_history::check_migrations;
+
+mod funcs_for_nesting;
+pub use funcs_for_nesting::check_nesting;
