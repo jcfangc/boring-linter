@@ -47,6 +47,19 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(len(commands), 1)
         self.assertEqual(commands[0][:5], ("gh", "api", "--method", "PATCH", "repos/jcfangc/boring-linter/releases/42"))
 
+    def test_fresh_draft_uses_create_response_without_list_readback(self) -> None:
+        draft = {"draft": True, "id": 42}
+        with (
+            patch.dict("os.environ", ENV),
+            patch.object(publication, "release_record", return_value=None) as lookup,
+            patch.object(publication, "capture", side_effect=["abc", publication.json.dumps(draft), RuntimeError("stop after opening draft assets")]) as capture,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "stop after opening draft assets"):
+                publication.publish_release("v0.1.2")
+        lookup.assert_called_once()
+        self.assertEqual(capture.call_args_list[1].args[:5], ("gh", "api", "--method", "POST", "repos/jcfangc/boring-linter/releases"))
+        self.assertEqual(capture.call_args_list[2].args, ("gh", "api", "repos/jcfangc/boring-linter/releases/42/assets"))
+
     def test_existing_pin_reuses_the_original_commit(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "out"
