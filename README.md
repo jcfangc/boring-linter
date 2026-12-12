@@ -207,4 +207,4 @@ Python 表达式和 Rust 宏展开由当前语法检查范围留给人工审查�
 
 ### Rust 文档 lint
 
-`boring-linter check-rust-docs [Cargo.toml]` 要求在 Cargo manifest 里显式启用 Rust 原生的 `missing_docs`。在 `[lints.rust]` 中设为 `warn`、`deny` 或 `forbid`，或通过 `[lints] workspace = true` 继承工作区中同样的设置。工作区根 manifest 检查全部成员，成员 manifest 检查该成员。配置缺失、设为 `allow` 或使用 Cargo 已弃用的 `missing-docs` 拼写时，报告 `RUST_MISSING_DOCS` 并退出 1。用 `cargo check` 查看编译器报告的缺失文档；源文件中的 lint 属性仍由编译器处理。
+`boring-linter check-rust-docs [Cargo.toml]` 要求在 Cargo manifest 里显式启用 Rust 原生的 `missing_docs`。在 `[lints.rust]` 中设为 `warn`、`deny` 或 `forbid`，或通过 `[lints] workspace = true` 继承工作区中同样的设置。工作区根 manifest 检查全部成员，成员 manifest 检查该成员。配置缺失、设为 `allow` 或使用 Cargo 已弃用的 `missing-docs` 拼写时，报告 `RUST_MISSING_DOCS` 并退出 1。`warnings = "allow"` 会压掉 `missing_docs = "warn"`，这种组合也会报错。用 `cargo check` 查看编译器报告的缺失文档；源文件中的 lint 属性仍由编译器处理。

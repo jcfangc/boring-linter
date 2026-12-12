@@ -32,6 +32,29 @@ fn cargo_config_requires_an_enabled_native_missing_docs_lint() {
 }
 
 #[test]
+fn cargo_config_rejects_suppressed_or_ambiguous_missing_docs() {
+    let fixture = Fixture::new("rust-doc-policy-suppressed-or-ambiguous");
+    std::fs::create_dir(fixture.0.join("src")).unwrap();
+    fixture.write("src/lib.rs", "pub struct Public;");
+    for (lints, expected) in [
+        ("missing_docs = 'warn'\nwarnings = 'allow'\n", 1),
+        (
+            "missing_docs = 'warn'\nwarnings = { level = 'allow', priority = -1 }\n",
+            1,
+        ),
+        ("missing_docs = 'deny'\nwarnings = 'allow'\n", 0),
+        ("missing_docs = 'deny'\nmissing-docs = 'allow'\n", 1),
+    ] {
+        fixture.write(
+            "Cargo.toml",
+            format!("[package]\nname = 'example'\nversion = '0.1.0'\n[lints.rust]\n{lints}"),
+        );
+        let result = fixture.run("check-rust-docs", &["--format", "json"]);
+        assert_eq!(result.status.code(), Some(expected), "{lints}");
+    }
+}
+
+#[test]
 fn workspace_lints_require_explicit_inheritance() {
     let fixture = Fixture::new("rust-doc-workspace");
     fixture.write("Cargo.toml", "[workspace]\nmembers = ['a', 'b']\nresolver = '2'\n[workspace.lints.rust]\nmissing_docs = 'deny'\n");

@@ -18,7 +18,7 @@ pub(crate) fn run_rust_docs(manifest: &Path, format: Format) -> io::Result<bool>
         line: 1,
         severity: Severity::Error,
         cause: "Cargo configuration must explicitly enable Rust's missing_docs lint for this package.".into(),
-        remedy: "Set missing_docs to warn, deny, or forbid under [lints.rust], or inherit an enabled [workspace.lints.rust] with [lints] workspace = true.",
+        remedy: "Set missing_docs to warn, deny, or forbid under [lints.rust], or inherit an enabled [workspace.lints.rust] with [lints] workspace = true. Remove deprecated missing-docs spelling and use deny or forbid if warnings are allowed.",
         exemption_reason: None,
     }).collect();
     render(io::stdout().lock(), format, &findings)?;

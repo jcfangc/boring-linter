@@ -13,15 +13,23 @@ fn read_manifest(path: &Path) -> io::Result<Value> {
     read().map_err(|error| io::Error::other(format!("{path:?}: {error}")))
 }
 
+fn lint_level(lint: &Value) -> Option<&str> {
+    lint.as_str().or_else(|| lint.get("level")?.as_str())
+}
+
 fn missing_docs_enabled(lints: Option<&Value>) -> bool {
-    let Some(lint) = lints
-        .and_then(|table| table.get("rust"))
-        .and_then(|table| table.get("missing_docs"))
-    else {
+    let Some(rust) = lints.and_then(|table| table.get("rust")) else {
         return false;
     };
-    let level = lint.as_str().or_else(|| lint.get("level")?.as_str());
-    matches!(level, Some("warn" | "deny" | "forbid"))
+    if rust.get("missing-docs").is_some() {
+        return false;
+    }
+    let warnings = rust.get("warnings").and_then(lint_level);
+    match rust.get("missing_docs").and_then(lint_level) {
+        Some("deny" | "forbid") => true,
+        Some("warn") => warnings != Some("allow"),
+        _ => false,
+    }
 }
 
 pub fn manifests_missing_docs(manifest: &Path) -> io::Result<Vec<PathBuf>> {
