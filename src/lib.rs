@@ -17,6 +17,7 @@ pub struct Config {
 pub enum Severity {
     Review,
     Exempt,
+    Error,
 }
 
 impl Severity {
@@ -24,6 +25,7 @@ impl Severity {
         match self {
             Self::Review => "review",
             Self::Exempt => "exempt",
+            Self::Error => "error",
         }
     }
 }

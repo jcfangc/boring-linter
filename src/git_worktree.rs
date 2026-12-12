@@ -10,7 +10,7 @@ pub struct Worktree {
     pub sources: BTreeSet<PathBuf>,
 }
 
-fn git(dir: &Path, args: &[&str], paths: &[&Path]) -> io::Result<Vec<u8>> {
+pub(crate) fn git(dir: &Path, args: &[&str], paths: &[&Path]) -> io::Result<Vec<u8>> {
     let mut command = Command::new("git");
     command
         .current_dir(dir)
@@ -40,6 +40,14 @@ fn git(dir: &Path, args: &[&str], paths: &[&Path]) -> io::Result<Vec<u8>> {
 fn git_path(bytes: &[u8]) -> io::Result<PathBuf> {
     use std::os::unix::ffi::OsStringExt;
     Ok(OsString::from_vec(bytes.to_vec()).into())
+}
+
+pub(crate) fn nul_paths(bytes: &[u8]) -> io::Result<BTreeSet<PathBuf>> {
+    bytes
+        .split(|&byte| byte == 0)
+        .filter(|entry| !entry.is_empty())
+        .map(git_path)
+        .collect()
 }
 
 #[cfg(not(unix))]
