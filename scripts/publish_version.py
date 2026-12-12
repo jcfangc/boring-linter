@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import tomllib
@@ -126,7 +127,7 @@ def upload_asset(record: dict[str, object], asset: Path) -> None:
             )
 
 
-def verify_download(directory: Path, bundle: Path, tag: str) -> None:
+def verify_download(directory: Path, bundle: Path, tag: str) -> Path:
     sums = directory / "SHA256SUMS"
     if sums.read_text(encoding="ascii") != checksum(bundle):
         raise RuntimeError("downloaded archive does not match SHA256SUMS")
@@ -154,6 +155,23 @@ def verify_download(directory: Path, bundle: Path, tag: str) -> None:
         "--locked",
         "--tests",
         env=os.environ | {"BORING_LINTER_TEST_RUNNER": str(binary_path)},
+    )
+
+    return binary_path
+
+
+def verify_native_tools(binary: Path) -> None:
+    env = os.environ | {"RUSTUP_TOOLCHAIN": "1.92"}
+    env.pop("GH_TOKEN", None)
+    env.pop("GITHUB_TOKEN", None)
+    run(
+        sys.executable,
+        str(Path(__file__).resolve().with_name("check.py")),
+        "--source",
+        str(Path.cwd()),
+        "--installed-linter",
+        str(binary),
+        env=env,
     )
 
 
@@ -242,7 +260,9 @@ def publish_release(tag: str) -> None:
         assets = {item["name"]: item for item in uploaded}
         for name in (filename, "SHA256SUMS"):
             download_asset(repo, assets[name], draft / name)
-        verify_download(draft, draft / filename, tag)
+        binary = verify_download(draft, draft / filename, tag)
+        verify_native_tools(binary)
+        summary(f"Native tool regressions passed for downloaded draft {tag}.")
         run(
             "gh",
             "api",
@@ -291,7 +311,7 @@ def pin_version(tag: str) -> None:
             f"{tag} remains pinned to {pinned}. Reuse that source for any unfinished publication."
         )
     with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
-        output.write(f"source_sha={pinned}\n")
+        output.write(f"source_sha={pinned}\nrelease_tag={tag}\n")
 
 
 def main() -> None:

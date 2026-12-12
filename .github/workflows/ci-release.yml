@@ -37,6 +37,7 @@ jobs:
       contents: write
     outputs:
       source_sha: ${{ steps.pin.outputs.source_sha }}
+      release_tag: ${{ steps.pin.outputs.release_tag }}
     steps:
       - uses: actions/checkout@v6
       - name: Resolve one immutable commit for this version
@@ -61,16 +62,22 @@ jobs:
           ref: ${{ needs.pin-version.outputs.source_sha }}
           path: release-source
       - run: rustup toolchain install 1.92 --profile minimal
+      - name: Prepare release verification environment
+        run: |
+          python3 -m venv "$RUNNER_TEMP/linter-python-tests"
+          "$RUNNER_TEMP/linter-python-tests/bin/python" -m pip install -r "$GITHUB_WORKSPACE/scripts/check-requirements.txt"
       - name: Publish and verify Release assets if this version is new
         working-directory: release-source
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PUBLISHED_SOURCE_SHA: ${{ needs.pin-version.outputs.source_sha }}
-        run: python3 "$GITHUB_WORKSPACE/scripts/publish_version.py" release
+        run: '"$RUNNER_TEMP/linter-python-tests/bin/python" "$GITHUB_WORKSPACE/scripts/publish_version.py" release'
       - name: Verify authenticated curl installation from GitHub
         env:
+          BORING_LINTER_VERSION: ${{ needs.pin-version.outputs.release_tag }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          : "${BORING_LINTER_VERSION:?Missing pinned release tag}"
           export BORING_LINTER_INSTALL_DIR="$RUNNER_TEMP/linter-install"
           installer=$(printf 'Authorization: Bearer %s\n' "$(gh auth token)" | curl -fsSL -H @- -H 'Accept: application/vnd.github.raw+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/contents/scripts/install.sh?ref=$GITHUB_SHA")
           bash -c "$installer"
@@ -79,7 +86,4 @@ jobs:
         working-directory: release-source
         env:
           RUSTUP_TOOLCHAIN: '1.92'
-        run: |
-          python3 -m venv "$RUNNER_TEMP/linter-python-tests"
-          "$RUNNER_TEMP/linter-python-tests/bin/python" -m pip install -r "$GITHUB_WORKSPACE/scripts/check-requirements.txt"
-          "$RUNNER_TEMP/linter-python-tests/bin/python" "$GITHUB_WORKSPACE/scripts/check.py" --source "$PWD" --installed-linter "$RUNNER_TEMP/linter-install/boring-linter"
+        run: '"$RUNNER_TEMP/linter-python-tests/bin/python" "$GITHUB_WORKSPACE/scripts/check.py" --source "$PWD" --installed-linter "$RUNNER_TEMP/linter-install/boring-linter"'
