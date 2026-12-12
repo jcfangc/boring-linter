@@ -106,3 +106,22 @@ Cargo 元数据定位实际使用的 `src/lib.rs` 和 `src/main.rs`，对直接�
 检查通过 `cargo metadata --no-deps` 核对普通依赖或开发依赖的包名是否为
 `proptest`，支持重命名和工作区继承。虚拟工作区应传入具体成员的 manifest。
 通过只证明依赖已声明。特定 feature 或目标下的实际可用性、用例调用和覆盖仍需测试验证。
+
+### SQLx 离线元数据
+
+在使用 SQLx 编译期查询的项目里运行 `check-sqlx-metadata [Cargo.toml]`。它用 Cargo 定位 workspace 根，
+并核对根目录下 `.sqlx/query-*.json` 是否为普通文件、是否已进入 Git 索引。通过显式调用声明适用范围。
+需要验证元数据和当前查询是否一致时，由项目先用当前迁移构造临时数据库，再设置
+`BORING_LINTER_SQLX_TEST_DATABASE_URL` 并加 `--prepare-check`。检查委托给
+`cargo sqlx prepare --check --workspace --no-dotenv -- --all-targets`，需要兼容项目版本的 SQLx CLI。
+`--features`、`--all-features` 和 `--no-default-features` 可传入不同受支持的配置。
+有结构问题时先返回规则诊断，原生命令失败时返回 2。
+
+`--offline-check` 可单独验证 Cargo workspace 的 SQLx 离线编译。它启用 `SQLX_OFFLINE=true`，
+清除继承的 `DATABASE_URL`，在独立临时构建目录运行 `cargo check --locked --workspace --all-targets`，
+并在检查结束后清理目录。它接受同样的 feature 选择。Cargo 仍可能需要下载未缓存的依赖。
+
+`check-sqlx-queries [FILES]...` 对 Rust 源码中直接写出的 `sqlx::query`、
+`sqlx::query_as` 和 `sqlx::query_scalar` 调用进行复核。如果 SQL 参数为字符串
+字面量，就提示确认能否改用编译期查询宏。检查不解析导入别名，也不判断动态 SQL
+的参数绑定、安全约束或业务理由。

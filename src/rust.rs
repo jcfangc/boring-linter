@@ -18,3 +18,9 @@ mod funcs_for_workspace_roles;
 pub use funcs_for_crate_layout::{DomainWrapper, domain_wrappers};
 pub use funcs_for_property_tests::has_proptest_dependency;
 pub use funcs_for_workspace_roles::{RoleDependency, WorkspaceRole, check_workspace_roles};
+
+mod funcs_for_sqlx_metadata;
+mod funcs_for_sqlx_queries;
+
+pub use funcs_for_sqlx_metadata::{check_sqlx_metadata, sqlx_workspace_root};
+pub use funcs_for_sqlx_queries::review_static_runtime_queries;

@@ -23,6 +23,11 @@ use funcs_for_rust_tests_cli::{RustTestArgs, run_rust_tests};
 use funcs_for_single_domain_cli::run_single_domain_layout;
 use funcs_for_workspace_roles_cli::{WorkspaceRoleArgs, run_workspace_roles};
 
+mod funcs_for_sqlx_metadata_cli;
+mod funcs_for_sqlx_queries_cli;
+use funcs_for_sqlx_metadata_cli::{SqlxMetadataArgs, run_sqlx_metadata};
+use funcs_for_sqlx_queries_cli::{SqlxQueryArgs, run_sqlx_queries};
+
 #[derive(Parser)]
 #[command(version, about)]
 struct Cli {
@@ -38,6 +43,10 @@ enum Format {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Check versioned query metadata in a SQLx Cargo workspace.
+    CheckSqlxMetadata(SqlxMetadataArgs),
+    /// Review static string literals passed to SQLx runtime queries.
+    CheckSqlxQueries(SqlxQueryArgs),
     /// Verify the proptest dependency of a Cargo package selected for property tests.
     CheckRustPropertyTests(RustTestArgs),
     /// Review dependencies between explicitly assigned Cargo workspace roles.
@@ -226,6 +235,8 @@ fn run_rust_analyzer(path: &Path, format: Format) -> io::Result<bool> {
 
 fn run(command: Command) -> io::Result<bool> {
     match command {
+        Command::CheckSqlxMetadata(args) => run_sqlx_metadata(args),
+        Command::CheckSqlxQueries(args) => run_sqlx_queries(args),
         Command::CheckRustPropertyTests(args) => run_rust_tests(args),
         Command::CheckRustWorkspaceRoles(args) => run_workspace_roles(args),
         Command::CheckRustSingleDomain { manifest, format } => {
