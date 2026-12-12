@@ -1,23 +1,9 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-
-use serde::Deserialize;
 use toml::Value;
 
-#[derive(Deserialize)]
-struct CargoMetadata {
-    workspace_root: PathBuf,
-    workspace_members: Vec<String>,
-    packages: Vec<CargoPackage>,
-}
-
-#[derive(Deserialize)]
-struct CargoPackage {
-    id: String,
-    manifest_path: PathBuf,
-}
+use super::funcs_for_cargo_metadata::read_cargo_metadata;
 
 fn read_manifest(path: &Path) -> io::Result<Value> {
     let read = || -> io::Result<Value> {
@@ -40,24 +26,7 @@ fn missing_docs_enabled(lints: Option<&Value>) -> bool {
 }
 
 pub fn manifests_missing_docs(manifest: &Path) -> io::Result<Vec<PathBuf>> {
-    let output = Command::new("cargo")
-        .args([
-            "metadata",
-            "--no-deps",
-            "--format-version",
-            "1",
-            "--manifest-path",
-        ])
-        .arg(manifest)
-        .output()
-        .map_err(|error| io::Error::other(format!("could not run cargo metadata: {error}")))?;
-    if !output.status.success() {
-        return Err(io::Error::other(format!(
-            "cargo metadata failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim_end()
-        )));
-    }
-    let metadata: CargoMetadata = serde_json::from_slice(&output.stdout)?;
+    let metadata = read_cargo_metadata(manifest)?;
     let workspace_manifest = metadata.workspace_root.join("Cargo.toml");
     let workspace = read_manifest(&workspace_manifest)?;
     let inherited = workspace

@@ -17,16 +17,21 @@ mod funcs_for_migration_cli;
 mod funcs_for_nesting_cli;
 use funcs_for_migration_cli::{MigrationArgs, run_migrations};
 use funcs_for_nesting_cli::{NestingArgs, run_nesting};
+mod funcs_for_pyright;
 mod funcs_for_python_collection_cli;
+mod funcs_for_python_scripts_cli;
+use funcs_for_python_scripts_cli::{PythonScriptArgs, run_python_scripts};
 mod funcs_for_python_types_cli;
 use funcs_for_intent_comments_cli::run_intent_comments;
 use funcs_for_python_collection_cli::{PythonCollectionArgs, run_python_collection};
 mod funcs_for_rust_docs_cli;
 mod funcs_for_rust_layout_cli;
+mod funcs_for_rust_tests_cli;
 mod funcs_for_sqlx_metadata_cli;
 use funcs_for_python_types_cli::run_python_types;
 use funcs_for_rust_docs_cli::run_rust_docs;
-use funcs_for_rust_layout_cli::run_rust_layout;
+use funcs_for_rust_layout_cli::{run_rust_layout, run_single_domain_layout};
+use funcs_for_rust_tests_cli::{RustTestArgs, run_rust_tests};
 use funcs_for_sqlx_metadata_cli::{SqlxMetadataArgs, run_sqlx_metadata};
 
 #[derive(Parser)]
@@ -54,6 +59,10 @@ enum Boundary {
 enum Command {
     /// Verify that pytest can collect the selected Python tests.
     CheckPythonTests(PythonCollectionArgs),
+    /// Check formatting and annotations in selected Python engineering scripts with Ruff.
+    CheckPythonScripts(PythonScriptArgs),
+    /// Verify the proptest dependency of a Cargo package selected for property tests.
+    CheckRustPropertyTests(RustTestArgs),
     /// Review Rust and Python control-flow depth.
     CheckNesting(NestingArgs),
     /// Check applied SQL migrations against an explicit Git baseline.
@@ -63,6 +72,13 @@ enum Command {
     /// Check the owner type declared by Rust type_*.rs files.
     CheckRustLayout {
         files: Vec<PathBuf>,
+        #[arg(long, value_enum, default_value = "human")]
+        format: Format,
+    },
+    /// Review domain wrappers in a Cargo package explicitly selected as single-domain.
+    CheckRustSingleDomain {
+        #[arg(default_value = "Cargo.toml")]
+        manifest: PathBuf,
         #[arg(long, value_enum, default_value = "human")]
         format: Format,
     },
@@ -228,10 +244,15 @@ fn run_rust_analyzer(path: &Path, format: Format) -> io::Result<bool> {
 fn run(command: Command) -> io::Result<bool> {
     match command {
         Command::CheckPythonTests(args) => run_python_collection(args),
+        Command::CheckPythonScripts(args) => run_python_scripts(args),
+        Command::CheckRustPropertyTests(args) => run_rust_tests(args),
         Command::CheckNesting(args) => run_nesting(args),
         Command::CheckMigrations(args) => run_migrations(args),
         Command::CheckSqlxMetadata(args) => run_sqlx_metadata(args),
         Command::CheckRustLayout { files, format } => run_rust_layout(&files, format),
+        Command::CheckRustSingleDomain { manifest, format } => {
+            run_single_domain_layout(&manifest, format)
+        }
         Command::CheckPythonTypes { files, format } => run_python_types(&files, format),
         Command::CheckRustDocs { manifest, format } => run_rust_docs(&manifest, format),
         Command::CheckIntentComments {

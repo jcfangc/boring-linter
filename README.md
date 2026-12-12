@@ -83,6 +83,23 @@ PascalCase 类型定义，转成 snake_case 后与文件名后缀一致。例如
 可放在 `type_cart/types_for_cart.rs` 或 `type_cart/types_for_cart/mod.rs`。
 使用 `#[path]`、`cfg_attr` 或更复杂条件的声明留给 Cargo。
 
+`check-rust-single-domain [Cargo.toml]` 用于显式选定单领域 Cargo 包。检查通过
+Cargo 元数据定位实际使用的 `src/lib.rs` 和 `src/main.rs`，对直接声明的
+`domain_*` 模块给出复核提示。是否构成有意义的领域边界由审查确定。自定义入口不在这条布局检查的范围内。
+
+### Rust 性质测试依赖
+
+`check-rust-property-tests [Cargo.toml]` 用于显式选定有性质测试的 Cargo 包。
+检查通过 `cargo metadata --no-deps` 核对普通依赖或开发依赖的包名是否为
+`proptest`，支持重命名和工作区继承。虚拟工作区应传入具体成员的 manifest。
+通过只证明依赖已声明。特定 feature 或目标下的实际可用性、用例调用和覆盖仍需测试验证。
+
+### Python 工程脚本标注
+
+`check-python-scripts FILE.py [FILES.py]...` 调用 Ruff 核对指定工程脚本的格式、参数和返回值标注。格式使用项目的 Ruff 配置和 `format --check`，不会写回文件。CI 使用支持 JSON 格式诊断的 Ruff 0.17.7。
+可用 `--ruff` 指定工具路径。检查启用固定的标注规则，不读取项目级忽略配置或
+`noqa`。语法错误会中止检查。传入 `--pyright <可执行文件>` 可同时运行 Pyright，按当前项目的配置报告类型错误。该配置的严格程度、导入环境和抑制设置由项目管理。
+
 ### Python 测试发现
 
 `check-python-tests --project <目录> [测试路径或节点 ID]...` 在选定项目执行

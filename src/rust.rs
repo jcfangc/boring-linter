@@ -24,3 +24,10 @@ pub use funcs_for_migration_history::check_migrations;
 
 mod funcs_for_nesting;
 pub use funcs_for_nesting::check_nesting;
+
+mod funcs_for_cargo_metadata;
+mod funcs_for_property_tests;
+pub use funcs_for_property_tests::has_proptest_dependency;
+
+mod funcs_for_crate_layout;
+pub use funcs_for_crate_layout::{DomainWrapper, domain_wrappers};
