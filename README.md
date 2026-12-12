@@ -216,3 +216,23 @@ Python 表达式和 Rust 宏展开由当前语法检查范围留给人工审查�
 - `--boundary blank-line,brace,indentation,keyword` 是默认信号列表，可以只选其中几项。空行需在两条实际语句之间。花括号只适用于 Rust，`--brace-depth` 默认 2，普通函数或方法的主体记为第 1 层。
 - `--indent-depth` 默认 2，`--indent-width` 默认 4 个空格，一个 tab 计为一级。Rust 检查相邻语句的等级变化，Python 检查进入更深语句组时的首句。所有深度和宽度参数均为正整数。
 - `--rust-comment-keyword` 默认 `struct,enum,trait`，`--python-comment-keyword` 默认 `class`。可独立覆盖，例如 `--boundary keyword --rust-comment-keyword enum --python-comment-keyword class`。Rust 声明上的文档注释，以及 Python 类和函数的 docstring，可以满足对应候选点。Rust 编译器另行检查公开项的文档。
+
+
+### 本地、Hook 和 CI 验证
+
+从仓库根目录运行下列命令。CI 使用相同的 Python 入口，并将 Rust 工具链固定为 1.92。
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r scripts/check-requirements.txt
+.venv/bin/python scripts/check.py
+```
+
+如需在推送前检查当前工作树，可在本仓库启用自带 Hook。已有自定义 Hook 时，可在自己的 Hook 中调用同一个 Python 入口。
+
+```sh
+git config --local core.hooksPath .githooks
+BORING_LINTER_CHECK_PYTHON="$PWD/.venv/bin/python" git push
+```
+
+发布验收沿用同一入口，用 `--installed-linter` 指定重新安装的二进制来跑原生 Python 工具回归。

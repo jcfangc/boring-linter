@@ -1,0 +1,2 @@
+#!/bin/sh
+exec "${BORING_LINTER_CHECK_PYTHON:-python3}" scripts/check.py
