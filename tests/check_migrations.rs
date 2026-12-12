@@ -128,3 +128,69 @@ fn an_unknown_baseline_is_an_execution_error() {
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());
 }
+
+#[test]
+fn detects_hidden_edits_without_modifying_git_index() {
+    let fixture = project("detect-applied-migration-edits-hidden-by-index-flags");
+    git(
+        &fixture,
+        &[
+            "update-index",
+            "--assume-unchanged",
+            "migrations/002_create.sql",
+        ],
+    );
+    git(
+        &fixture,
+        &[
+            "update-index",
+            "--skip-worktree",
+            "migrations/010_index.sql",
+        ],
+    );
+    let index = fs::read(fixture.0.join(".git/index")).unwrap();
+    fixture.write("migrations/002_create.sql", "SELECT 2;\n");
+    fixture.write("migrations/010_index.sql", "SELECT 3;\n");
+
+    let output = check(&fixture, &[]);
+    assert_eq!(fs::read(fixture.0.join(".git/index")).unwrap(), index);
+    assert_eq!(output.status.code(), Some(1), "{:?}", output);
+    let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(findings.len(), 2);
+    assert!(
+        findings
+            .iter()
+            .all(|item| item["rule"] == "MIGRATION_IMMUTABLE")
+    );
+}
+
+#[test]
+fn accepts_unchanged_migration_with_index_flags() {
+    let fixture = project("accept-byte-identical-applied-migrations-with-index-flags");
+    git(
+        &fixture,
+        &[
+            "update-index",
+            "--assume-unchanged",
+            "migrations/002_create.sql",
+        ],
+    );
+    let output = check(&fixture, &[]);
+    assert_eq!(output.status.code(), Some(0), "{:?}", output);
+    assert_eq!(output.stdout, b"[]\n");
+}
+
+#[test]
+fn reports_checkout_line_ending_changes_even_when_git_normalizes_them() {
+    let fixture = project("reject-applied-migration-line-ending-rewrite");
+    fixture.write(".gitattributes", "migrations/*.sql text eol=crlf\n");
+    fixture.write(
+        "migrations/002_create.sql",
+        "CREATE TABLE orders (id int);\r\n",
+    );
+    let output = check(&fixture, &[]);
+    assert_eq!(output.status.code(), Some(1), "{:?}", output);
+    let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0]["rule"], "MIGRATION_IMMUTABLE");
+}

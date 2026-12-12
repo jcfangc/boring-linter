@@ -1,7 +1,7 @@
-use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::{fs, io};
 
-use crate::git_worktree::{Worktree, git, nul_paths};
+use crate::git_worktree::{Worktree, git, is_worktree_file, nul_paths};
 
 pub struct MigrationFinding {
     pub path: PathBuf,
@@ -80,7 +80,10 @@ pub fn check_migrations(
     let mut findings = Vec::new();
     let highest_version = applied.iter().filter_map(|path| sqlx_version(path)).max();
     for path in &applied {
-        if worktree_changes.contains(path) || staged_changes.contains(path) {
+        if worktree_changes.contains(path)
+            || staged_changes.contains(path)
+            || !matches_baseline_file(&root, commit, path)?
+        {
             findings.push(MigrationFinding {
                 path: path.clone(),
                 rule: "MIGRATION_IMMUTABLE",
@@ -105,6 +108,17 @@ pub fn check_migrations(
     }
     findings.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(findings)
+}
+
+fn matches_baseline_file(root: &Path, commit: &str, path: &Path) -> io::Result<bool> {
+    if !is_worktree_file(root, path)? {
+        return Ok(false);
+    }
+    // Git's worktree diff may skip entries marked assume-unchanged or skip-worktree.
+    let object = format!("{commit}:{}", path.display());
+    let expected = git(root, &["cat-file", "blob", &object], &[])?;
+    let actual = fs::read(root.join(path))?;
+    Ok(actual == expected)
 }
 
 fn repository_directory(path: &Path) -> io::Result<PathBuf> {

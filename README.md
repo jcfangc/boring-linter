@@ -54,7 +54,7 @@ V0 编码和扫描范围按 [issue #2 的决定](https://github.com/jcfangc/bori
 ### 已应用迁移的历史
 
 `check-migrations --baseline <tag-or-commit> --directory migrations` 核对指定目录的直接 `.sql` 文件。
-基线应指向所选环境已应用的迁移。Git 分别比较暂存区和工作树，已应用文件被改写、删除或改名时报告
+基线应指向所选环境已应用的迁移。检查 Git 暂存区，并逐字节比较工作树文件和基线 blob。换行变化也视为改写，Git 的索引忽略标记无法跳过该比较。已应用文件被改写、删除或改名时报告
 `MIGRATION_IMMUTABLE`。可加 `--sqlx-order`，检查纳入 Git 范围的新文件的数字版本是否晚于基线的最大版本。
 迁移能否重建数据库、能否从历史版本升级，需由真实迁移测试验证。
 
@@ -169,6 +169,8 @@ pytest 未收集到测试时报告 `PYTEST_COLLECTION` 并退出 1；收集过�
 Python 表达式和 Rust 宏展开由当前语法检查范围留给人工审查。
 
 ### 意图注释和 Rust 文档
+
+这两条是当前草稿中的显式可选规则，来源为 ROADMAP 记载的本地上游草案。已核对的 GitHub main 规范仅要求文档说明边界、不变量和关键理由。
 
 `check-intent-comments` 为 Git 工作树中的 Rust 和 Python 文件提示值得复核的意图注释。它从语法树定位候选语句和声明，诊断给出行号。是否构成独立逻辑块、注释是否说明意图，由人判断。
 
