@@ -162,7 +162,7 @@ PascalCase 类型定义，转成 snake_case 后与文件名后缀一致。例如
 
 `check-python-tests --project <目录> [测试路径或节点 ID]...` 在选定项目执行
 `python3 -m pytest --collect-only`。用 `--python` 指定测试环境的解释器。
-pytest 未收集到测试时报告 `PYTEST_COLLECTION` 并退出 1；收集过程出错时退出 2。
+pytest 完成收集但没有测试时报告 `PYTEST_COLLECTION` 并退出 1。没有取得收集完成的证据时退出 2，即使 pytest 自身退出为 0。收集会加载项目配置、插件及测试模块。
 加 `--require-hypothesis` 时，显式指定的范围应只包含性质测试。检查用 Hypothesis 的
 `is_hypothesis_test()` 识别收集到的测试对象，支持 `@given` 和 stateful TestCase。
 这条检查验证测试发现和框架使用，测试通过及覆盖范围需要执行证据。

@@ -38,23 +38,42 @@ pub(crate) fn run_python_collection(args: PythonCollectionArgs) -> io::Result<bo
     } else {
         args.python
     };
-    let mut command = Command::new(interpreter);
-    command.current_dir(project);
-    if args.require_hypothesis {
-        command.args(["-c", include_str!("python/pytest_hypothesis_probe.py")]);
+    let mode = if args.require_hypothesis {
+        "hypothesis"
     } else {
-        command.args(["-m", "pytest", "--collect-only", "-q", "--"]);
-    }
-    let output = command.args(&args.targets).output()?;
+        "pytest"
+    };
+    let output = Command::new(interpreter)
+        .current_dir(project)
+        .args([
+            "-c",
+            include_str!("python/pytest_collection_probe.py"),
+            mode,
+        ])
+        .args(&args.targets)
+        .output()?;
     match output.status.code() {
-        Some(0) if args.require_hypothesis => {
-            render_hypothesis_findings(&output.stdout, args.format)
-        }
-        Some(0) => {
-            render(io::stdout().lock(), args.format, &[])?;
-            Ok(false)
-        }
-        Some(5) => {
+        Some(status @ (0 | 5)) => {
+            let evidence: Option<CollectionEvidence> = serde_json::from_slice(&output.stdout)
+                .map_err(|error| {
+                    io::Error::other(format!(
+                        "could not read pytest collection evidence: {error}"
+                    ))
+                })?;
+            let evidence = evidence.ok_or_else(|| {
+                io::Error::other("pytest exited without completed collection evidence.")
+            })?;
+            if evidence.missing.len() > evidence.collected
+                || (status == 5 && evidence.collected != 0)
+                || (!args.require_hypothesis && !evidence.missing.is_empty())
+            {
+                return Err(io::Error::other(
+                    "pytest returned inconsistent collection evidence.",
+                ));
+            }
+            if evidence.collected != 0 {
+                return render_hypothesis_findings(evidence.missing, args.format);
+            }
             let finding = Diagnostic {
                 rule: "PYTEST_COLLECTION",
                 path: &args.project,
@@ -83,18 +102,19 @@ pub(crate) fn run_python_collection(args: PythonCollectionArgs) -> io::Result<bo
 }
 
 #[derive(Deserialize)]
+struct CollectionEvidence {
+    collected: usize,
+    missing: Vec<CollectedTest>,
+}
+
+#[derive(Deserialize)]
 struct CollectedTest {
     path: PathBuf,
     line: std::num::NonZeroUsize,
     node_id: String,
 }
 
-fn render_hypothesis_findings(source: &[u8], format: Format) -> io::Result<bool> {
-    let mut missing: Vec<CollectedTest> = serde_json::from_slice(source).map_err(|error| {
-        io::Error::other(format!(
-            "could not read Hypothesis collection results: {error}"
-        ))
-    })?;
+fn render_hypothesis_findings(mut missing: Vec<CollectedTest>, format: Format) -> io::Result<bool> {
     missing.sort_by(|a, b| (&a.path, a.line, &a.node_id).cmp(&(&b.path, b.line, &b.node_id)));
     let cwd = std::env::current_dir()?;
     let findings: Vec<_> = missing.iter().map(|item| Diagnostic {
