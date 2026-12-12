@@ -140,3 +140,12 @@ PascalCase 类型定义，转成 snake_case 后与文件名后缀一致。例如
 `type_cart/impls_for_totals.rs`。无条件声明的外部附属类型模块 `types_for_cart`
 可放在 `type_cart/types_for_cart.rs` 或 `type_cart/types_for_cart/mod.rs`。
 使用 `#[path]`、`cfg_attr` 或更复杂条件的声明留给 Cargo。
+
+### Python 类型忽略指令
+
+默认 `check` 在同一 Git 工作树范围中检查 Python 类型忽略指令；`check-python-types [FILES]...` 可单独运行该规则。检查根据 Python 词法识别
+`# type: ignore` 和 `# pyright: ignore`，包括带诊断代码列表的指令。字符串中的示例和
+`# type: int` 等类型注释可以保留。发现指令时报告 `PYTHON_TYPE_IGNORE` 并退出 1，
+遇到读取、编码或词法错误时退出 2。传入 `--ruff <可执行文件>` 会复用 Ruff
+的 `ANN401` 检查，对函数参数和返回标注中的显式 `Any` 输出 `PYTHON_ANY_TYPE`
+复核提示。类型别名、运行期数据验证和收窄仍需额外证据。

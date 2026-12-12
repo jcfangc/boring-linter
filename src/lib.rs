@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod general;
 pub mod git_worktree;
+pub mod python;
 pub mod rust;
 
 #[derive(Deserialize)]

@@ -22,6 +22,12 @@ jobs:
       - run: cargo +1.92 clippy --locked --all-targets -- -D warnings
       - run: cargo +1.92 run --locked -- check-github-release-needs .github/workflows/ci-release.yml --release-job github-release --requires-step validate:rust-tests
       - run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: Check Python type policy with native Ruff
+        run: |
+          python3 -m venv "$RUNNER_TEMP/type-policy-ruff"
+          "$RUNNER_TEMP/type-policy-ruff/bin/python" -m pip install ruff==0.17.7
+          export BORING_LINTER_TEST_RUFF="$RUNNER_TEMP/type-policy-ruff/bin/ruff"
+          cargo +1.92 test --locked --test check_python_types -- --ignored
 
   pin-version:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -72,3 +78,11 @@ jobs:
           installer=$(printf 'Authorization: Bearer %s\n' "$(gh auth token)" | curl -fsSL -H @- -H 'Accept: application/vnd.github.raw+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/contents/scripts/install.sh?ref=$GITHUB_SHA")
           bash -c "$installer"
           "$BORING_LINTER_INSTALL_DIR/boring-linter" --version
+      - name: Verify native Ruff against the installed linter
+        working-directory: release-source
+        run: |
+          python3 -m venv "$RUNNER_TEMP/type-policy-ruff"
+          "$RUNNER_TEMP/type-policy-ruff/bin/python" -m pip install ruff==0.17.7
+          export BORING_LINTER_TEST_RUFF="$RUNNER_TEMP/type-policy-ruff/bin/ruff"
+          export BORING_LINTER_TEST_RUNNER="$RUNNER_TEMP/linter-install/boring-linter"
+          cargo +1.92 test --locked --test check_python_types -- --ignored
