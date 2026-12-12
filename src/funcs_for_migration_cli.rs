@@ -15,7 +15,7 @@ pub(crate) struct MigrationArgs {
     /// Migration directory relative to the Git worktree root.
     #[arg(long)]
     directory: PathBuf,
-    /// Require new SQLx numeric versions to follow the applied versions.
+    /// Require later SQLx numeric versions and one file per version and direction.
     #[arg(long)]
     sqlx_order: bool,
     #[arg(long, value_enum, default_value = "human")]
@@ -32,7 +32,11 @@ pub(crate) fn run_migrations(args: MigrationArgs) -> io::Result<bool> {
             line: 1,
             severity: Severity::Error,
             cause: finding.cause.clone(),
-            remedy: "Keep the applied files and put new changes in a later migration.",
+            remedy: if finding.rule == "SQLX_MIGRATION_VERSION_COLLISION" {
+                "Use a distinct version for each new migration, sharing it only between its forward and rollback files."
+            } else {
+                "Keep the applied files and put new changes in a later migration."
+            },
             exemption_reason: None,
         })
         .collect();

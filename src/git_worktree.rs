@@ -37,7 +37,7 @@ pub(crate) fn git(dir: &Path, args: &[&str], paths: &[&Path]) -> io::Result<Vec<
 }
 
 #[cfg(unix)]
-fn git_path(bytes: &[u8]) -> io::Result<PathBuf> {
+pub(crate) fn git_path(bytes: &[u8]) -> io::Result<PathBuf> {
     use std::os::unix::ffi::OsStringExt;
     Ok(OsString::from_vec(bytes.to_vec()).into())
 }
@@ -56,7 +56,7 @@ pub(crate) fn nul_paths(bytes: &[u8]) -> io::Result<BTreeSet<PathBuf>> {
 }
 
 #[cfg(not(unix))]
-fn git_path(bytes: &[u8]) -> io::Result<PathBuf> {
+pub(crate) fn git_path(bytes: &[u8]) -> io::Result<PathBuf> {
     Ok(OsString::from(str::from_utf8(bytes).map_err(io::Error::other)?).into())
 }
 

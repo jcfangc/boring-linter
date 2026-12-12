@@ -126,7 +126,7 @@ boring-linter check-github-run jobs.json --run-id "$run" --head-sha "$sha" \
 
 `check-migrations --baseline <tag-or-commit> --directory migrations` 核对指定目录的直接 `.sql` 文件。
 基线应指向所选环境已应用的迁移。检查 Git 暂存区，并逐字节比较工作树文件和基线 blob。换行变化也视为改写，Git 的索引忽略标记无法跳过该比较。已应用文件被改写、删除或改名时报告
-`MIGRATION_IMMUTABLE`。可加 `--sqlx-order`，检查纳入 Git 范围的新文件的数字版本是否晚于基线的最大版本。
+`MIGRATION_IMMUTABLE`。可加 `--sqlx-order`，检查纳入 Git 范围的新文件的数字版本是否晚于基线最大版本。对同一版本，若暂存的常规文件或工作树中 SQLx 会读取的文件包含多个同方向迁移，会报告 `SQLX_MIGRATION_VERSION_COLLISION`。一个版本可以包含一个应用文件和一个回退文件。
 迁移能否重建数据库、能否从历史版本升级，需由真实迁移测试验证。
 
 ### Rust 单领域布局

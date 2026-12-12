@@ -194,3 +194,102 @@ fn reports_checkout_line_ending_changes_even_when_git_normalizes_them() {
     assert_eq!(findings.len(), 1);
     assert_eq!(findings[0]["rule"], "MIGRATION_IMMUTABLE");
 }
+
+#[test]
+fn detects_forward_migration_version_collision_in_both_git_views() {
+    let fixture = project("reject-sqlx-duplicate-numeric-forward-versions");
+    fixture.write("migrations/011_first.up.sql", "SELECT 1;");
+    fixture.write("migrations/11_second.sql", "SELECT 2;");
+    fixture.write("migrations/011_first.down.sql", "SELECT 3;");
+    git(&fixture, &["add", "migrations"]);
+
+    for remove_worktree_file in [false, true] {
+        if remove_worktree_file {
+            fs::remove_file(fixture.0.join("migrations/11_second.sql")).unwrap();
+        }
+        let output = check(&fixture, &["--sqlx-order"]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0]["rule"], "SQLX_MIGRATION_VERSION_COLLISION");
+        let cause = findings[0]["cause"].as_str().unwrap();
+        assert!(cause.contains("011_first.up.sql") && cause.contains("11_second.sql"));
+    }
+}
+
+#[test]
+fn keeps_one_forward_and_rollback_file_per_version() {
+    let fixture = project("accept-reversible-sqlx-pair-without-duplicate-rollback");
+    fixture.write("migrations/011_change.up.sql", "SELECT 1;");
+    fixture.write("migrations/011_change.down.sql", "SELECT 2;");
+    let output = check(&fixture, &["--sqlx-order"]);
+    assert!(output.status.success(), "{output:?}");
+
+    fixture.write("migrations/11_other.down.sql", "SELECT 3;");
+    let output = check(&fixture, &["--sqlx-order"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0]["rule"], "SQLX_MIGRATION_VERSION_COLLISION");
+    assert!(findings[0]["cause"].as_str().unwrap().contains("rollback"));
+}
+
+#[test]
+fn does_not_merge_staged_only_and_worktree_only_migration_versions() {
+    let fixture = project("separate-sqlx-stage-and-worktree-version-views");
+    fixture.write("migrations/011_staged.sql", "SELECT 1;");
+    git(&fixture, &["add", "migrations/011_staged.sql"]);
+    fs::remove_file(fixture.0.join("migrations/011_staged.sql")).unwrap();
+    fixture.write("migrations/11_worktree.sql", "SELECT 2;");
+    git(&fixture, &["add", "-N", "migrations/11_worktree.sql"]);
+
+    let output = check(&fixture, &["--sqlx-order"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"[]\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn follows_a_worktree_migration_symlink_for_version_collisions() {
+    let fixture = project("sqlx-reads-symlinked-migration-file");
+    fixture.write("migration-source.txt", "SELECT 1;");
+    fixture.write("migrations/011_regular.sql", "SELECT 2;");
+    std::os::unix::fs::symlink(
+        "../migration-source.txt",
+        fixture.0.join("migrations/11_link.sql"),
+    )
+    .unwrap();
+    let output = check(&fixture, &["--sqlx-order"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0]["rule"], "SQLX_MIGRATION_VERSION_COLLISION");
+}
+
+#[test]
+fn gitlinks_with_migration_like_names_are_not_staged_sql_files() {
+    let fixture = project("ignore-staged-gitlink-named-like-a-migration");
+    let commit = Command::new("git")
+        .current_dir(&fixture.0)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
+    assert!(commit.status.success(), "{commit:?}");
+    let commit = String::from_utf8(commit.stdout).unwrap();
+    git(
+        &fixture,
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("160000,{},migrations/11_submodule.sql", commit.trim()),
+        ],
+    );
+    fs::create_dir(fixture.0.join("migrations/11_submodule.sql")).unwrap();
+    fixture.write("migrations/011_regular.sql", "SELECT 2;");
+    git(&fixture, &["add", "migrations/011_regular.sql"]);
+
+    let output = check(&fixture, &["--sqlx-order"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"[]\n");
+}
