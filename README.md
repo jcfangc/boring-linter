@@ -70,6 +70,16 @@ PR 只执行验证，不发布。合入 main 后，流水线从 Cargo.toml 读�
 发布前从草稿下载资产，核对 SHA-256 并用下载的二进制跑完集成测试。正式发布后，
 再从 Release 下载一次并重跑。对已发布版本的重跑只验证下载，不重发。
 
+### GitHub Actions 发布依赖
+
+`check-github-release-needs WORKFLOW --release-job JOB --requires JOB` 检查指定发布 job
+的直接或传递 `needs` 依赖。每个必要验证 job 都可用一次 `--requires` 指定。也可以用可重复的
+`--requires-step JOB:STEP` 要求特定 job 中声明了匹配的 step ID，并要求发布 job 依赖该 job。
+检查缺失路径，也会拒绝循环或引用不存在 job 的依赖图。必要 job 或其步骤允许失败，
+或者发布 job 及其必要验证路径上的中间 job 条件包含 `always()`、`failure()` 或 `cancelled()` 调用时，
+会给出 `GITHUB_RELEASE_FAILURE_POLICY` 复核提示。检查跳过引号中的文字，不对表达式求值。
+表达式是否另有成功验证、实际验证结果和分支保护仍需独立证据。
+
 ### 已应用迁移的历史
 
 `check-migrations --baseline <tag-or-commit> --directory migrations` 核对指定目录的直接 `.sql` 文件。
