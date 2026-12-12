@@ -36,6 +36,9 @@ mod funcs_for_python_types_cli;
 mod funcs_for_ruff;
 use funcs_for_python_types_cli::run_python_types;
 
+mod funcs_for_python_collection_cli;
+use funcs_for_python_collection_cli::{PythonCollectionArgs, run_python_collection};
+
 #[derive(Parser)]
 #[command(version, about)]
 struct Cli {
@@ -51,6 +54,8 @@ enum Format {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Verify that pytest can collect the selected Python tests.
+    CheckPythonTests(PythonCollectionArgs),
     /// Check Python source for type suppression directives.
     CheckPythonTypes {
         files: Vec<PathBuf>,
@@ -261,6 +266,7 @@ fn run_rust_analyzer(path: &Path, format: Format) -> io::Result<bool> {
 
 fn run(command: Command) -> io::Result<bool> {
     match command {
+        Command::CheckPythonTests(args) => run_python_collection(args),
         Command::CheckPythonTypes {
             files,
             format,
