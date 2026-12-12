@@ -42,6 +42,11 @@ fn git_path(bytes: &[u8]) -> io::Result<PathBuf> {
     Ok(OsString::from_vec(bytes.to_vec()).into())
 }
 
+pub(crate) fn tracked_paths(directory: &Path, within: &Path) -> io::Result<BTreeSet<PathBuf>> {
+    let bytes = git(directory, &["ls-files", "-z", "--cached"], &[within])?;
+    nul_paths(&bytes)
+}
+
 pub(crate) fn nul_paths(bytes: &[u8]) -> io::Result<BTreeSet<PathBuf>> {
     bytes
         .split(|&byte| byte == 0)
