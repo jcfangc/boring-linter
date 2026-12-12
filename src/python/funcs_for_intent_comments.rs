@@ -88,15 +88,21 @@ impl IntentScan<'_> {
     }
 
     fn is_explanatory_comment(&self, line: usize, text: &str) -> bool {
-        let text = text.trim_start();
+        let text = text.trim();
         let encoding_line = line == 1
             || (line == 2 && {
                 let first = self.source[..self.line_starts[1]].trim();
                 first.is_empty() || first.starts_with('#')
             });
-        let directive = ["noqa", "noqa:", "fmt:", "ruff:", "pylint:", "pyright:"]
-            .iter()
-            .any(|prefix| text == *prefix || (prefix.ends_with(':') && text.starts_with(prefix)))
+        let name = text
+            .split_once(':')
+            .map_or(text, |(name, _)| name.trim_end());
+        let directive = name.eq_ignore_ascii_case("noqa")
+            || ["fmt:", "ruff:", "pylint:", "pyright:"]
+                .iter()
+                .any(|prefix| {
+                    text == *prefix || (prefix.ends_with(':') && text.starts_with(prefix))
+                })
             || text == "type: ignore"
             || text.starts_with("type: ignore[");
         !(directive

@@ -463,7 +463,7 @@ fn rust_function_inner_attribute_preserves_comment_on_first_statement() {
 #[test]
 fn python_tool_directives_are_not_intent_comments() {
     let fixture = Fixture::new("intent-python-directive-comment");
-    fixture.write("example.py", "#!/usr/bin/env python3\n# coding: utf-8\nclass First:\n    pass\n\n# noqa: F401\nclass Second:\n    pass\n\n# Preserve coding: UTF-8 for compatibility with archived inputs.\nclass Third:\n    pass\n");
+    fixture.write("example.py", "#!/usr/bin/env python3\n# coding: utf-8\nclass First:\n    pass\n\n# NOQA: F401   \nclass Second:\n    pass\n\n# Preserve coding: UTF-8 for compatibility with archived inputs.\nclass Third:\n    pass\n\n# type: ignore   \nclass Fourth:\n    pass\n");
     let result = fixture.run(
         "check-intent-comments",
         &["--boundary", "keyword", "--format", "json"],
@@ -474,5 +474,5 @@ fn python_tool_directives_are_not_intent_comments() {
         .iter()
         .map(|item| item["line"].as_u64().unwrap())
         .collect();
-    assert_eq!(lines, [3, 7]);
+    assert_eq!(lines, [3, 7, 15]);
 }
