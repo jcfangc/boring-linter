@@ -197,3 +197,6 @@ fn relative_selectors(root: &Path, selectors: &[PathBuf]) -> io::Result<BTreeSet
 
 mod staged;
 pub use staged::{StagedFiles, StagedSource};
+
+mod review_snapshot;
+pub use review_snapshot::ReviewSnapshot;
