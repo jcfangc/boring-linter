@@ -65,7 +65,7 @@ fn rejects_cyclic_workflow_without_emitting_partial_findings() {
     let fixture = Fixture::new("reject-cyclic-release-workflow");
     fixture.write(
         "release.yml",
-        "jobs:\n  test:\n    needs: publish\n  publish:\n    needs: test\n",
+        "jobs:\n  test:\n    needs: PUBLISH\n  publish:\n    needs: test\n",
     );
     let result = fixture.run(
         "check-github-release-needs",
@@ -393,4 +393,66 @@ fn rejects_ambiguous_required_step_id() {
     assert_eq!(findings[0]["rule"], "GITHUB_RELEASE_STEP");
     assert_eq!(findings[0]["severity"], "error");
     assert!(findings[0]["cause"].as_str().unwrap().contains("duplicate"));
+}
+
+#[test]
+fn resolves_case_insensitive_workflow_job_ids_through_the_graph() {
+    let fixture = Fixture::new("resolve-case-insensitive-workflow-job-ids");
+    fixture.write(
+        "release.yml",
+        "jobs:\n  Test:\n    steps:\n      - id: Checks\n        run: cargo test\n  Gate:\n    needs: TEST\n  Publish:\n    needs: [gATE]\n",
+    );
+    let result = fixture.run(
+        "check-github-release-needs",
+        &[
+            "release.yml",
+            "--release-job",
+            "pUbLiSh",
+            "--requires",
+            "teST",
+            "--requires-step",
+            "TEST:checks",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(result.status.code(), Some(0), "{:?}", result.stderr);
+    assert_eq!(result.stdout, b"[]\n");
+}
+
+#[test]
+fn rejects_case_collisions_in_jobs_and_needs() {
+    let fixture = Fixture::new("reject-ambiguous-workflow-job-ids");
+    for (jobs, cause) in [
+        (
+            "  Test: {}\n  TEST: {}\n  publish:\n    needs: test\n",
+            "Duplicate job ID",
+        ),
+        (
+            "  test: {}\n  test: {}\n  publish:\n    needs: test\n",
+            "Duplicate job ID",
+        ),
+        (
+            "  Test: {}\n  publish:\n    needs: [test, TEST]\n",
+            "repeats dependency",
+        ),
+    ] {
+        fixture.write("release.yml", format!("jobs:\n{jobs}"));
+        let result = fixture.run(
+            "check-github-release-needs",
+            &[
+                "release.yml",
+                "--release-job",
+                "publish",
+                "--requires",
+                "test",
+                "--format",
+                "json",
+            ],
+        );
+        assert_eq!(result.status.code(), Some(2), "{:?}", result.stderr);
+        assert!(result.stdout.is_empty());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(cause), "{error}");
+    }
 }
