@@ -222,14 +222,14 @@ Python 表达式和 Rust 宏展开由当前语法检查范围留给人工审查�
 
 ### Rust 和 Python 具名结果
 
-`check-rust-results [FILES]...` 对 Rust 函数和固有方法直接写出的多元素元组返回值给出复核提示。
+`check-rust-results [FILES]...` 对 Rust 函数、固有方法和源码中声明的 trait 方法直接写出的多元素元组返回值给出复核提示。
 检查也识别源码里写成 `Result<元组, E>` 的成功值，支持 `std::result::Result` 和
-`core::result::Result`。错误通道、trait 签名及其实现不参与此检查。
+`core::result::Result`。复核聚焦成功载荷，trait 签名在声明处报告。实现中另行声明的函数和 trait 仍参与检查。
 裸写的 `Result` 按语法识别，类型别名和宏不展开。返回项是否构成应具名的业务结果由审查判断。
 
-`check-python-results [FILES]...` 复核 Python 模块顶层同步及异步函数直接写出的
+`check-python-results [FILES]...` 复核 Python 模块顶层函数及类体直接声明的同步和异步方法写出的
 `tuple[T1, T2]` 和 `typing.Tuple[T1, T2]` 返回标注。变长或解包的元组不触发检查。
-方法、字符串标注、别名及推断类型超出当前检查范围。
+检查按显式类型写法取证。字符串标注、别名、推断类型和方法体里的局部函数留给审查。
 
 ### Rust 和 Python 字符串分派
 
