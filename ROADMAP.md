@@ -1,5 +1,7 @@
 # AGENTS.md 规则开发
 
+逐条审查请看 [待办、完成情况与决策](AGENTS-COVERAGE.md)。该清单链接固定版本的上游原文、已发布的检查与回归用例。
+
 规范来源为 jcfangc/agents-md，当前核对的 blob 为
 `40b9136c9ee7d967c87096faecf4301265e5280f`。本地快照放在 Git 忽略的
 `.upstream/agents-md/AGENTS.md`。issue #1 的 V0 是首个 CLI 交付，不是整个规范的边界。
