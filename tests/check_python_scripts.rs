@@ -136,3 +136,32 @@ unmanaged.close()
     assert_eq!(findings[0]["path"], "build.py");
     assert_eq!(findings[0]["line"], 6);
 }
+
+#[test]
+#[ignore = "requires Ruff in the selected tool environment"]
+fn overlapping_script_paths_keep_single_invocation_diagnostics() {
+    let fixture = Fixture::new("coalesce-ruff-path-aliases-across-batches");
+    fixture.write("build.py", "def build(name):\n    return( name )\n");
+    std::fs::create_dir(fixture.0.join("nested")).unwrap();
+    let stem = "x".repeat(185);
+    let other: Vec<_> = (0..96)
+        .map(|index| format!("{index:02}-{stem}.py"))
+        .collect();
+    for file in &other {
+        fixture.write(file, "pass\n");
+    }
+    let baseline = run_ruff(&fixture);
+    assert_eq!(baseline.status.code(), Some(1), "{:?}", baseline.stderr);
+    let ruff = std::env::var("BORING_LINTER_TEST_RUFF").unwrap_or_else(|_| "ruff".into());
+    let mut args = vec!["--ruff", &ruff, "--format", "json", "build.py"];
+    args.extend(other.iter().map(String::as_str));
+    let absolute = fixture.0.join("build.py");
+    args.extend([
+        "./build.py",
+        "nested/../build.py",
+        absolute.to_str().unwrap(),
+    ]);
+    let batched = fixture.run("check-python-scripts", &args);
+    assert_eq!(batched.status.code(), Some(1), "{:?}", batched.stderr);
+    assert_eq!(batched.stdout, baseline.stdout);
+}
