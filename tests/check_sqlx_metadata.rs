@@ -110,6 +110,36 @@ case "$1" in
         exit "${TEST_SQLX_EXIT:-0}"
         ;;
     sqlx)
+        if [ "${TEST_TEMP_SQLITE:-0}" = 1 ]; then
+            [ "$SQLX_OFFLINE" = false ]
+            case "$DATABASE_URL" in
+                sqlite://*%20%23*/test.db) ;;
+                *) exit 97 ;;
+            esac
+            case "$2 $3" in
+                "database setup")
+                    [ "$4" = "--no-dotenv" ]
+                    [ "$5" = "--source" ]
+                    [ "$6" = "$PWD/migrations" ]
+                    printf '%s\n' "$DATABASE_URL" > setup-database
+                    exit "${TEST_SETUP_EXIT:-0}"
+                    ;;
+                "prepare --check")
+                    [ "$4 $5 $6 $7 $8 $9" = '--workspace --no-dotenv -- --all-targets --features queries' ]
+                    [ "$(cat setup-database)" = "$DATABASE_URL" ]
+                    [ "${10}" = "--target-dir" ]
+                    [ "${11}" = "$CARGO_TARGET_DIR" ]
+                    [ "${12}" = "--config" ]
+                    cp "${13}" prepare-cargo-config
+                    mkdir -p "$CARGO_TARGET_DIR"
+                    touch "$CARGO_TARGET_DIR/native-cache"
+                    printf '%s\n' "$CARGO_TARGET_DIR" > prepare-target
+                    touch prepare-after-migrations
+                    exit "${TEST_SQLX_EXIT:-0}"
+                    ;;
+                *) exit 96 ;;
+            esac
+        fi
         [ "$DATABASE_URL" = 'test-only://temporary' ]
         [ "$SQLX_OFFLINE" = false ]
         printf '%s\n' "$@" > prepare-arguments
@@ -258,4 +288,80 @@ fn native_offline_check_cleans_target_after_cargo_failure() {
     );
     let directory = std::fs::read_to_string(fixture.0.join("offline-target")).unwrap();
     assert!(!std::path::Path::new(directory.trim_end()).exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn sqlite_prepare_builds_and_cleans_a_fresh_database_on_every_outcome() {
+    let fixture = project_for_native_sqlx_check("prepare-sqlx-with-fresh-migrated-sqlite");
+    std::fs::create_dir(fixture.0.join("migrations")).unwrap();
+    fixture.write(
+        "migrations/1_create.sql",
+        "CREATE TABLE orders(id INTEGER);",
+    );
+    let temp = fixture.0.join("temp #databases%");
+    std::fs::create_dir(&temp).unwrap();
+    let ambient_path = std::env::var_os("PATH").unwrap();
+    let paths = std::iter::once(fixture.0.join("bin")).chain(std::env::split_paths(&ambient_path));
+    let path = std::env::join_paths(paths).unwrap();
+
+    for (setup, prepare, status, reached_prepare) in [
+        ("3", "0", 2, false),
+        ("0", "4", 2, true),
+        ("0", "0", 0, true),
+    ] {
+        let result = lab_for_cli::cli()
+            .current_dir(&fixture.0)
+            .args([
+                "check-sqlx-metadata",
+                "--prepare-sqlite-from",
+                "migrations",
+                "--features",
+                "queries",
+                "--format",
+                "json",
+            ])
+            .env("PATH", &path)
+            .env("TMPDIR", &temp)
+            .env("DATABASE_URL", "ambient-database")
+            .env(
+                "BORING_LINTER_SQLX_TEST_DATABASE_URL",
+                "explicit-other-database",
+            )
+            .env("TEST_TEMP_SQLITE", "1")
+            .env("TEST_SETUP_EXIT", setup)
+            .env("TEST_SQLX_EXIT", prepare)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(status), "{result:?}");
+        let marker = fixture.0.join("prepare-after-migrations");
+        assert_eq!(marker.exists(), reached_prepare, "{result:?}");
+        if reached_prepare {
+            std::fs::remove_file(marker).unwrap();
+            let target = std::fs::read_to_string(fixture.0.join("prepare-target")).unwrap();
+            assert!(!target.contains('%'));
+            assert!(!std::path::Path::new(target.trim_end()).exists());
+            let config = std::fs::read_to_string(fixture.0.join("prepare-cargo-config")).unwrap();
+            let config: toml::Value = toml::from_str(&config).unwrap();
+            assert_eq!(config["env"]["DATABASE_URL"]["force"].as_bool(), Some(true));
+            assert_eq!(
+                config["env"]["SQLX_OFFLINE"]["value"].as_str(),
+                Some("false")
+            );
+            assert_eq!(
+                config["env"]["SQLX_OFFLINE_DIR"]["force"].as_bool(),
+                Some(false)
+            );
+        }
+        let database = std::fs::read_to_string(fixture.0.join("setup-database")).unwrap();
+        assert!(database.starts_with("sqlite://"));
+        assert!(database.contains("%20%23databases%25/boring-sqlx-db-"));
+        assert_eq!(std::fs::read_dir(&temp).unwrap().count(), 0);
+        if status == 0 {
+            assert_eq!(result.stdout, b"[]\n");
+        } else {
+            assert!(result.stdout.is_empty());
+            assert!(!String::from_utf8_lossy(&result.stderr).contains("sqlite://"));
+        }
+    }
 }
