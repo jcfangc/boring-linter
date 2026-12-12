@@ -43,7 +43,7 @@ impl FromStr for RequiredStep {
             .ok_or("use JOB:STEP with the workflow job and step IDs")?;
         Ok(Self {
             job: job.into(),
-            step: step.into(),
+            step: step.to_ascii_lowercase(),
         })
     }
 }
@@ -170,10 +170,11 @@ impl Job {
         required: &RequiredStep,
         path: &'a Path,
     ) -> Option<Diagnostic<'a>> {
-        let mut matches = self
-            .steps
-            .iter()
-            .filter(|step| step.id.as_deref() == Some(&required.step));
+        let mut matches = self.steps.iter().filter(|step| {
+            step.id
+                .as_deref()
+                .is_some_and(|id| id.eq_ignore_ascii_case(&required.step))
+        });
         let (severity, detail, remedy) = match (matches.next(), matches.next()) {
             (None, _) => (
                 Severity::Error,
@@ -187,11 +188,17 @@ impl Job {
             ),
             (Some(step), None) => {
                 let condition = step.condition.as_deref()?.trim();
-                let expression = condition
+                let mut expression = condition
                     .strip_prefix("${{")
                     .and_then(|inner| inner.strip_suffix("}}"))
                     .unwrap_or(condition)
                     .trim();
+                while let Some(group) = expression
+                    .strip_prefix('(')
+                    .and_then(|inner| inner.strip_suffix(')'))
+                {
+                    expression = group.trim();
+                }
                 if expression.eq_ignore_ascii_case("true")
                     || expression.split_once('(').is_some_and(|(name, arguments)| {
                         name.trim_end().eq_ignore_ascii_case("success")

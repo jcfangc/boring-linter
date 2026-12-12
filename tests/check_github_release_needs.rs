@@ -319,17 +319,18 @@ fn classifies_conditions_on_required_release_steps() {
         ("", None),
         ("        if: true\n", None),
         ("        if: ${{ SuCcEsS( ) }}\n", None),
+        ("        if: ${{ (success()) }}\n", None),
         ("        if: false\n", Some("error")),
-        ("        if: ${{ FALSE }}\n", Some("error")),
+        ("        if: ${{ ((FALSE)) }}\n", Some("error")),
         (
-            "        if: ${{ github.event_name == 'pull_request' }}\n",
+            "        if: ${{ (github.event_name == 'pull_request') }}\n",
             Some("review"),
         ),
     ] {
         fixture.write(
             "release.yml",
             format!(
-                "jobs:\n  test:\n    steps:\n      - id: database-tests\n{condition}        run: cargo test\n      - id: optional-report\n        if: false\n        run: echo summary\n  publish:\n    needs: test\n"
+                "jobs:\n  test:\n    steps:\n      - id: Database-Tests\n{condition}        run: cargo test\n      - id: optional-report\n        if: false\n        run: echo summary\n  publish:\n    needs: test\n"
             ),
         );
         let result = fixture.run(
@@ -372,7 +373,7 @@ fn rejects_ambiguous_required_step_id() {
     let fixture = Fixture::new("duplicate-required-release-step");
     fixture.write(
         "release.yml",
-        "jobs:\n  test:\n    steps:\n      - id: rust-tests\n        run: echo skipped\n      - id: rust-tests\n        run: cargo test\n  publish:\n    needs: test\n",
+        "jobs:\n  test:\n    steps:\n      - id: RUST-tests\n        run: echo old\n      - id: rust-tests\n        run: cargo test\n  publish:\n    needs: test\n",
     );
     let result = fixture.run(
         "check-github-release-needs",
