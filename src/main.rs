@@ -5,6 +5,7 @@ use std::process::ExitCode;
 
 use boring_linter::general::{LENGTH_RULE, check_commit_body, check_length};
 use boring_linter::git_worktree::Worktree;
+use boring_linter::python::check_type_ignores;
 use boring_linter::rust::{DatabaseConfig, check_operation, check_rust_analyzer};
 use boring_linter::{Config, Diagnostic, Severity};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -31,6 +32,10 @@ use funcs_for_sqlx_queries_cli::{SqlxQueryArgs, run_sqlx_queries};
 mod funcs_for_rust_layout_cli;
 use funcs_for_rust_layout_cli::run_rust_layout;
 
+mod funcs_for_python_types_cli;
+mod funcs_for_ruff;
+use funcs_for_python_types_cli::run_python_types;
+
 #[derive(Parser)]
 #[command(version, about)]
 struct Cli {
@@ -46,6 +51,15 @@ enum Format {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Check Python source for type suppression directives.
+    CheckPythonTypes {
+        files: Vec<PathBuf>,
+        /// Also review explicit Any annotations using this Ruff executable.
+        #[arg(long)]
+        ruff: Option<PathBuf>,
+        #[arg(long, value_enum, default_value = "human")]
+        format: Format,
+    },
     /// Check owner types and modules declared by Rust type_*.rs files.
     CheckRustLayout {
         files: Vec<PathBuf>,
@@ -244,6 +258,11 @@ fn run_rust_analyzer(path: &Path, format: Format) -> io::Result<bool> {
 
 fn run(command: Command) -> io::Result<bool> {
     match command {
+        Command::CheckPythonTypes {
+            files,
+            format,
+            ruff,
+        } => run_python_types(&files, format, ruff.as_deref()),
         Command::CheckRustLayout { files, format } => run_rust_layout(&files, format),
         Command::CheckSqlxMetadata(args) => run_sqlx_metadata(args),
         Command::CheckSqlxQueries(args) => run_sqlx_queries(args),
@@ -293,18 +312,29 @@ fn run_check(
         let full_path = worktree.root.join(path);
         let checked = (|| {
             validate_file(&full_path)?;
-            check_length(path, BufReader::new(File::open(&full_path)?), reason)
+            if path.extension().is_some_and(|extension| extension == "py") {
+                let source = fs::read(&full_path)?;
+                diagnostics.extend(check_length(path, source.as_slice(), reason)?);
+                let source = str::from_utf8(&source).map_err(io::Error::other)?;
+                diagnostics.extend(
+                    check_type_ignores(path, source)
+                        .map_err(|error| io::Error::other(format!("{error:?}")))?,
+                );
+            } else {
+                diagnostics.extend(check_length(
+                    path,
+                    BufReader::new(File::open(&full_path)?),
+                    reason,
+                )?);
+            }
+            Ok::<(), io::Error>(())
         })();
-        if let Some(item) =
-            checked.map_err(|err| io::Error::other(format!("{}: {err}", human_path(path))))?
-        {
-            diagnostics.push(item);
-        }
+        checked.map_err(|err| io::Error::other(format!("{}: {err}", human_path(path))))?;
     }
     render(io::stdout().lock(), format, &diagnostics)?;
     Ok(diagnostics
         .iter()
-        .any(|item| matches!(item.severity, Severity::Review)))
+        .any(|item| !matches!(item.severity, Severity::Exempt)))
 }
 
 fn is_reason_text(character: char) -> bool {
