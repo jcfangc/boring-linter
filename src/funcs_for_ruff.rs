@@ -1,6 +1,7 @@
+use std::collections::BTreeSet;
 use std::io;
 use std::num::NonZeroUsize;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 use serde::Deserialize;
@@ -25,24 +26,45 @@ pub(crate) fn run_ruff(
 ) -> io::Result<Vec<RuffFinding>> {
     const PATH_ARGUMENT_BUDGET: usize = 8 * 1024;
     let mut results = Vec::new();
-    let mut start = 0;
+    let mut selected = BTreeSet::new();
+    let mut batch = Vec::new();
     let mut bytes = 0;
-    for (index, path) in files.iter().enumerate() {
+    for path in files {
+        if !selected.insert(ruff_path_key(path)?) {
+            continue;
+        }
         let cost = path.as_os_str().as_encoded_bytes().len() + 16;
-        if index > start && bytes + cost > PATH_ARGUMENT_BUDGET {
-            run_ruff_batch(executable, &files[start..index], mode, &mut results)?;
-            start = index;
+        if !batch.is_empty() && bytes + cost > PATH_ARGUMENT_BUDGET {
+            run_ruff_batch(executable, &batch, mode, &mut results)?;
+            batch.clear();
             bytes = 0;
         }
+        batch.push(path.as_path());
         bytes += cost;
     }
-    run_ruff_batch(executable, &files[start..], mode, &mut results)?;
+    run_ruff_batch(executable, &batch, mode, &mut results)?;
     Ok(results)
+}
+
+fn ruff_path_key(path: &Path) -> io::Result<PathBuf> {
+    // Ruff coalesces alternate spellings of the same path but reports symlinks separately.
+    let absolute = std::path::absolute(path)?;
+    let mut normalized = PathBuf::new();
+    for component in absolute.components() {
+        match component {
+            Component::ParentDir => {
+                normalized.pop();
+            }
+            Component::CurDir => {}
+            _ => normalized.push(component.as_os_str()),
+        }
+    }
+    Ok(normalized)
 }
 
 fn run_ruff_batch(
     executable: &Path,
-    files: &[PathBuf],
+    files: &[&Path],
     mode: &[&str],
     findings: &mut Vec<RuffFinding>,
 ) -> io::Result<()> {
