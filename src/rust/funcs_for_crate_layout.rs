@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use syn::Item;
 use syn::ext::IdentExt;
 
-use super::funcs_for_cargo_metadata::read_cargo_metadata;
+use super::funcs_for_cargo_metadata::read_cargo_package;
 
 pub struct DomainWrapper {
     pub path: PathBuf,
@@ -15,9 +15,9 @@ pub struct DomainWrapper {
 }
 
 pub fn domain_wrappers(manifest: &Path) -> io::Result<Vec<DomainWrapper>> {
-    let metadata = read_cargo_metadata(manifest)?;
-    let package = metadata.package(manifest)?;
-    let root = manifest
+    let package = read_cargo_package(manifest)?;
+    let root = package
+        .manifest_path
         .parent()
         .ok_or_else(|| io::Error::other("Package manifest has no parent directory."))?;
     let entries = [root.join("src/lib.rs"), root.join("src/main.rs")];

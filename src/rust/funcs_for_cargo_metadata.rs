@@ -1,6 +1,6 @@
-use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::{fs, io};
 
 use serde::Deserialize;
 
@@ -25,13 +25,19 @@ pub(super) struct CargoTarget {
     pub(super) src_path: PathBuf,
 }
 
-impl CargoMetadata {
-    pub(super) fn package(&self, manifest: &Path) -> io::Result<&CargoPackage> {
-        self.packages
-            .iter()
-            .find(|package| package.manifest_path == manifest)
-            .ok_or_else(|| io::Error::other("Select the Cargo.toml of a package."))
+pub(super) fn read_cargo_package(manifest: &Path) -> io::Result<CargoPackage> {
+    // Keep the manifest in its workspace context, including file and directory symlinks.
+    let manifest = locate_cargo_manifest(manifest, false)?;
+    // Cargo metadata opens the manifest; a FIFO would wait indefinitely.
+    if !fs::metadata(&manifest)?.is_file() {
+        return Err(io::Error::other("Expected a regular Cargo manifest file."));
     }
+    let metadata = read_cargo_metadata(&manifest)?;
+    metadata
+        .packages
+        .into_iter()
+        .find(|package| package.manifest_path == manifest)
+        .ok_or_else(|| io::Error::other("Select the Cargo.toml of a package."))
 }
 
 #[derive(Deserialize)]

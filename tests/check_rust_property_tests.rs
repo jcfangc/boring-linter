@@ -58,3 +58,54 @@ fn requires_package_selection_for_a_virtual_workspace() {
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("Select the Cargo.toml of a package"));
 }
+
+#[cfg(unix)]
+#[test]
+fn resolves_property_test_dependency_from_symlinked_member_manifest() {
+    let fixture = Fixture::new("cargo-proptest-member-manifest-symlink");
+    std::fs::create_dir(fixture.0.join("member")).unwrap();
+    fixture.write(
+        "Cargo.toml",
+        "[workspace]\nmembers = ['member']\nresolver = '2'\n[workspace.dependencies]\nproptest = '1'\n",
+    );
+    fixture.write(
+        "template.toml",
+        format!("{PACKAGE}[dev-dependencies]\nproptest.workspace = true\n"),
+    );
+    fixture.write("member/lib.rs", "");
+    std::os::unix::fs::symlink("../template.toml", fixture.0.join("member/Cargo.toml")).unwrap();
+
+    for path in ["member/Cargo.toml", "missing/../member/Cargo.toml"] {
+        let output = fixture.run("check-rust-property-tests", &[path, "--format", "json"]);
+        assert!(output.status.success(), "{path}: {output:?}");
+        assert_eq!(output.stdout, b"[]\n");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn refuses_a_cargo_manifest_fifo_without_opening_it() {
+    let fixture = Fixture::new("reject-cargo-manifest-fifo");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .current_dir(&fixture.0)
+            .arg("Cargo.toml")
+            .status()
+            .unwrap()
+            .success()
+    );
+    let executable = std::env::var_os("BORING_LINTER_TEST_RUNNER")
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_boring-linter").into());
+    for command in ["check-rust-property-tests", "check-rust-single-domain"] {
+        let result = std::process::Command::new("timeout")
+            .current_dir(&fixture.0)
+            .args(["3"])
+            .arg(&executable)
+            .args([command, "--format", "json"])
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2), "{command}: {result:?}");
+        assert!(result.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("regular Cargo manifest file"));
+    }
+}
