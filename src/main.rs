@@ -32,8 +32,11 @@ use funcs_for_sqlx_queries_cli::{SqlxQueryArgs, run_sqlx_queries};
 mod funcs_for_rust_layout_cli;
 use funcs_for_rust_layout_cli::run_rust_layout;
 
+mod funcs_for_pyright;
+mod funcs_for_python_scripts_cli;
 mod funcs_for_python_types_cli;
 mod funcs_for_ruff;
+use funcs_for_python_scripts_cli::{PythonScriptArgs, run_python_scripts};
 use funcs_for_python_types_cli::run_python_types;
 
 mod funcs_for_python_collection_cli;
@@ -56,6 +59,8 @@ enum Format {
 enum Command {
     /// Verify that pytest can collect the selected Python tests.
     CheckPythonTests(PythonCollectionArgs),
+    /// Check formatting and annotations of selected Python engineering scripts.
+    CheckPythonScripts(PythonScriptArgs),
     /// Check Python source for type suppression directives.
     CheckPythonTypes {
         files: Vec<PathBuf>,
@@ -267,6 +272,7 @@ fn run_rust_analyzer(path: &Path, format: Format) -> io::Result<bool> {
 fn run(command: Command) -> io::Result<bool> {
     match command {
         Command::CheckPythonTests(args) => run_python_collection(args),
+        Command::CheckPythonScripts(args) => run_python_scripts(args),
         Command::CheckPythonTypes {
             files,
             format,

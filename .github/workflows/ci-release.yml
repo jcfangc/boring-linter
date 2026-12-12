@@ -25,10 +25,14 @@ jobs:
       - name: Check Python rules with native tools
         run: |
           python3 -m venv "$RUNNER_TEMP/linter-python-tests"
-          "$RUNNER_TEMP/linter-python-tests/bin/python" -m pip install ruff==0.17.7 pytest==9.2.0 hypothesis==6.173.2
+          "$RUNNER_TEMP/linter-python-tests/bin/python" -m pip install ruff==0.17.7 pytest==9.2.0 hypothesis==6.173.2 pyright==1.1.414
           export BORING_LINTER_TEST_RUFF="$RUNNER_TEMP/linter-python-tests/bin/ruff"
           export BORING_LINTER_TEST_PYTHON="$RUNNER_TEMP/linter-python-tests/bin/python"
-          cargo +1.92 test --locked --test check_python_types --test check_python_tests -- --ignored
+          export BORING_LINTER_TEST_PYRIGHT="$RUNNER_TEMP/linter-python-tests/bin/pyright"
+          cargo +1.92 test --locked --test check_python_types --test check_python_tests --test check_python_scripts -- --ignored
+          cargo +1.92 run --locked -- check-python-scripts \
+            --ruff "$BORING_LINTER_TEST_RUFF" --pyright "$BORING_LINTER_TEST_PYRIGHT" \
+            scripts/publish_version.py scripts/test_publish_version.py
 
   pin-version:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -83,8 +87,9 @@ jobs:
         working-directory: release-source
         run: |
           python3 -m venv "$RUNNER_TEMP/linter-python-tests"
-          "$RUNNER_TEMP/linter-python-tests/bin/python" -m pip install ruff==0.17.7 pytest==9.2.0 hypothesis==6.173.2
+          "$RUNNER_TEMP/linter-python-tests/bin/python" -m pip install ruff==0.17.7 pytest==9.2.0 hypothesis==6.173.2 pyright==1.1.414
           export BORING_LINTER_TEST_RUFF="$RUNNER_TEMP/linter-python-tests/bin/ruff"
           export BORING_LINTER_TEST_PYTHON="$RUNNER_TEMP/linter-python-tests/bin/python"
+          export BORING_LINTER_TEST_PYRIGHT="$RUNNER_TEMP/linter-python-tests/bin/pyright"
           export BORING_LINTER_TEST_RUNNER="$RUNNER_TEMP/linter-install/boring-linter"
-          cargo +1.92 test --locked --test check_python_types --test check_python_tests -- --ignored
+          cargo +1.92 test --locked --test check_python_types --test check_python_tests --test check_python_scripts -- --ignored

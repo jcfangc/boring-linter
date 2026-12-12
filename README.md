@@ -166,3 +166,9 @@ pytest 未收集到测试时报告 `PYTEST_COLLECTION` 并退出 1；收集过�
 加 `--require-hypothesis` 时，显式指定的范围应只包含性质测试。检查用 Hypothesis 的
 `is_hypothesis_test()` 识别收集到的测试对象，支持 `@given` 和 stateful TestCase。
 这条检查验证测试发现和框架使用，测试通过及覆盖范围需要执行证据。
+
+### Python 工程脚本
+
+`check-python-scripts FILE.py [FILES.py]...` 调用 Ruff 核对指定工程脚本的格式、参数和返回值标注。格式使用项目的 Ruff 配置和 `format --check`，不会写回文件。CI 使用支持 JSON 格式诊断的 Ruff 0.17.7。
+可用 `--ruff` 指定工具路径。缺少 `check` 参数的 `subprocess.run` 调用会报告 `PYTHON_SCRIPT_SUBPROCESS_CHECK`。Ruff 核对的是参数是否存在，显式参数能否传播命令失败仍需审查。Ruff 识别到脱离上下文管理器打开的文件时会报告 `PYTHON_SCRIPT_RESOURCE_CONTEXT`。这些质量检查使用固定规则，不读取项目级忽略配置或
+`noqa`。语法错误会中止检查。传入 `--pyright <可执行文件>` 可同时运行 Pyright，按当前项目的配置报告类型错误。该配置的严格程度、导入环境和抑制设置由项目管理。
