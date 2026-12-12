@@ -30,6 +30,9 @@ mod funcs_for_sqlx_queries_cli;
 use funcs_for_sqlx_metadata_cli::{SqlxMetadataArgs, run_sqlx_metadata};
 use funcs_for_sqlx_queries_cli::{SqlxQueryArgs, run_sqlx_queries};
 
+mod funcs_for_review_snapshot_cli;
+use funcs_for_review_snapshot_cli::{ReviewSnapshotArgs, run_review_snapshot};
+
 mod funcs_for_rust_docs_cli;
 use funcs_for_rust_docs_cli::run_rust_docs;
 mod funcs_for_rust_layout_cli;
@@ -192,6 +195,8 @@ enum Command {
         #[arg(long, value_enum, default_value = "human")]
         format: Format,
     },
+    /// Capture or compare the exact staged change that was reviewed.
+    ReviewSnapshot(ReviewSnapshotArgs),
     /// Check the four dimensions in a UTF-8 commit message.
     CheckCommit {
         message: PathBuf,
@@ -426,6 +431,7 @@ fn run(command: Command) -> io::Result<bool> {
             reason,
             ..
         } => run_check(files, config, format, reason, staged),
+        Command::ReviewSnapshot(args) => run_review_snapshot(args),
         Command::CheckCommit { message, format } => run_commit(&message, format),
         Command::CheckDb { manifest, format } => run_db(&manifest, format),
     }

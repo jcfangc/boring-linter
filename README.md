@@ -28,6 +28,18 @@ V0 编码和扫描范围按 [issue #2 的决定](https://github.com/jcfangc/bori
 
 `check-commit` 用 `COMMIT_BODY` 检查显式传入的 UTF-8 提交消息（已清理，不含编辑器模板注释）。第一行是标题，正文按顺序包含 `Abstraction`、`Algorithm`、`Organization` 和 `Invariant`。每节可以写成 `Algorithm: Unchanged` 或从 `## Algorithm` 开始在后续行写内容。围栏代码中的标签不算章节，末尾独立的常见 Git trailer 块不算正文。检查验证顺序、正文非空和标记的独占使用。冒号后仅有 `Unchanged` 或在行首独占一行时，整个维度只能使用该标记。引用示例请显式写 `>`，代码示例可用缩进或围栏。证据真实性由审查员判断。
 
+`review-snapshot` 以只读方式输出当前暂存差异的 JSON 记录。记录含基准提交和 Git 原始差异的对象哈希，覆盖 Git 路径、文件模式和对象 ID，包括非源码文件。把记录保存在暂存区之外。审查员在查看 `git diff --cached` 前后可复核同一记录，提交后再核对真正写入的提交。
+
+```sh
+record=$(mktemp)
+boring-linter review-snapshot > "$record"
+boring-linter review-snapshot --verify "$record"
+# 提交后
+boring-linter review-snapshot --verify "$record" --commit HEAD
+```
+
+匹配返回 0，内容不符返回 1，读取失败或无效记录返回 2。命令尊重 `GIT_INDEX_FILE`，支持初始提交与普通单父提交。合并提交另行审查。审查结论、审查员身份和范围记录附在快照之外。
+
 `check-db db.json --format json` 只检查清单显式声明的 Rust 数据库操作。清单中的路径相对于 Git 工作树根，`source_root` 和 `test_root` 可省略，默认为 `src` 和 `tests`。
 
 ```json
