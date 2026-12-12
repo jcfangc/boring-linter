@@ -21,8 +21,14 @@ fn collect(name: &str, status: u8) -> Output {
             r#"#!/bin/sh
 set -eu
 [ -f test_example.py ]
-[ "$*" = '-m pytest --collect-only -q -- test_example.py::test_example' ]
-printf 'native collection output\n'
+[ "$1" = '-c' ]
+[ "$3" = 'pytest' ]
+[ "$4" = 'test_example.py::test_example' ]
+if [ {status} = 0 ]; then
+    printf '%s' '{{"collected":1,"missing":[]}}'
+elif [ {status} = 5 ]; then
+    printf '%s' '{{"collected":0,"missing":[]}}'
+fi
 printf 'native collection error\n' >&2
 exit {status}
 "#
@@ -74,8 +80,9 @@ fn reports_non_hypothesis_items_in_selected_property_tests() {
     fixture.write("test-python", r#"#!/bin/sh
 set -eu
 [ "$1" = '-c' ]
-[ "$3" = 'tests/properties' ]
-printf '%s' '[{"path":"tests/properties/z.py","line":7,"node_id":"z.py::test_z"},{"path":"tests/properties/a.py","line":2,"node_id":"a.py::test_a"}]'
+[ "$3" = 'hypothesis' ]
+[ "$4" = 'tests/properties' ]
+printf '%s' '{"collected":2,"missing":[{"path":"tests/properties/z.py","line":7,"node_id":"z.py::test_z"},{"path":"tests/properties/a.py","line":2,"node_id":"a.py::test_a"}]}'
 "#);
     std::fs::set_permissions(
         fixture.0.join("test-python"),
@@ -181,4 +188,66 @@ fn collects_configured_tests_without_executing_test_bodies() {
     );
     assert_eq!(result.status.code(), Some(0), "{:?}", result);
     assert_eq!(result.stdout, b"[]\n");
+}
+
+fn collect_native(fixture: &Fixture, options: &[&str]) -> Output {
+    let interpreter =
+        std::env::var("BORING_LINTER_TEST_PYTHON").unwrap_or_else(|_| "python3".into());
+    let mut args = vec!["--python", &interpreter, "--format", "json"];
+    args.extend_from_slice(options);
+    fixture.run("check-python-tests", &args)
+}
+
+#[test]
+#[ignore = "requires pytest and Hypothesis in the selected Python environment"]
+fn help_exits_without_proving_collection_in_either_mode() {
+    let fixture = Fixture::new("reject-pytest-help-exit-without-collection");
+    fixture.write("pytest.ini", "[pytest]\naddopts = --help\n");
+    for args in [
+        &["missing.py"][..],
+        &["--require-hypothesis", "missing.py"][..],
+    ] {
+        let result = collect_native(&fixture, args);
+        assert_eq!(result.status.code(), Some(2), "{:?}", result);
+        assert!(result.stdout.is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires pytest in the selected Python environment"]
+fn session_start_exit_cannot_pass_collection_check() {
+    let fixture = Fixture::new("reject-pytest-exit-at-session-start");
+    fixture.write(
+        "conftest.py",
+        "import pytest\n\ndef pytest_sessionstart(session):\n    pytest.exit('not collecting', returncode=0)\n",
+    );
+    fixture.write("test_example.py", "def test_example(): pass\n");
+    let result = collect_native(&fixture, &[]);
+    assert_eq!(result.status.code(), Some(2), "{:?}", result);
+    assert!(result.stdout.is_empty());
+}
+
+#[test]
+#[ignore = "requires pytest in the selected Python environment"]
+fn exit_during_collection_cannot_pass_even_if_finish_hook_runs() {
+    let fixture = Fixture::new("reject-pytest-zero-exit-during-collection");
+    fixture.write(
+        "conftest.py",
+        "import pytest\n\ndef pytest_collectreport(report):\n    pytest.exit('stop collection', returncode=0)\n",
+    );
+    fixture.write("test_example.py", "def test_example(): pass\n");
+    let result = collect_native(&fixture, &[]);
+    assert_eq!(result.status.code(), Some(2), "{:?}", result);
+    assert!(result.stdout.is_empty());
+}
+
+#[test]
+#[ignore = "requires pytest in the selected Python environment"]
+fn actual_empty_collection_still_reports_pytest_collection() {
+    let fixture = Fixture::new("report-completed-pytest-collection-of-zero-tests");
+    let result = collect_native(&fixture, &[]);
+    assert_eq!(result.status.code(), Some(1), "{:?}", result);
+    let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0]["rule"], "PYTEST_COLLECTION");
 }
