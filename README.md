@@ -86,3 +86,23 @@ PR 只执行验证，不发布。合入 main 后，流水线从 Cargo.toml 读�
 基线应指向所选环境已应用的迁移。检查 Git 暂存区，并逐字节比较工作树文件和基线 blob。换行变化也视为改写，Git 的索引忽略标记无法跳过该比较。已应用文件被改写、删除或改名时报告
 `MIGRATION_IMMUTABLE`。可加 `--sqlx-order`，检查纳入 Git 范围的新文件的数字版本是否晚于基线的最大版本。
 迁移能否重建数据库、能否从历史版本升级，需由真实迁移测试验证。
+
+### Rust 单领域布局
+
+`check-rust-single-domain [Cargo.toml]` 用于显式选定单领域 Cargo 包。检查通过
+Cargo 元数据定位实际使用的 `src/lib.rs` 和 `src/main.rs`，对直接声明的
+`domain_*` 模块给出复核提示。是否构成有意义的领域边界由审查确定。自定义入口不在这条布局检查的范围内。
+
+### Rust 工作区职责
+
+`check-rust-workspace-roles [Cargo.toml] --common PACKAGE --backend PACKAGE --cli PACKAGE`
+用 Cargo 元数据按包名标注通用代码、语言后端和 CLI。每个角色可重复指定。
+如果通用包直接依赖后端或 CLI，或后端直接依赖 CLI，会给出复核提示。
+检查只看所选工作区成员之间声明的普通路径依赖，包括重命名依赖。
+
+### Rust 性质测试依赖
+
+`check-rust-property-tests [Cargo.toml]` 用于显式选定有性质测试的 Cargo 包。
+检查通过 `cargo metadata --no-deps` 核对普通依赖或开发依赖的包名是否为
+`proptest`，支持重命名和工作区继承。虚拟工作区应传入具体成员的 manifest。
+通过只证明依赖已声明。特定 feature 或目标下的实际可用性、用例调用和覆盖仍需测试验证。

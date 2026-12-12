@@ -54,12 +54,14 @@ dependencies = [
 
 [[package]]
 name = "boring-linter"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "clap",
+ "proc-macro2",
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "syn 2.0.119",
 ]
 
 [[package]]
