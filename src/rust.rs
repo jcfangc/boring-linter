@@ -30,3 +30,6 @@ pub use funcs_for_layout::{check_type_layout, is_type_owner};
 
 mod funcs_for_nesting;
 pub use funcs_for_nesting::check_nesting;
+
+mod funcs_for_named_results;
+pub use funcs_for_named_results::check_result_tuples;

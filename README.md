@@ -179,3 +179,14 @@ pytest 完成收集但没有测试时报告 `PYTEST_COLLECTION` 并退出 1。�
 `--max-depth` 默认为 2。检查在超过门槛的控制结构处报告。Rust 的 `else if` 和 Python 的
 `elif` 都与前一条件处于同一层。新函数重新计数。Python 的 `try` 和 `with` 保持当前深度，
 Python 表达式和 Rust 宏展开由当前语法检查范围留给人工审查。
+
+### Rust 和 Python 具名结果
+
+`check-rust-results [FILES]...` 对 Rust 函数和固有方法直接写出的多元素元组返回值给出复核提示。
+检查也识别源码里写成 `Result<元组, E>` 的成功值，支持 `std::result::Result` 和
+`core::result::Result`。错误通道、trait 签名及其实现不参与此检查。
+裸写的 `Result` 按语法识别，类型别名和宏不展开。返回项是否构成应具名的业务结果由审查判断。
+
+`check-python-results [FILES]...` 复核 Python 模块顶层同步及异步函数直接写出的
+`tuple[T1, T2]` 和 `typing.Tuple[T1, T2]` 返回标注。变长或解包的元组不触发检查。
+方法、字符串标注、别名及推断类型超出当前检查范围。

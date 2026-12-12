@@ -46,6 +46,9 @@ mod funcs_for_nesting_cli;
 use funcs_for_check_cli::run_check;
 use funcs_for_nesting_cli::{NestingArgs, run_nesting};
 
+mod funcs_for_source_checks_cli;
+use funcs_for_source_checks_cli::{run_python_results, run_rust_results};
+
 #[derive(Parser)]
 #[command(version, about)]
 struct Cli {
@@ -61,6 +64,18 @@ enum Format {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Review explicitly written Rust tuple return payloads.
+    CheckRustResults {
+        files: Vec<PathBuf>,
+        #[arg(long, value_enum, default_value = "human")]
+        format: Format,
+    },
+    /// Review fixed tuple return annotations on Python module-level functions.
+    CheckPythonResults {
+        files: Vec<PathBuf>,
+        #[arg(long, value_enum, default_value = "human")]
+        format: Format,
+    },
     /// Review Rust and Python control-flow depth.
     CheckNesting(NestingArgs),
     /// Verify that pytest can collect the selected Python tests.
@@ -267,6 +282,8 @@ fn run_rust_analyzer(path: &Path, format: Format) -> io::Result<bool> {
 
 fn run(command: Command) -> io::Result<bool> {
     match command {
+        Command::CheckRustResults { files, format } => run_rust_results(&files, format),
+        Command::CheckPythonResults { files, format } => run_python_results(&files, format),
         Command::CheckNesting(args) => run_nesting(args),
         Command::CheckPythonTests(args) => run_python_collection(args),
         Command::CheckPythonScripts(args) => run_python_scripts(args),
