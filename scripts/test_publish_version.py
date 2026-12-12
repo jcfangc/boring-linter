@@ -1,3 +1,4 @@
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -49,14 +50,29 @@ class PublicationTests(unittest.TestCase):
                 side_effect=lambda _repo, _asset, path: path.write_bytes(b"artifact"),
             ),
             patch.object(publication, "make_archive") as build,
-            patch.object(publication, "verify_download") as verify,
+            patch.object(
+                publication,
+                "verify_download",
+                side_effect=lambda directory, _bundle, _tag: (
+                    directory / "boring-linter"
+                ),
+            ) as verify,
+            patch.object(publication, "verify_native_tools") as native,
             patch.object(publication, "published_assets") as delivered,
             patch.object(publication, "upload_asset") as upload,
             patch.object(publication, "run") as run,
         ):
+
+            def assert_draft_is_still_private(binary: Path) -> None:
+                run.assert_not_called()
+                self.assertEqual(binary, verify.call_args.args[0] / "boring-linter")
+                self.assertEqual(binary.parent.name, "draft-download")
+
+            native.side_effect = assert_draft_is_still_private
             publication.publish_release(tag)
         build.assert_not_called()
         self.assertEqual(verify.call_count, 2)
+        native.assert_called_once()
         delivered.assert_called_once()
         commands = [entry.args for entry in run.call_args_list]
         upload.assert_called_once()
@@ -72,6 +88,47 @@ class PublicationTests(unittest.TestCase):
                 "repos/jcfangc/boring-linter/releases/42",
             ),
         )
+
+    def test_failed_native_check_does_not_make_the_draft_public(self) -> None:
+        tag = "v0.1.1"
+        draft = {"draft": True, "id": 42}
+        assets = [
+            {"name": "boring-linter-v0.1.1-x86_64-unknown-linux-gnu.tar.gz", "id": 100},
+            {"name": "SHA256SUMS", "id": 101},
+        ]
+        with (
+            patch.dict("os.environ", ENV),
+            patch.object(publication, "release_record", return_value=draft),
+            patch.object(
+                publication,
+                "capture",
+                side_effect=[
+                    "abc",
+                    publication.json.dumps(assets),
+                    publication.json.dumps(assets),
+                ],
+            ),
+            patch.object(publication, "download_asset"),
+            patch.object(publication, "make_archive") as build,
+            patch.object(
+                publication, "verify_download", return_value=Path("draft/binary")
+            ),
+            patch.object(
+                publication,
+                "verify_native_tools",
+                side_effect=subprocess.CalledProcessError(1, "native tests"),
+            ) as native,
+            patch.object(publication, "published_assets") as delivered,
+            patch.object(publication, "upload_asset") as upload,
+            patch.object(publication, "run") as run,
+        ):
+            with self.assertRaises(subprocess.CalledProcessError):
+                publication.publish_release(tag)
+        native.assert_called_once_with(Path("draft/binary"))
+        run.assert_not_called()
+        delivered.assert_not_called()
+        build.assert_not_called()
+        upload.assert_not_called()
 
     def test_fresh_draft_uses_create_response_without_list_readback(self) -> None:
         draft = {"draft": True, "id": 42}
@@ -116,7 +173,9 @@ class PublicationTests(unittest.TestCase):
                 patch.object(publication, "run") as run,
             ):
                 publication.pin_version("v0.1.1")
-            self.assertEqual(output.read_text(), f"source_sha={pinned}\n")
+            self.assertEqual(
+                output.read_text(), f"source_sha={pinned}\nrelease_tag=v0.1.1\n"
+            )
         run.assert_not_called()
 
     def test_github_temporary_draft_tag_is_discovered_by_title(self) -> None:
