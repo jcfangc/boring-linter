@@ -47,7 +47,9 @@ use funcs_for_check_cli::run_check;
 use funcs_for_nesting_cli::{NestingArgs, run_nesting};
 
 mod funcs_for_source_checks_cli;
-use funcs_for_source_checks_cli::{run_python_results, run_rust_results};
+use funcs_for_source_checks_cli::{
+    StringMatchArgs, run_python_results, run_python_strings, run_rust_results, run_rust_strings,
+};
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -64,6 +66,10 @@ enum Format {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Review Rust match expressions with several distinct string literal patterns.
+    CheckRustStrings(StringMatchArgs),
+    /// Review Python match statements with several distinct string literal patterns.
+    CheckPythonStrings(StringMatchArgs),
     /// Review explicitly written Rust tuple return payloads.
     CheckRustResults {
         files: Vec<PathBuf>,
@@ -282,6 +288,8 @@ fn run_rust_analyzer(path: &Path, format: Format) -> io::Result<bool> {
 
 fn run(command: Command) -> io::Result<bool> {
     match command {
+        Command::CheckRustStrings(args) => run_rust_strings(args),
+        Command::CheckPythonStrings(args) => run_python_strings(args),
         Command::CheckRustResults { files, format } => run_rust_results(&files, format),
         Command::CheckPythonResults { files, format } => run_python_results(&files, format),
         Command::CheckNesting(args) => run_nesting(args),

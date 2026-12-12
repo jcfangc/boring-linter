@@ -190,3 +190,10 @@ Python 表达式和 Rust 宏展开由当前语法检查范围留给人工审查�
 `check-python-results [FILES]...` 复核 Python 模块顶层同步及异步函数直接写出的
 `tuple[T1, T2]` 和 `typing.Tuple[T1, T2]` 返回标注。变长或解包的元组不触发检查。
 方法、字符串标注、别名及推断类型超出当前检查范围。
+
+### Rust 和 Python 字符串分派
+
+`check-rust-strings [FILES]...` 和 `check-python-strings [FILES]...` 分别复核
+两种语言的 `match` 中无守卫的字符串字面量分支。
+同一 `match` 中按解码后的值去重，默认至少 3 个不同值时提示，可用 `--min-values`
+调整。外部协议边界和业务枚举可能采用相同写法，是否需要具名类型由审查判断。
