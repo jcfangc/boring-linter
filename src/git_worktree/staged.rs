@@ -91,6 +91,41 @@ impl StagedFiles {
         })
     }
 
+    /// Read one regular index file even when it is unchanged relative to HEAD.
+    pub fn read_regular_file(&self, root: &Path, path: &Path) -> io::Result<Option<Vec<u8>>> {
+        let entries = git(
+            &self.working_directory,
+            &["ls-files", "--stage", "--full-name", "-z"],
+            &[&root.join(path)],
+        )?;
+        if entries.is_empty() {
+            return Ok(None);
+        }
+        let entry = entries
+            .strip_suffix(b"\0")
+            .filter(|bytes| !bytes.contains(&0))
+            .ok_or_else(|| io::Error::other("Expected one resolved staged file"))?;
+        let separator = entry
+            .iter()
+            .position(|&byte| byte == b'\t')
+            .ok_or_else(|| io::Error::other("Git returned staged metadata without a path"))?;
+        let (metadata, name) = entry.split_at(separator);
+        if git_path(&name[1..])? != path {
+            return Err(io::Error::other("Expected the exact staged file path"));
+        }
+        let metadata = str::from_utf8(metadata).map_err(io::Error::other)?;
+        let mut fields = metadata.split_ascii_whitespace();
+        let (Some("100644" | "100755"), Some(blob), Some("0"), None) =
+            (fields.next(), fields.next(), fields.next(), fields.next())
+        else {
+            return Err(io::Error::other("Expected a regular stage-0 index file"));
+        };
+        if !matches!(blob.len(), 40 | 64) || !blob.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(io::Error::other("Invalid Git blob ID for staged file"));
+        }
+        git(&self.working_directory, &["cat-file", "blob", blob], &[]).map(Some)
+    }
+
     pub fn read(&self, source: &StagedSource) -> io::Result<Vec<u8>> {
         if source.path.to_str().is_none() {
             return Err(io::Error::other("staged source path is not valid UTF-8"));

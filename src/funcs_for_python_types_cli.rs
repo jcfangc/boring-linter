@@ -1,3 +1,4 @@
+use crate::funcs_for_review_workflow_cli::render_source;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -7,7 +8,7 @@ use boring_linter::git_worktree::Worktree;
 use boring_linter::{Diagnostic, Severity};
 
 use crate::funcs_for_ruff::run_ruff;
-use crate::{Format, human_path, render, validate_file};
+use crate::{Format, human_path, validate_file};
 
 pub(crate) fn run_python_types(files: &[PathBuf], format: Format, ruff: &Path) -> io::Result<bool> {
     let worktree = Worktree::discover((!files.is_empty()).then_some(files))?;
@@ -51,6 +52,5 @@ pub(crate) fn run_python_types(files: &[PathBuf], format: Format, ruff: &Path) -
         }
     }));
     findings.sort_by(|a, b| (a.path, a.line, a.rule).cmp(&(b.path, b.line, b.rule)));
-    render(io::stdout().lock(), format, &findings)?;
-    Ok(!findings.is_empty())
+    render_source(format, findings, &worktree.root, Some(&worktree.root))
 }

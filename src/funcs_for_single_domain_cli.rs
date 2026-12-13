@@ -1,9 +1,11 @@
+use crate::funcs_for_review_workflow_cli::render_source;
+use boring_linter::git_worktree::Worktree;
 use std::io;
 
 use boring_linter::rust::domain_wrappers;
 use boring_linter::{Diagnostic, Severity};
 
-use crate::{Format, render};
+use crate::Format;
 
 pub(crate) fn run_single_domain_layout(
     manifest: &std::path::Path,
@@ -20,6 +22,6 @@ pub(crate) fn run_single_domain_layout(
         remedy: "Review whether the module provides a meaningful boundary or the owner types can be declared directly.",
         exemption_reason: None,
     }).collect();
-    render(io::stdout().lock(), format, &findings)?;
-    Ok(!findings.is_empty())
+    let root = Worktree::root().ok();
+    render_source(format, findings, &current, root.as_deref())
 }

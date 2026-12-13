@@ -1,3 +1,4 @@
+use crate::funcs_for_review_workflow_cli::render_source;
 use std::fs;
 use std::io;
 use std::num::NonZeroUsize;
@@ -8,7 +9,7 @@ use boring_linter::Diagnostic;
 use boring_linter::git_worktree::Worktree;
 use clap::Args;
 
-use crate::{Format, human_path, render, validate_file};
+use crate::{Format, human_path, validate_file};
 
 #[derive(Args)]
 pub(crate) struct NestingArgs {
@@ -34,8 +35,7 @@ pub(crate) fn run_nesting(args: NestingArgs) -> io::Result<bool> {
             checked.map_err(|error| io::Error::other(format!("{}: {error}", human_path(path))))?,
         );
     }
-    render(io::stdout().lock(), args.format, &findings)?;
-    Ok(!findings.is_empty())
+    render_source(args.format, findings, &worktree.root, Some(&worktree.root))
 }
 
 pub(crate) fn source_nesting<'a>(

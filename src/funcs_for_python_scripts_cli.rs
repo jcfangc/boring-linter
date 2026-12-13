@@ -1,3 +1,5 @@
+use crate::funcs_for_review_workflow_cli::render_source;
+use boring_linter::git_worktree::Worktree;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -5,7 +7,7 @@ use boring_linter::{Diagnostic, Severity};
 use clap::Args;
 
 use crate::funcs_for_ruff::{RuffFinding, run_ruff};
-use crate::{Format, render, validate_file};
+use crate::{Format, validate_file};
 
 #[derive(Args)]
 pub(crate) struct PythonScriptArgs {
@@ -52,8 +54,8 @@ pub(crate) fn run_python_scripts(args: PythonScriptArgs) -> io::Result<bool> {
         .iter()
         .map(|result| result.diagnostic(&current))
         .collect();
-    render(io::stdout().lock(), args.format, &findings)?;
-    Ok(!findings.is_empty())
+    let root = Worktree::root().ok();
+    render_source(args.format, findings, &current, root.as_deref())
 }
 
 impl RuffFinding {

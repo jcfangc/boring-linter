@@ -2,11 +2,11 @@
 
 以 [上游 AGENTS.md](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md) 的 Git blob `40b9136c9ee7d967c87096faecf4301265e5280f` 为准。下面按原文顺序核对全部 32 个二级小节。每条链接跳转到固定快照里的原文。
 
-本文记录 v0.2.1 候选的决定。源码 AST 必须直接提供足以支撑诊断的证据。最近已核对的正式版为 [v0.2.0](https://github.com/jcfangc/boring-linter/releases/tag/v0.2.0)。
+本文记录 v0.3.0 候选的决定。源码 AST 必须直接提供足以支撑诊断的证据。最近已核对的正式版为 [v0.2.1](https://github.com/jcfangc/boring-linter/releases/tag/v0.2.1)。
 
 ## 全局动作审查规则
 
-第 01、02 条共用一个仓库级提醒。`check-review-workflow` 提示项目明确 reviewer 要求。用 `--exempt REVIEWER_REQUIREMENTS --reason` 记录处理方式，`boring.lock` 持久化理由。[回归小项目](tests/check_review_workflow.rs)
+第 01、02 条共用一个仓库级提醒。`check-review-workflow` 提示项目明确 reviewer 要求。用 `exempt 1 --repository --reason` 记录处理方式，`boring.lock` 持久化理由。[回归小项目](tests/check_review_workflow.rs)
 
 boring-linter 只检查能从源码 AST 直接得到、且足以支撑诊断的事实。审查过程、会话设置、Git 审查记录和提交正文属于工程流程。这里保留原文索引。
 
@@ -14,8 +14,10 @@ boring-linter 只检查能从源码 AST 直接得到、且足以支撑诊断的�
 | --- | --- |
 | 01 [审查单元与节奏](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L3) | 仓库级提醒，由 AI 或 reviewer 执行审查与复审。 |
 | 02 [Reviewer 配置与会话复用](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L26) | 共用提醒，由 AI 和会话系统落实配置、会话复用与只读权限。 |
-| 03 [Commit 审查与粒度](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L32) | `COMMIT_REVIEW_REQUIREMENTS` 提醒 AI 审查暂存 diff 和提交粒度，可单独记录豁免。 |
-| 04 [Commit 正文](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L39) | `COMMIT_MESSAGE_REQUIREMENTS` 提醒 AI 适配项目的 `commit-msg`，落实四前缀格式校验，可单独记录豁免。 |
+| 03 [Commit 审查与粒度](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L32) | 规则 3 提醒 AI 审查暂存 diff 和提交粒度，可单独记录豁免。 |
+| 04 [Commit 正文](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L39) | 规则 4 提醒 AI 适配项目的 `commit-msg`，落实四前缀格式校验，可单独记录豁免。 |
+
+仓库级提醒只接受仓库豁免。源码规则可按文件、目录或仓库范围豁免。[范围与指纹回归](tests/check_scoped_exemptions.rs)
 
 ## 通用工程规范
 
