@@ -310,6 +310,28 @@ pub(crate) const RULES: &[Rule] = &[
             include_str!("funcs_for_ruff.rs"),
         ],
     },
+    Rule {
+        number: 22,
+        code: "RUST_MAGIC_LITERAL",
+        title: "Rust magic literal candidate",
+        requirements: "Review direct numeric, character and string literals in Rust syntax outside named constants and enum discriminants.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[
+            include_str!("rust/funcs_for_literals.rs"),
+            include_str!("general/funcs_for_literals.rs"),
+        ],
+    },
+    Rule {
+        number: 23,
+        code: "PYTHON_MAGIC_LITERAL",
+        title: "Python magic literal candidate",
+        requirements: "Review direct numeric and string literals in Python syntax outside named constants, recognizable enum members, annotations and documentation strings.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[
+            include_str!("python/funcs_for_literals.rs"),
+            include_str!("general/funcs_for_literals.rs"),
+        ],
+    },
 ];
 
 // Frozen conversion from published alias-based lock formats.

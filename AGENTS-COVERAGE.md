@@ -2,7 +2,7 @@
 
 以 [上游 AGENTS.md](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md) 的 Git blob `40b9136c9ee7d967c87096faecf4301265e5280f` 为准。下面按原文顺序核对全部 32 个二级小节。每条链接跳转到固定快照里的原文。
 
-本文记录 v0.3.0 候选的决定。源码 AST 必须直接提供足以支撑诊断的证据。最近已核对的正式版为 [v0.2.1](https://github.com/jcfangc/boring-linter/releases/tag/v0.2.1)。
+本文记录 v0.3.1 候选的决定。源码 AST 必须直接提供足以支撑诊断的证据。最近已核对的正式版为 [v0.3.0](https://github.com/jcfangc/boring-linter/releases/tag/v0.3.0)。
 
 ## 全局动作审查规则
 
@@ -23,7 +23,7 @@ boring-linter 只检查能从源码 AST 直接得到、且足以支撑诊断的�
 
 | 上游条款 | 待办 | 已完成或现有证据 | 我的决策 |
 | --- | --- | --- | --- |
-| 05 [字符串与枚举](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L54) | 识别重复字面量及适合具名类型的有限取值 | **已发布** Rust/Python 的 `check-*-strings` 复核一个 `match` 中不同的无守卫字符串值，阈值可配。[PR #29](https://github.com/jcfangc/boring-linter/pull/29) | 保持复核级别。协议字段和消息 ID 可合法使用字符串，仓库里重复出现某个字符串本身不足以要求枚举 |
+| 05 [字符串与枚举](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L54) | 复核直接写在逻辑里的数值和字符串 | `check-literals` 遍历 Rust/Python AST，规则 22、23 给出候选复核提示。[回归项目](tests/check_literals.rs) | 有具名语义时使用枚举或常量。外部约定和合法例外由项目确认。 |
 | 06 [逻辑嵌套与文件长度](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L58) | 复核 AST 控制流的嵌套深度 | `check` 和 `check-nesting` 分语言复核分支与循环。 | 本地候选移除物理行数规则。嵌套默认深度为 2。 |
 | 07 [循环与内存性能](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L70) | 范围外 | 本仓库的 Ruff 分批属于工具性能优化。 | 项目用负载、边界测试和基准证明复杂度或资源预算。 |
 | 08 [具名结果与 DTO](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L76) | 识别依赖位置的多项业务结果 | **已发布** `check-rust-results` 复核函数、固有方法和本地 trait 声明直接写出的元组和 `Result` 成功载荷；`check-python-results` 复核模块函数与直接声明的类方法的定长元组标注。[PR #28](https://github.com/jcfangc/boring-linter/pull/28) | 保持复核级别。错误通道、别名、trait 契约与外部协议应结合实际类型和契约判断 |

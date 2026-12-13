@@ -81,11 +81,12 @@ dependencies = [
 
 [[package]]
 name = "boring-linter"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "clap",
  "heck",
  "proc-macro2",
+ "rustpython-ast",
  "rustpython-parser",
  "serde",
  "serde_json",
