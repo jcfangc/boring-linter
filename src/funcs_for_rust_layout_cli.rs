@@ -15,7 +15,7 @@ pub(crate) fn run_rust_layout(files: &[PathBuf], format: Format) -> io::Result<b
         let checked = (|| {
             validate_file(&full_path)?;
             let source = fs::read_to_string(full_path)?;
-            check_type_layout(&worktree.root, path, &source)
+            check_type_layout(path, &source)
         })();
         findings.extend(
             checked.map_err(|error| io::Error::other(format!("{}: {error}", human_path(path))))?,

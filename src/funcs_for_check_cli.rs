@@ -2,10 +2,8 @@ use std::fs::{self, File};
 use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
 
-use boring_linter::general::check_length;
 use boring_linter::git_worktree::{StagedFiles, Worktree};
-use boring_linter::python::check_type_ignores;
-use boring_linter::{Config, Diagnostic, Severity};
+use boring_linter::{Config, Diagnostic};
 
 use crate::{Format, human_path, render, validate_file};
 
@@ -23,15 +21,8 @@ pub(crate) fn run_check(
     mut files: Vec<PathBuf>,
     config: Option<PathBuf>,
     format: Format,
-    reason: Option<String>,
     staged: bool,
 ) -> io::Result<bool> {
-    let reason = reason.as_deref().map(str::trim);
-    if reason.is_some_and(|text| !text.chars().any(is_reason_text)) {
-        return Err(io::Error::other(
-            "--reason must contain a visible letter or number",
-        ));
-    }
     let restrict = !files.is_empty() || config.is_some();
     if let Some(path) = config {
         files.extend(
@@ -48,7 +39,11 @@ pub(crate) fn run_check(
         for entry in &index.sources {
             let checked = (|| {
                 let source = index.read(entry)?;
-                check_buffered_source(&entry.path, &source, reason, &mut diagnostics)
+                check_source(
+                    &entry.path,
+                    str::from_utf8(&source).map_err(io::Error::other)?,
+                    &mut diagnostics,
+                )
             })();
             checked
                 .map_err(|err| io::Error::other(format!("{}: {err}", human_path(&entry.path))))?;
@@ -59,46 +54,23 @@ pub(crate) fn run_check(
             let full_path = worktree.root.join(path);
             let checked = (|| {
                 validate_file(&full_path)?;
-                if path.extension().is_some_and(|extension| extension == "py") {
-                    let source = fs::read(&full_path)?;
-                    check_buffered_source(path, &source, reason, &mut diagnostics)?;
-                } else {
-                    diagnostics.extend(check_length(
-                        path,
-                        BufReader::new(File::open(&full_path)?),
-                        reason,
-                    )?);
-                }
-                Ok::<(), io::Error>(())
+                let source = fs::read_to_string(&full_path)?;
+                check_source(path, &source, &mut diagnostics)
             })();
             checked.map_err(|err| io::Error::other(format!("{}: {err}", human_path(path))))?;
         }
     }
     render(io::stdout().lock(), format, &diagnostics)?;
-    Ok(diagnostics
-        .iter()
-        .any(|item| !matches!(item.severity, Severity::Exempt)))
+    Ok(!diagnostics.is_empty())
 }
 
-fn check_buffered_source<'a>(
+fn check_source<'a>(
     path: &'a Path,
-    source: &[u8],
-    reason: Option<&'a str>,
-    diagnostics: &mut Vec<Diagnostic<'a>>,
+    source: &str,
+    findings: &mut Vec<Diagnostic<'a>>,
 ) -> io::Result<()> {
-    diagnostics.extend(check_length(path, source, reason)?);
-    if path.extension().is_some_and(|extension| extension == "py") {
-        let source = str::from_utf8(source).map_err(io::Error::other)?;
-        diagnostics.extend(
-            check_type_ignores(path, source)
-                .map_err(|error| io::Error::other(format!("{error:?}")))?,
-        );
-    }
+    findings.extend(crate::funcs_for_nesting_cli::source_nesting(
+        path, source, 2,
+    )?);
     Ok(())
-}
-
-fn is_reason_text(character: char) -> bool {
-    // Unicode classifies Hangul fillers as letters although they render blank.
-    character.is_alphanumeric()
-        && !matches!(character, '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{ffa0}')
 }

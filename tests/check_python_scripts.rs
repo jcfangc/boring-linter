@@ -45,54 +45,6 @@ fn run_ruff(fixture: &Fixture) -> std::process::Output {
 }
 
 #[test]
-#[ignore = "requires Ruff and Pyright in the selected tool environment"]
-fn reports_incompatible_return_despite_present_annotations() {
-    let fixture = Fixture::new("report-script-incompatible-return-with-present-annotations");
-    fixture.write(
-        "build.py",
-        "def build(name: str) -> int:\n    return name\n",
-    );
-    fixture.write("pyrightconfig.json", r#"{"include":["other"]}"#);
-    let ruff = std::env::var("BORING_LINTER_TEST_RUFF").unwrap_or_else(|_| "ruff".into());
-    let pyright = std::env::var("BORING_LINTER_TEST_PYRIGHT").unwrap_or_else(|_| "pyright".into());
-    let output = fixture.run(
-        "check-python-scripts",
-        &[
-            "--ruff",
-            &ruff,
-            "--pyright",
-            &pyright,
-            "--format",
-            "json",
-            "build.py",
-        ],
-    );
-    assert_eq!(output.status.code(), Some(1), "{:?}", output);
-    let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(findings.len(), 1);
-    assert_eq!(findings[0]["rule"], "PYTHON_SCRIPT_TYPE");
-    assert_eq!(findings[0]["line"], 2);
-    assert_eq!(findings[0]["path"], "build.py");
-}
-
-#[test]
-#[ignore = "requires Ruff in the selected tool environment"]
-fn reports_formatting_without_rewriting_script() {
-    let fixture = Fixture::new("report-unformatted-engineering-script-without-rewriting");
-    let source = "def build( name: str )->None: pass\n";
-    fixture.write("build.py", source);
-    let output = run_ruff(&fixture);
-    assert_eq!(output.status.code(), Some(1), "{:?}", output);
-    let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(findings.len(), 1);
-    assert_eq!(findings[0]["rule"], "PYTHON_SCRIPT_FORMAT");
-    assert_eq!(
-        std::fs::read_to_string(fixture.0.join("build.py")).unwrap(),
-        source
-    );
-}
-
-#[test]
 #[ignore = "requires Ruff in the selected tool environment"]
 fn reports_missing_subprocess_check_with_aliased_import() {
     let fixture = Fixture::new("report-missing-subprocess-check-with-aliased-import");

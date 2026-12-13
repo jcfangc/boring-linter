@@ -46,8 +46,8 @@ fn incomplete_type_owner_source_fails_without_partial_json() {
 }
 
 #[test]
-fn cfg_test_modules_use_a_named_file_below_the_owner() {
-    let fixture = Fixture::new("require-owner-relative-rust-unit-test-file");
+fn reports_inline_named_test_module() {
+    let fixture = Fixture::new("report-inline-named-test-module");
     std::fs::create_dir(fixture.0.join("type_owner")).unwrap();
     fixture.write(
         "type_owner.rs",
@@ -66,19 +66,18 @@ fn cfg_test_modules_use_a_named_file_below_the_owner() {
     let output = fixture.run("check-rust-layout", &["type_owner.rs", "--format", "json"]);
     assert_eq!(output.status.code(), Some(1), "{:?}", output.stderr);
     let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(findings.len(), 2);
+    assert_eq!(findings.len(), 1);
     assert!(
         findings
             .iter()
             .all(|item| item["rule"] == "RUST_TEST_MODULE")
     );
-    assert_eq!(findings[0]["line"], 5);
-    assert_eq!(findings[1]["line"], 7);
+    assert_eq!(findings[0]["line"], 7);
 }
 
 #[test]
-fn declared_implementation_modules_use_a_separate_owner_relative_file() {
-    let fixture = Fixture::new("require-owner-relative-rust-implementation-file");
+fn reports_inline_implementation_module() {
+    let fixture = Fixture::new("report-inline-implementation-module");
     std::fs::create_dir(fixture.0.join("type_cart")).unwrap();
     fixture.write(
         "type_cart.rs",
@@ -98,42 +97,13 @@ fn declared_implementation_modules_use_a_separate_owner_relative_file() {
     let output = fixture.run("check-rust-layout", &["type_cart.rs", "--format", "json"]);
     assert_eq!(output.status.code(), Some(1), "{:?}", output.stderr);
     let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(findings.len(), 2);
+    assert_eq!(findings.len(), 1);
     assert!(
         findings
             .iter()
             .all(|item| item["rule"] == "RUST_IMPL_MODULE")
     );
-    assert_eq!(findings[0]["line"], 3);
-    assert_eq!(findings[1]["line"], 4);
-}
-
-#[test]
-fn external_associated_types_belong_under_the_declaring_owner() {
-    let fixture = Fixture::new("require-external-associated-types-below-owner");
-    std::fs::create_dir_all(fixture.0.join("type_cart/types_for_checkout")).unwrap();
-    fixture.write(
-        "type_cart.rs",
-        concat!(
-            "struct Cart;\n",
-            "mod types_for_cart;\n",
-            "mod types_for_checkout;\n",
-            "mod types_for_inline { struct Detail; }\n",
-            "mod types_for_misplaced;\n",
-            "#[path = \"alternate.rs\"] mod types_for_alternate;\n",
-            "#[cfg(feature = \"legacy\")] mod types_for_legacy;\n",
-        ),
-    );
-    fixture.write("type_cart/types_for_cart.rs", "struct Detail;");
-    fixture.write("type_cart/types_for_checkout/mod.rs", "struct Checkout;");
-    fixture.write("types_for_misplaced.rs", "struct Misplaced;");
-
-    let result = fixture.run("check-rust-layout", &["type_cart.rs", "--format", "json"]);
-    assert_eq!(result.status.code(), Some(1), "{:?}", result.stderr);
-    let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
-    assert_eq!(findings.len(), 1);
-    assert_eq!(findings[0]["rule"], "RUST_ASSOCIATED_TYPES_MODULE");
-    assert_eq!(findings[0]["line"], 5);
+    assert_eq!(findings[0]["line"], 4);
 }
 
 #[test]

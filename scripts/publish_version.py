@@ -166,9 +166,7 @@ def verify_native_tools(binary: Path) -> None:
     env.pop("GITHUB_TOKEN", None)
     run(
         sys.executable,
-        str(Path(__file__).resolve().with_name("check.py")),
-        "--source",
-        str(Path.cwd()),
+        "scripts/check.py",
         "--installed-linter",
         str(binary),
         env=env,

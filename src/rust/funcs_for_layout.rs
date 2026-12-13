@@ -5,7 +5,6 @@ use heck::ToSnakeCase;
 use syn::Item;
 use syn::ext::IdentExt;
 
-use crate::git_worktree::is_worktree_file;
 use crate::{Diagnostic, Severity};
 
 pub fn is_type_owner(path: &Path) -> bool {
@@ -16,11 +15,7 @@ pub fn is_type_owner(path: &Path) -> bool {
             .is_some_and(|stem| stem.starts_with("type_"))
 }
 
-pub fn check_type_layout<'a>(
-    root: &Path,
-    path: &'a Path,
-    source: &str,
-) -> io::Result<Vec<Diagnostic<'a>>> {
+pub fn check_type_layout<'a>(path: &'a Path, source: &str) -> io::Result<Vec<Diagnostic<'a>>> {
     let Some(expected) = path
         .file_stem()
         .and_then(|stem| stem.to_str())
@@ -32,7 +27,7 @@ pub fn check_type_layout<'a>(
     let mut findings: Vec<_> = check_owner_name(path, expected, &file)
         .into_iter()
         .collect();
-    check_owner_modules(root, path, &file, &mut findings)?;
+    check_inline_modules(path, &file, &mut findings);
     Ok(findings)
 }
 
@@ -69,115 +64,47 @@ fn check_owner_name<'a>(
     })
 }
 
-fn check_owner_modules<'a>(
-    root: &Path,
-    owner: &'a Path,
-    file: &syn::File,
-    findings: &mut Vec<Diagnostic<'a>>,
-) -> io::Result<()> {
+fn check_inline_modules<'a>(owner: &'a Path, file: &syn::File, findings: &mut Vec<Diagnostic<'a>>) {
     for item in &file.items {
         let Item::Mod(module) = item else { continue };
+        let Some((_, items)) = &module.content else {
+            continue;
+        };
         if module
             .attrs
             .iter()
-            .any(|attr| attr.path().is_ident("path") || attr.path().is_ident("cfg_attr"))
+            .any(|attr| attr.path().is_ident("cfg_attr"))
         {
             continue;
         }
         let name = module.ident.unraw().to_string();
-        let Some(kind) = owner_module_kind(module, &name) else {
-            if has_simple_test_cfg(module)
-                && let Some((_, items)) = &module.content
-                && items.iter().any(is_direct_rust_test)
-            {
-                findings.push(Diagnostic {
-                    rule: "RUST_TEST_MODULE",
-                    path: owner,
-                    line: module.ident.span().start().line,
-                    severity: Severity::Error,
-                    cause: "This inline module directly defines a Rust unit test.".into(),
-                    remedy: "Move the tests to an owner-relative tests_for_<behavior>.rs file and declare that module with #[cfg(test)].",
-                    exemption_reason: None,
-                });
-            }
-            continue;
+        let is_test = has_simple_test_cfg(module)
+            && (name.starts_with("tests_for_") || items.iter().any(is_direct_rust_test));
+        let is_impl = name.starts_with("impls_for_")
+            && !module.attrs.iter().any(|attr| attr.path().is_ident("cfg"));
+        let (rule, kind, remedy) = match (is_test, is_impl) {
+            (true, _) => (
+                "RUST_TEST_MODULE",
+                "test",
+                "Declare the tests as an external owner module named tests_for_<behavior>.",
+            ),
+            (_, true) => (
+                "RUST_IMPL_MODULE",
+                "implementation",
+                "Declare the implementation as an external owner module.",
+            ),
+            _ => continue,
         };
-        let expected = owner.with_extension("").join(format!("{name}.rs"));
-        let mut expected_files = vec![expected.clone()];
-        if matches!(kind, OwnerModuleKind::AssociatedTypes) {
-            expected_files.push(expected.with_extension("").join("mod.rs"));
-        }
-        let mut found = false;
-        if module.content.is_none() {
-            for candidate in &expected_files {
-                if is_worktree_file(root, candidate)? {
-                    found = true;
-                    break;
-                }
-            }
-        }
-        if found {
-            continue;
-        }
-        let locations = expected_files
-            .iter()
-            .map(|path| format!("{path:?}"))
-            .collect::<Vec<_>>()
-            .join(" or ");
         findings.push(Diagnostic {
-            rule: kind.rule(),
+            rule,
             path: owner,
             line: module.ident.span().start().line,
             severity: Severity::Error,
-            cause: format!(
-                "The {} module requires a separate file at {locations}.",
-                kind.description()
-            ),
-            remedy: "Declare the module with mod name; and place it in the shown file.",
+            cause: format!("This {kind} module is defined inline."),
+            remedy,
             exemption_reason: None,
         });
     }
-    Ok(())
-}
-
-enum OwnerModuleKind {
-    Test,
-    Implementation,
-    AssociatedTypes,
-}
-
-impl OwnerModuleKind {
-    fn rule(&self) -> &'static str {
-        match self {
-            Self::Test => "RUST_TEST_MODULE",
-            Self::Implementation => "RUST_IMPL_MODULE",
-            Self::AssociatedTypes => "RUST_ASSOCIATED_TYPES_MODULE",
-        }
-    }
-
-    fn description(&self) -> &'static str {
-        match self {
-            Self::Test => "test",
-            Self::Implementation => "implementation",
-            Self::AssociatedTypes => "associated types",
-        }
-    }
-}
-
-fn owner_module_kind(module: &syn::ItemMod, name: &str) -> Option<OwnerModuleKind> {
-    if name.starts_with("tests_for_") && has_simple_test_cfg(module) {
-        return Some(OwnerModuleKind::Test);
-    }
-    if module.attrs.iter().any(|attr| attr.path().is_ident("cfg")) {
-        return None;
-    }
-    if name.starts_with("impls_for_") {
-        return Some(OwnerModuleKind::Implementation);
-    }
-    if name.starts_with("types_for_") && module.content.is_none() {
-        return Some(OwnerModuleKind::AssociatedTypes);
-    }
-    None
 }
 
 fn is_direct_rust_test(item: &Item) -> bool {

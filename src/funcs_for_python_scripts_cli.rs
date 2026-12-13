@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use boring_linter::{Diagnostic, Severity};
 use clap::Args;
 
-use crate::funcs_for_pyright::check_types;
 use crate::funcs_for_ruff::{RuffFinding, run_ruff};
 use crate::{Format, render, validate_file};
 
@@ -16,9 +15,6 @@ pub(crate) struct PythonScriptArgs {
     /// Ruff executable from the project's tool environment.
     #[arg(long, default_value = "ruff")]
     ruff: PathBuf,
-    /// Also type-check the scripts using this Pyright executable and project configuration.
-    #[arg(long)]
-    pyright: Option<PathBuf>,
     #[arg(long, value_enum, default_value = "human")]
     format: Format,
 }
@@ -43,7 +39,6 @@ pub(crate) fn run_python_scripts(args: PythonScriptArgs) -> io::Result<bool> {
             "ANN001,ANN002,ANN003,ANN201,ANN202,ANN204,ANN205,ANN206,PLW1510,SIM115",
         ],
     )?;
-    results.extend(run_ruff(&args.ruff, &args.files, &["format", "--check"])?);
     results.sort_by(|a, b| {
         (&a.filename, a.location.row, &a.code, &a.message).cmp(&(
             &b.filename,
@@ -53,23 +48,10 @@ pub(crate) fn run_python_scripts(args: PythonScriptArgs) -> io::Result<bool> {
         ))
     });
     let current = std::env::current_dir()?;
-    let type_report = if let Some(pyright) = &args.pyright {
-        let absolute_files: Vec<_> = args
-            .files
-            .iter()
-            .map(std::path::absolute)
-            .collect::<io::Result<_>>()?;
-        Some(check_types(pyright, &absolute_files)?)
-    } else {
-        None
-    };
-    let mut findings: Vec<_> = results
+    let findings: Vec<_> = results
         .iter()
         .map(|result| result.diagnostic(&current))
         .collect();
-    if let Some(report) = &type_report {
-        findings.extend(report.diagnostics(&current));
-    }
     render(io::stdout().lock(), args.format, &findings)?;
     Ok(!findings.is_empty())
 }
@@ -77,7 +59,6 @@ pub(crate) fn run_python_scripts(args: PythonScriptArgs) -> io::Result<bool> {
 impl RuffFinding {
     fn diagnostic(&self, current: &Path) -> Diagnostic<'_> {
         let (rule, remedy) = match self.code.as_str() {
-            "unformatted" => ("PYTHON_SCRIPT_FORMAT", "Run ruff format on the file."),
             "PLW1510" => (
                 "PYTHON_SCRIPT_SUBPROCESS_CHECK",
                 "Use subprocess.run(..., check=True) so command failures raise an exception.",

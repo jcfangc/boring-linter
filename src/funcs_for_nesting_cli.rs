@@ -1,7 +1,9 @@
 use std::fs;
 use std::io;
 use std::num::NonZeroUsize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use boring_linter::Diagnostic;
 
 use boring_linter::git_worktree::Worktree;
 use clap::Args;
@@ -26,12 +28,7 @@ pub(crate) fn run_nesting(args: NestingArgs) -> io::Result<bool> {
         let checked = (|| {
             validate_file(&full_path)?;
             let source = fs::read_to_string(full_path)?;
-            let limit = args.max_depth.get();
-            if path.extension().is_some_and(|ext| ext == "py") {
-                boring_linter::python::check_nesting(path, &source, limit).map_err(io::Error::other)
-            } else {
-                boring_linter::rust::check_nesting(path, &source, limit).map_err(io::Error::other)
-            }
+            source_nesting(path, &source, args.max_depth.get())
         })();
         findings.extend(
             checked.map_err(|error| io::Error::other(format!("{}: {error}", human_path(path))))?,
@@ -39,4 +36,16 @@ pub(crate) fn run_nesting(args: NestingArgs) -> io::Result<bool> {
     }
     render(io::stdout().lock(), args.format, &findings)?;
     Ok(!findings.is_empty())
+}
+
+pub(crate) fn source_nesting<'a>(
+    path: &'a Path,
+    source: &str,
+    limit: usize,
+) -> io::Result<Vec<Diagnostic<'a>>> {
+    if path.extension().is_some_and(|ext| ext == "py") {
+        boring_linter::python::check_nesting(path, source, limit).map_err(io::Error::other)
+    } else {
+        boring_linter::rust::check_nesting(path, source, limit).map_err(io::Error::other)
+    }
 }

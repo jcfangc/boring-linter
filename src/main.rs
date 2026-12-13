@@ -1,58 +1,32 @@
-use std::fs::{self, File};
-use std::io::{self, BufReader, IsTerminal, Write};
+use std::fs;
+use std::io::{self, IsTerminal, Write};
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use boring_linter::Diagnostic;
 use boring_linter::general::IntentBoundaries;
-use boring_linter::general::{LENGTH_RULE, check_commit_body};
-use boring_linter::git_worktree::Worktree;
-use boring_linter::rust::{DatabaseConfig, check_operation, check_rust_analyzer};
 use clap::{Parser, Subcommand, ValueEnum};
 
-mod funcs_for_github_run_cli;
-use funcs_for_github_run_cli::{GitHubRunArgs, run_github_run};
-mod funcs_for_workflow_cli;
-use funcs_for_workflow_cli::{WorkflowArgs, run_workflow};
-
-mod funcs_for_migration_cli;
-use funcs_for_migration_cli::{MigrationArgs, run_migrations};
-
-mod funcs_for_rust_tests_cli;
 mod funcs_for_single_domain_cli;
-mod funcs_for_workspace_roles_cli;
 
-use funcs_for_rust_tests_cli::{RustTestArgs, run_rust_tests};
 use funcs_for_single_domain_cli::run_single_domain_layout;
-use funcs_for_workspace_roles_cli::{WorkspaceRoleArgs, run_workspace_roles};
 
-mod funcs_for_sqlx_metadata_cli;
 mod funcs_for_sqlx_queries_cli;
-use funcs_for_sqlx_metadata_cli::{SqlxMetadataArgs, run_sqlx_metadata};
 use funcs_for_sqlx_queries_cli::{SqlxQueryArgs, run_sqlx_queries};
 
-mod funcs_for_review_record_cli;
-use funcs_for_review_record_cli::{ReviewRecordArgs, run_review_record};
-mod funcs_for_review_snapshot_cli;
-use funcs_for_review_snapshot_cli::{ReviewSnapshotArgs, run_review_snapshot};
-
-mod funcs_for_rust_docs_cli;
-use funcs_for_rust_docs_cli::run_rust_docs;
 mod funcs_for_rust_layout_cli;
 use funcs_for_rust_layout_cli::run_rust_layout;
 
-mod funcs_for_pyright;
 mod funcs_for_python_scripts_cli;
 mod funcs_for_python_types_cli;
 mod funcs_for_ruff;
 use funcs_for_python_scripts_cli::{PythonScriptArgs, run_python_scripts};
 use funcs_for_python_types_cli::run_python_types;
 
-mod funcs_for_python_collection_cli;
-use funcs_for_python_collection_cli::{PythonCollectionArgs, run_python_collection};
-
 mod funcs_for_check_cli;
+mod funcs_for_review_workflow_cli;
+use funcs_for_review_workflow_cli::{ReviewWorkflowArgs, run_review_workflow};
 mod funcs_for_intent_comments_cli;
 use funcs_for_intent_comments_cli::run_intent_comments;
 mod funcs_for_nesting_cli;
@@ -88,13 +62,6 @@ enum Boundary {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Require Cargo to enable the native missing_docs lint.
-    CheckRustDocs {
-        #[arg(default_value = "Cargo.toml")]
-        manifest: PathBuf,
-        #[arg(long, value_enum, default_value = "human")]
-        format: Format,
-    },
     /// Review explicit std::any::Any and core::any::Any types in Rust source.
     CheckRustTypes {
         files: Vec<PathBuf>,
@@ -119,16 +86,14 @@ enum Command {
     },
     /// Review Rust and Python control-flow depth.
     CheckNesting(NestingArgs),
-    /// Verify that pytest can collect the selected Python tests.
-    CheckPythonTests(PythonCollectionArgs),
-    /// Check formatting and annotations of selected Python engineering scripts.
+    /// Check selected Python engineering scripts for explicit source patterns.
     CheckPythonScripts(PythonScriptArgs),
-    /// Check Python source for type suppression directives.
+    /// Review explicit Python Any type annotations.
     CheckPythonTypes {
         files: Vec<PathBuf>,
-        /// Also review explicit Any annotations using this Ruff executable.
-        #[arg(long)]
-        ruff: Option<PathBuf>,
+        /// Ruff executable from the selected tool environment.
+        #[arg(long, default_value = "ruff")]
+        ruff: PathBuf,
         #[arg(long, value_enum, default_value = "human")]
         format: Format,
     },
@@ -138,14 +103,8 @@ enum Command {
         #[arg(long, value_enum, default_value = "human")]
         format: Format,
     },
-    /// Check versioned query metadata in a SQLx Cargo workspace.
-    CheckSqlxMetadata(SqlxMetadataArgs),
     /// Review static string literals passed to SQLx runtime queries.
     CheckSqlxQueries(SqlxQueryArgs),
-    /// Verify the proptest dependency of a Cargo package selected for property tests.
-    CheckRustPropertyTests(RustTestArgs),
-    /// Review dependencies between explicitly assigned Cargo workspace roles.
-    CheckRustWorkspaceRoles(WorkspaceRoleArgs),
     /// Review domain wrappers in a Cargo package explicitly selected as single-domain.
     CheckRustSingleDomain {
         #[arg(default_value = "Cargo.toml")]
@@ -153,13 +112,6 @@ enum Command {
         #[arg(long, value_enum, default_value = "human")]
         format: Format,
     },
-    /// Check required job and step outcomes in a GitHub Actions jobs response.
-    CheckGithubRun(GitHubRunArgs),
-    /// Check declared release job dependencies in a GitHub Actions workflow.
-    CheckGithubReleaseNeeds(WorkflowArgs),
-
-    /// Check applied migrations against an explicit Git baseline.
-    CheckMigrations(MigrationArgs),
     /// Review Rust and Python logic block candidates for preceding intent comments.
     CheckIntentComments {
         files: Vec<PathBuf>,
@@ -189,28 +141,8 @@ enum Command {
         #[arg(long, value_enum, default_value = "human")]
         format: Format,
     },
-    /// Check the explicit VS Code JSONC settings file against the Rust Analyzer policy.
-    CheckRustAnalyzer {
-        settings: PathBuf,
-        #[arg(long, value_enum, default_value = "human")]
-        format: Format,
-    },
-    /// Check declared Rust database operation paths, test mirrors, and SQL pairs.
-    CheckDb {
-        manifest: PathBuf,
-        #[arg(long, value_enum, default_value = "human")]
-        format: Format,
-    },
-    /// Check a work unit review record and its final Git snapshot.
-    CheckReviewRecord(ReviewRecordArgs),
-    /// Capture or compare the exact staged change that was reviewed.
-    ReviewSnapshot(ReviewSnapshotArgs),
-    /// Check the four dimensions in a UTF-8 commit message.
-    CheckCommit {
-        message: PathBuf,
-        #[arg(long, value_enum, default_value = "human")]
-        format: Format,
-    },
+    /// Prompt for an explicit reviewer workflow decision in this repository.
+    CheckReviewWorkflow(ReviewWorkflowArgs),
     /// Check Rust and Python sources in the current Git worktree.
     Check {
         files: Vec<PathBuf>,
@@ -221,10 +153,6 @@ enum Command {
         config: Option<PathBuf>,
         #[arg(long, value_enum, default_value = "human")]
         format: Format,
-        #[arg(long, requires = "reason", value_parser = [LENGTH_RULE])]
-        exempt: Option<String>,
-        #[arg(long, requires = "exempt")]
-        reason: Option<String>,
     },
 }
 
@@ -305,17 +233,6 @@ fn render(
     }
 }
 
-fn run_commit(path: &Path, format: Format) -> io::Result<bool> {
-    let checked = (|| {
-        validate_file(path)?;
-        fs::read_to_string(path)
-    })();
-    let text = checked.map_err(|err| io::Error::other(format!("{}: {err}", human_path(path))))?;
-    let finding = check_commit_body(path, &text);
-    render(io::stdout().lock(), format, finding.as_slice())?;
-    Ok(finding.is_some())
-}
-
 fn validate_file(path: &Path) -> io::Result<()> {
     // JSON cannot represent a native non-Unicode path.
     if path.to_str().is_none() {
@@ -329,73 +246,26 @@ fn validate_file(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn run_db(manifest: &Path, format: Format) -> io::Result<bool> {
-    let checked = (|| {
-        validate_file(manifest)?;
-        let config: DatabaseConfig =
-            serde_json::from_reader(BufReader::new(File::open(manifest)?))?;
-        config.layouts()
-    })();
-    let layouts =
-        checked.map_err(|error| io::Error::other(format!("{}: {error}", human_path(manifest))))?;
-    let root = Worktree::root()?;
-    let selected: Vec<_> = layouts
-        .iter()
-        .flat_map(|entry| std::iter::once(entry.source.as_path()).chain(entry.test_candidate()))
-        .map(|path| root.join(path))
-        .collect();
-    let worktree = Worktree::discover_at(root, Some(&selected))?;
-    let mut diagnostics = Vec::new();
-    for operation in &layouts {
-        diagnostics.extend(check_operation(
-            operation,
-            &worktree.sources,
-            &worktree.root,
-        )?);
-    }
-    render(io::stdout().lock(), format, &diagnostics)?;
-    Ok(!diagnostics.is_empty())
-}
-
-fn run_rust_analyzer(path: &Path, format: Format) -> io::Result<bool> {
-    let checked = (|| {
-        validate_file(path)?;
-        check_rust_analyzer(path, &fs::read_to_string(path)?)
-    })();
-    let findings =
-        checked.map_err(|error| io::Error::other(format!("{}: {error}", human_path(path))))?;
-    render(io::stdout().lock(), format, &findings)?;
-    Ok(!findings.is_empty())
-}
-
 fn run(command: Command) -> io::Result<bool> {
     match command {
-        Command::CheckRustDocs { manifest, format } => run_rust_docs(&manifest, format),
+        Command::CheckReviewWorkflow(args) => run_review_workflow(args),
         Command::CheckRustTypes { files, format } => run_rust_types(&files, format),
         Command::CheckRustStrings(args) => run_rust_strings(args),
         Command::CheckPythonStrings(args) => run_python_strings(args),
         Command::CheckRustResults { files, format } => run_rust_results(&files, format),
         Command::CheckPythonResults { files, format } => run_python_results(&files, format),
         Command::CheckNesting(args) => run_nesting(args),
-        Command::CheckPythonTests(args) => run_python_collection(args),
         Command::CheckPythonScripts(args) => run_python_scripts(args),
         Command::CheckPythonTypes {
             files,
             format,
             ruff,
-        } => run_python_types(&files, format, ruff.as_deref()),
+        } => run_python_types(&files, format, &ruff),
         Command::CheckRustLayout { files, format } => run_rust_layout(&files, format),
-        Command::CheckSqlxMetadata(args) => run_sqlx_metadata(args),
         Command::CheckSqlxQueries(args) => run_sqlx_queries(args),
-        Command::CheckRustPropertyTests(args) => run_rust_tests(args),
-        Command::CheckRustWorkspaceRoles(args) => run_workspace_roles(args),
         Command::CheckRustSingleDomain { manifest, format } => {
             run_single_domain_layout(&manifest, format)
         }
-        Command::CheckGithubRun(args) => run_github_run(args),
-        Command::CheckGithubReleaseNeeds(args) => run_workflow(args),
-
-        Command::CheckMigrations(args) => run_migrations(args),
         Command::CheckIntentComments {
             files,
             boundaries,
@@ -431,19 +301,12 @@ fn run(command: Command) -> io::Result<bool> {
             };
             run_intent_comments(&files, format, &rust, &python)
         }
-        Command::CheckRustAnalyzer { settings, format } => run_rust_analyzer(&settings, format),
         Command::Check {
             files,
             staged,
             config,
             format,
-            reason,
-            ..
-        } => run_check(files, config, format, reason, staged),
-        Command::CheckReviewRecord(args) => run_review_record(args),
-        Command::ReviewSnapshot(args) => run_review_snapshot(args),
-        Command::CheckCommit { message, format } => run_commit(&message, format),
-        Command::CheckDb { manifest, format } => run_db(&manifest, format),
+        } => run_check(files, config, format, staged),
     }
 }
 

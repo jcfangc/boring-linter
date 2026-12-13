@@ -47,8 +47,11 @@ fn git_worktree_scope_filters_before_decoding() {
     assert_eq!(excluded.status.code(), Some(0));
     assert_eq!(excluded.stdout, b"[]\n");
 
-    fixture.write("tracked.py", "pass\n".repeat(401));
-    fixture.write("fresh.rs", "// long\n".repeat(401));
+    fixture.write(
+        "tracked.py",
+        "if a:\n    if b:\n        if c:\n            pass\n",
+    );
+    fixture.write("fresh.rs", "fn run() { if a { if b { if c {} } } }\n");
     let result = fixture.run("check", &["--format", "json"]);
     assert_eq!(result.status.code(), Some(1));
     let data: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
@@ -58,7 +61,7 @@ fn git_worktree_scope_filters_before_decoding() {
             .collect::<Vec<_>>(),
         ["fresh.rs", "tracked.py"]
     );
-    assert!(data.iter().all(|item| item["rule"] == "LENGTH"));
+    assert!(data.iter().all(|item| item["rule"] == "NESTING_DEPTH"));
 
     fixture.write("zz-invalid.py", [0xff]);
     let result = fixture.run("check", &["--format", "json"]);
@@ -97,7 +100,10 @@ fn incomplete_git_scan_fails_without_blocking_an_explicit_selection() {
     fixture.write("selected.rs", "// short\n");
     for directory in ["tracked", "untracked"] {
         std::fs::create_dir(fixture.0.join(directory)).unwrap();
-        fixture.write(&format!("{directory}/hidden.rs"), "// long\n".repeat(501));
+        fixture.write(
+            &format!("{directory}/hidden.rs"),
+            "fn run() { if a { if b { if c {} } } }\n",
+        );
     }
     assert!(
         Command::new("git")
@@ -181,8 +187,11 @@ fn long_config_unions_batches_and_ignores_internal_git_tracing() {
     for path in &files {
         fixture.write(path, "// short\n");
     }
-    fixture.write(&files[0], "// long\n".repeat(401));
-    fixture.write(files.last().unwrap(), "// long\n".repeat(501));
+    fixture.write(&files[0], "fn run() { if a { if b { if c {} } } }\n");
+    fixture.write(
+        files.last().unwrap(),
+        "fn run() { if a { if b { if c {} } } }\n",
+    );
     fixture.write("outside.rs", [0xff]);
     fixture.write(
         "check.json",
@@ -207,7 +216,7 @@ fn long_config_unions_batches_and_ignores_internal_git_tracing() {
 #[test]
 fn explicit_file_link_does_not_substitute_its_target() {
     let fixture = Fixture::new("ignore-explicit-link-to-ordinary-source");
-    fixture.write("real.rs", "// long\n".repeat(501));
+    fixture.write("real.rs", "fn run() { if a { if b { if c {} } } }\n");
     fixture.write(".gitignore", "alias.rs\n");
     std::os::unix::fs::symlink("real.rs", fixture.0.join("alias.rs")).unwrap();
 

@@ -16,16 +16,13 @@ def native_python_checks(
     python = Path(sys.executable)
     tool_path = os.pathsep.join((str(python.parent), os.environ.get("PATH", "")))
     ruff = shutil.which("ruff", path=tool_path)
-    pyright = shutil.which("pyright", path=tool_path)
-    if ruff is None or pyright is None:
+    if ruff is None:
         raise SystemExit(
             "Install scripts/check-requirements.txt in the check environment."
         )
 
     test_env = env | {
         "BORING_LINTER_TEST_RUFF": ruff,
-        "BORING_LINTER_TEST_PYTHON": str(python),
-        "BORING_LINTER_TEST_PYRIGHT": pyright,
     }
     if installed_linter is not None:
         test_env["BORING_LINTER_TEST_RUNNER"] = str(
@@ -40,8 +37,6 @@ def native_python_checks(
             "--test",
             "check_python_types",
             "--test",
-            "check_python_tests",
-            "--test",
             "check_python_scripts",
             "--",
             "--ignored",
@@ -51,6 +46,20 @@ def native_python_checks(
         check=True,
     )
     if installed_linter is None:
+        pyright = shutil.which("pyright", path=tool_path)
+        if pyright is None:
+            raise SystemExit(
+                "Install scripts/check-requirements.txt in the check environment."
+            )
+        scripts = [
+            "scripts/check.py",
+            "scripts/publish_version.py",
+            "scripts/test_publish_version.py",
+        ]
+        subprocess.run(
+            [ruff, "format", "--check", *scripts], cwd=root, env=env, check=True
+        )
+        subprocess.run([pyright, *scripts], cwd=root, env=env, check=True)
         subprocess.run(
             [
                 "cargo",
@@ -60,11 +69,7 @@ def native_python_checks(
                 "check-python-scripts",
                 "--ruff",
                 ruff,
-                "--pyright",
-                pyright,
-                "scripts/check.py",
-                "scripts/publish_version.py",
-                "scripts/test_publish_version.py",
+                *scripts,
             ],
             cwd=root,
             env=env,
@@ -91,18 +96,6 @@ def main() -> None:
             ["cargo", "fmt", "--check"],
             ["cargo", "test", "--locked"],
             ["cargo", "clippy", "--locked", "--all-targets", "--", "-D", "warnings"],
-            [
-                "cargo",
-                "run",
-                "--locked",
-                "--",
-                "check-github-release-needs",
-                ".github/workflows/ci-release.yml",
-                "--release-job",
-                "github-release",
-                "--requires-step",
-                "validate:repository-checks",
-            ],
             [
                 sys.executable,
                 "-m",
