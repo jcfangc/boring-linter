@@ -117,6 +117,12 @@ Python 表达式和 Rust 宏展开由当前语法检查范围留给人工审查�
 `tuple[T1, T2]` 和 `typing.Tuple[T1, T2]` 返回标注。变长或解包的元组不触发检查。
 检查按显式类型写法取证。字符串标注、别名、推断类型和方法体里的局部函数留给审查。
 
+### Rust 和 Python 魔法字面量
+
+`boring-linter check-literals [FILES]...` 遍历选定 Rust 和 Python 源码的 AST，提示直接写在逻辑里的字符串和数值，包括赋值、调用参数、条件及模式。Rust 字符也参与复核。提示表示该值值得确认是否有可命名的含义。用枚举或常量表达领域含义，协议约定等有意保留的值可按规则 22（Rust）或 23（Python）记录豁免。
+
+Rust 的具名 `const`、`static`、关联常量和枚举判别值无提示。宏展开和属性元数据不在源码遍历范围内。Python 从明确的模块或类常量命名、可识别的枚举成员、类型注解和文档字符串区分定义与使用。格式化字符串的动态表达式参与检查。
+
 ### Rust 和 Python 字符串分派
 
 `check-rust-strings [FILES]...` 和 `check-python-strings [FILES]...` 分别复核

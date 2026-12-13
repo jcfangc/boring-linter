@@ -9,3 +9,6 @@ pub use funcs_for_string_matches::review_string_matches;
 
 mod funcs_for_intent_comments;
 pub use funcs_for_intent_comments::check_intent_comments;
+
+mod funcs_for_literals;
+pub use funcs_for_literals::review_literals;
