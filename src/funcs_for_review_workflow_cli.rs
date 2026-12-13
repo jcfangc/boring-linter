@@ -6,6 +6,7 @@ use boring_linter::git_worktree::Worktree;
 use boring_linter::{Diagnostic, Severity};
 use clap::{Args, ValueEnum};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 
 use crate::{Format, render};
@@ -24,6 +25,11 @@ enum ReviewRule {
 }
 
 impl ReviewRule {
+    fn fingerprint(self) -> String {
+        let (id, statement, requirements) = self.details();
+        rule_fingerprint([id, statement, requirements])
+    }
+
     fn details(self) -> (&'static str, &'static str, &'static str) {
         match self {
             Self::Reviewer => (
@@ -45,6 +51,15 @@ impl ReviewRule {
     }
 }
 
+fn rule_fingerprint(parts: [&str; 3]) -> String {
+    let mut hash = Sha256::new();
+    for part in parts {
+        hash.update((part.len() as u64).to_be_bytes());
+        hash.update(part.as_bytes());
+    }
+    format!("{:x}", hash.finalize())
+}
+
 #[derive(Args)]
 pub(crate) struct ReviewWorkflowArgs {
     /// Select a reminder. Defaults to REVIEWER_REQUIREMENTS.
@@ -64,13 +79,25 @@ pub(crate) struct ReviewWorkflowArgs {
 #[serde(deny_unknown_fields)]
 struct ReviewExemption {
     rule: ReviewRule,
+    fingerprint: String,
     reason: String,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LegacyExemption {
+    rule: ReviewRule,
+    reason: String,
+}
+
+// Pin the exact reviewer rule v0.2.0 used when it recorded unversioned reasons.
+const LEGACY_REVIEWER_FINGERPRINT: &str =
+    "117c943521a5b69090b66031da14469497b2032377bb0b4a65f068f31dd544d5";
+
+#[derive(Deserialize)]
 #[serde(untagged)]
 enum ExemptionFile {
-    Legacy(ReviewExemption),
+    Legacy(LegacyExemption),
     Records(Vec<ReviewExemption>),
 }
 
@@ -78,10 +105,12 @@ pub(crate) fn run_review_workflow(args: ReviewWorkflowArgs) -> io::Result<bool> 
     let root = Worktree::root()?;
     let path = root.join("boring.lock");
     let rule = args.exempt.or(args.rule).unwrap_or(ReviewRule::Reviewer);
+    let fingerprint = rule.fingerprint();
     let records = match args.reason {
         Some(reason) => {
             let record = ReviewExemption {
                 rule,
+                fingerprint: fingerprint.clone(),
                 reason: reason.trim().into(),
             };
             validate(&record)?;
@@ -89,7 +118,8 @@ pub(crate) fn run_review_workflow(args: ReviewWorkflowArgs) -> io::Result<bool> 
         }
         None => read_exemptions(&path)?,
     };
-    let exemption = records.iter().find(|entry| entry.rule == rule);
+    let previous = records.iter().find(|entry| entry.rule == rule);
+    let exemption = previous.filter(|entry| entry.fingerprint == fingerprint);
     let unmet = exemption.is_none();
     let (id, cause, remedy) = rule.details();
     let finding = Diagnostic {
@@ -101,7 +131,11 @@ pub(crate) fn run_review_workflow(args: ReviewWorkflowArgs) -> io::Result<bool> 
         } else {
             Severity::Exempt
         },
-        cause: cause.into(),
+        cause: if unmet && previous.is_some() {
+            format!("{cause} The rule changed since its exemption was recorded.")
+        } else {
+            cause.into()
+        },
         remedy,
         exemption_reason: exemption.map(|entry| entry.reason.as_str()),
     };
@@ -121,6 +155,16 @@ fn validate(record: &ReviewExemption) -> io::Result<()> {
             "boring.lock requires a reason containing a visible letter or number",
         ));
     }
+    if record.fingerprint.len() != 64
+        || !record
+            .fingerprint
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
+    {
+        return Err(io::Error::other(
+            "boring.lock requires a SHA-256 rule fingerprint",
+        ));
+    }
     Ok(())
 }
 
@@ -132,7 +176,18 @@ fn read_exemptions(path: &Path) -> io::Result<Vec<ReviewExemption>> {
         Err(error) => return Err(error),
     }
     let records = match serde_json::from_reader(BufReader::new(File::open(path)?))? {
-        ExemptionFile::Legacy(record) => vec![record],
+        ExemptionFile::Legacy(record) if record.rule == ReviewRule::Reviewer => {
+            vec![ReviewExemption {
+                rule: record.rule,
+                fingerprint: LEGACY_REVIEWER_FINGERPRINT.into(),
+                reason: record.reason,
+            }]
+        }
+        ExemptionFile::Legacy(_) => {
+            return Err(io::Error::other(
+                "only the v0.2.0 reviewer rule supports a legacy exemption",
+            ));
+        }
         ExemptionFile::Records(records) => records,
     };
     for (index, record) in records.iter().enumerate() {
@@ -160,20 +215,37 @@ fn record_exemption(
         .open(Worktree::git_dir(root)?.join("boring-review-workflow.lock"))?;
     guard.lock()?;
     let mut records = read_exemptions(path)?;
-    if let Some(existing) = records.iter().find(|entry| entry.rule == record.rule) {
-        if existing.reason == record.reason {
-            return Ok(records);
+    if let Some(existing) = records.iter_mut().find(|entry| entry.rule == record.rule) {
+        if existing.fingerprint == record.fingerprint {
+            if existing.reason == record.reason {
+                return Ok(records);
+            }
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "boring.lock already has a different reason for this rule; remove that exemption first",
+            ));
         }
-        return Err(io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            "boring.lock already has a different reason for this rule; remove that exemption first",
-        ));
+        *existing = record;
+    } else {
+        records.push(record);
     }
-    records.push(record);
     let mut pending = NamedTempFile::new_in(root)?;
     serde_json::to_writer_pretty(&mut pending, &records)?;
     writeln!(pending)?;
     pending.as_file().sync_all()?;
     pending.persist(path).map_err(|error| error.error)?;
     Ok(records)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rule_fingerprint;
+
+    #[test]
+    fn one_literal_character_changes_the_rule_fingerprint() {
+        assert_ne!(
+            rule_fingerprint(["RULE", "Use this pattern", "^item+$"]),
+            rule_fingerprint(["RULE", "Use this pattern", "^item*$"])
+        );
+    }
 }

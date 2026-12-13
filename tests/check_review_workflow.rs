@@ -172,3 +172,41 @@ fn commit_reminders_preserve_legacy_exemption_and_require_separate_reasons() {
     drop(fixture);
     assert!(!repository.exists());
 }
+
+#[test]
+fn changed_rule_requires_a_new_exemption_even_with_the_same_alias() {
+    let fixture = Fixture::new("reconfirm-exemption-after-rule-literal-changes");
+    let rule = "COMMIT_MESSAGE_REQUIREMENTS";
+    let old_fingerprint = "0".repeat(64);
+    fixture.write(
+        "boring.lock",
+        serde_json::json!([
+            {"rule": rule, "fingerprint": old_fingerprint, "reason": "Previous hook contract"}
+        ])
+        .to_string(),
+    );
+    let before = fs::read(fixture.0.join("boring.lock")).unwrap();
+    let result = fixture.run(COMMAND, &["--rule", rule, "--format", "json"]);
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+    assert!(findings[0]["exemption_reason"].is_null());
+    assert!(
+        findings[0]["cause"]
+            .as_str()
+            .unwrap()
+            .contains("rule changed")
+    );
+    assert_eq!(fs::read(fixture.0.join("boring.lock")).unwrap(), before);
+
+    let result = fixture.run(
+        COMMAND,
+        &["--exempt", rule, "--reason", "Updated hook contract"],
+    );
+    assert!(result.status.success(), "{result:?}");
+    let saved = fs::read(fixture.0.join("boring.lock")).unwrap();
+    let records: Vec<Value> = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(records[0]["rule"], rule);
+    assert_ne!(records[0]["fingerprint"], old_fingerprint);
+    assert_eq!(records[0]["reason"], "Updated hook contract");
+    assert!(fixture.run(COMMAND, &["--rule", rule]).status.success());
+}
