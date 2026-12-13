@@ -86,3 +86,127 @@ fn invalid_and_conflicting_exemptions_cannot_silence_the_reminder() {
         assert!(invalid.stdout.is_empty());
     }
 }
+
+#[test]
+fn commit_reminders_preserve_legacy_exemption_and_require_separate_reasons() {
+    let fixture = Fixture::new("migrate-legacy-reviewer-exemption-and-record-commit-rules");
+    let repository = fixture.0.clone();
+    fixture.write(
+        "boring.lock",
+        r#"{"rule":"REVIEWER_REQUIREMENTS","reason":"Reviewer policy recorded"}"#,
+    );
+    assert!(fixture.run(COMMAND, &[]).status.success());
+
+    let review = "COMMIT_REVIEW_REQUIREMENTS";
+    let message = "COMMIT_MESSAGE_REQUIREMENTS";
+    for rule in [review, message] {
+        let result = fixture.run(COMMAND, &["--rule", rule]);
+        assert_eq!(result.status.code(), Some(1), "{result:?}");
+        let output = String::from_utf8(result.stdout).unwrap();
+        assert!(output.contains(rule));
+        if rule == message {
+            for field in [
+                "commit-msg",
+                "Abstraction:",
+                "Algorithm:",
+                "Organization:",
+                "Invariant:",
+            ] {
+                assert!(output.contains(field), "{output}");
+            }
+        } else {
+            for term in [
+                "git diff --cached",
+                "PASS",
+                "BLOCK",
+                "should not start the review",
+            ] {
+                assert!(output.contains(term), "{output}");
+            }
+        }
+    }
+
+    let first = cli()
+        .current_dir(&repository)
+        .args([
+            COMMAND,
+            "--exempt",
+            review,
+            "--reason",
+            "Reviewer checks the staged diff",
+        ])
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let second = cli()
+        .current_dir(&repository)
+        .args([
+            COMMAND,
+            "--exempt",
+            message,
+            "--reason",
+            "Existing hook checks all four fields",
+        ])
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    assert!(first.wait_with_output().unwrap().status.success());
+    assert!(second.wait_with_output().unwrap().status.success());
+    for (rule, reason) in [
+        (RULE, "Reviewer policy recorded"),
+        (review, "Reviewer checks the staged diff"),
+        (message, "Existing hook checks all four fields"),
+    ] {
+        let result = fixture.run(COMMAND, &["--rule", rule, "--format", "json"]);
+        assert!(result.status.success(), "{result:?}");
+        let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(findings[0]["exemption_reason"], reason);
+    }
+    fs::remove_file(repository.join("boring.lock")).unwrap();
+    for rule in [RULE, review, message] {
+        assert_eq!(
+            fixture.run(COMMAND, &["--rule", rule]).status.code(),
+            Some(1)
+        );
+    }
+    drop(fixture);
+    assert!(!repository.exists());
+}
+
+#[test]
+fn changed_rule_requires_a_new_exemption_even_with_the_same_alias() {
+    let fixture = Fixture::new("reconfirm-exemption-after-rule-literal-changes");
+    let rule = "COMMIT_MESSAGE_REQUIREMENTS";
+    let old_fingerprint = "0".repeat(64);
+    fixture.write(
+        "boring.lock",
+        serde_json::json!([
+            {"rule": rule, "fingerprint": old_fingerprint, "reason": "Previous hook contract"}
+        ])
+        .to_string(),
+    );
+    let before = fs::read(fixture.0.join("boring.lock")).unwrap();
+    let result = fixture.run(COMMAND, &["--rule", rule, "--format", "json"]);
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+    assert!(findings[0]["exemption_reason"].is_null());
+    assert!(
+        findings[0]["cause"]
+            .as_str()
+            .unwrap()
+            .contains("rule changed")
+    );
+    assert_eq!(fs::read(fixture.0.join("boring.lock")).unwrap(), before);
+
+    let result = fixture.run(
+        COMMAND,
+        &["--exempt", rule, "--reason", "Updated hook contract"],
+    );
+    assert!(result.status.success(), "{result:?}");
+    let saved = fs::read(fixture.0.join("boring.lock")).unwrap();
+    let records: Vec<Value> = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(records[0]["rule"], rule);
+    assert_ne!(records[0]["fingerprint"], old_fingerprint);
+    assert_eq!(records[0]["reason"], "Updated hook contract");
+    assert!(fixture.run(COMMAND, &["--rule", rule]).status.success());
+}
