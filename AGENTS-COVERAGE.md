@@ -2,7 +2,7 @@
 
 以 [上游 AGENTS.md](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md) 的 Git blob `40b9136c9ee7d967c87096faecf4301265e5280f` 为准。下面按原文顺序核对全部 32 个二级小节。每条链接跳转到固定快照里的原文。
 
-本文记录本地 v0.2.0 候选的决定。源码 AST 必须直接提供足以支撑诊断的证据。最近已核对的正式版为 [v0.1.30](https://github.com/jcfangc/boring-linter/releases/tag/v0.1.30)。候选调整包括移除旧命令，因此提升次版本。
+本文记录 v0.2.1 候选的决定。源码 AST 必须直接提供足以支撑诊断的证据。最近已核对的正式版为 [v0.2.0](https://github.com/jcfangc/boring-linter/releases/tag/v0.2.0)。
 
 ## 全局动作审查规则
 
@@ -14,8 +14,8 @@ boring-linter 只检查能从源码 AST 直接得到、且足以支撑诊断的�
 | --- | --- |
 | 01 [审查单元与节奏](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L3) | 仓库级提醒，由 AI 或 reviewer 执行审查与复审。 |
 | 02 [Reviewer 配置与会话复用](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L26) | 共用提醒，由 AI 和会话系统落实配置、会话复用与只读权限。 |
-| 03 [Commit 审查与粒度](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L32) | 范围外 |
-| 04 [Commit 正文](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L39) | 范围外 |
+| 03 [Commit 审查与粒度](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L32) | `COMMIT_REVIEW_REQUIREMENTS` 提醒 AI 审查暂存 diff 和提交粒度，可单独记录豁免。 |
+| 04 [Commit 正文](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L39) | `COMMIT_MESSAGE_REQUIREMENTS` 提醒 AI 适配项目的 `commit-msg`，落实四前缀格式校验，可单独记录豁免。 |
 
 ## 通用工程规范
 

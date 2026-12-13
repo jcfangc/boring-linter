@@ -82,6 +82,11 @@ impl Worktree {
         fs::canonicalize(git_path(location)?)
     }
 
+    pub fn git_dir(root: &Path) -> io::Result<PathBuf> {
+        let location = git(root, &["rev-parse", "--absolute-git-dir"], &[])?;
+        git_path(location.strip_suffix(b"\n").unwrap_or(&location))
+    }
+
     pub fn discover(selectors: Option<&[PathBuf]>) -> io::Result<Self> {
         Self::discover_at(Self::root()?, selectors)
     }

@@ -86,3 +86,89 @@ fn invalid_and_conflicting_exemptions_cannot_silence_the_reminder() {
         assert!(invalid.stdout.is_empty());
     }
 }
+
+#[test]
+fn commit_reminders_preserve_legacy_exemption_and_require_separate_reasons() {
+    let fixture = Fixture::new("migrate-legacy-reviewer-exemption-and-record-commit-rules");
+    let repository = fixture.0.clone();
+    fixture.write(
+        "boring.lock",
+        r#"{"rule":"REVIEWER_REQUIREMENTS","reason":"Reviewer policy recorded"}"#,
+    );
+    assert!(fixture.run(COMMAND, &[]).status.success());
+
+    let review = "COMMIT_REVIEW_REQUIREMENTS";
+    let message = "COMMIT_MESSAGE_REQUIREMENTS";
+    for rule in [review, message] {
+        let result = fixture.run(COMMAND, &["--rule", rule]);
+        assert_eq!(result.status.code(), Some(1), "{result:?}");
+        let output = String::from_utf8(result.stdout).unwrap();
+        assert!(output.contains(rule));
+        if rule == message {
+            for field in [
+                "commit-msg",
+                "Abstraction:",
+                "Algorithm:",
+                "Organization:",
+                "Invariant:",
+            ] {
+                assert!(output.contains(field), "{output}");
+            }
+        } else {
+            for term in [
+                "git diff --cached",
+                "PASS",
+                "BLOCK",
+                "should not start the review",
+            ] {
+                assert!(output.contains(term), "{output}");
+            }
+        }
+    }
+
+    let first = cli()
+        .current_dir(&repository)
+        .args([
+            COMMAND,
+            "--exempt",
+            review,
+            "--reason",
+            "Reviewer checks the staged diff",
+        ])
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let second = cli()
+        .current_dir(&repository)
+        .args([
+            COMMAND,
+            "--exempt",
+            message,
+            "--reason",
+            "Existing hook checks all four fields",
+        ])
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    assert!(first.wait_with_output().unwrap().status.success());
+    assert!(second.wait_with_output().unwrap().status.success());
+    for (rule, reason) in [
+        (RULE, "Reviewer policy recorded"),
+        (review, "Reviewer checks the staged diff"),
+        (message, "Existing hook checks all four fields"),
+    ] {
+        let result = fixture.run(COMMAND, &["--rule", rule, "--format", "json"]);
+        assert!(result.status.success(), "{result:?}");
+        let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(findings[0]["exemption_reason"], reason);
+    }
+    fs::remove_file(repository.join("boring.lock")).unwrap();
+    for rule in [RULE, review, message] {
+        assert_eq!(
+            fixture.run(COMMAND, &["--rule", rule]).status.code(),
+            Some(1)
+        );
+    }
+    drop(fixture);
+    assert!(!repository.exists());
+}

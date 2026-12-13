@@ -31,7 +31,12 @@ V0 编码和扫描范围按 [issue #2 的决定](https://github.com/jcfangc/bori
 boring-linter check-review-workflow --exempt REVIEWER_REQUIREMENTS --reason '已将审查员要求写入 AGENTS.md'
 ```
 
-理由写入仓库根目录的 `boring.lock`，后续调用显示豁免和理由并返回 0。无需读取 `AGENTS.md` 或接入 Codex。删除记录后恢复提醒。已有不同理由时命令返回 2 并保留原记录。
+理由写入仓库根目录的 `boring.lock`，后续调用显示豁免和理由并返回 0。旧版单条记录仍可读取。每个规则单独记录理由，删除对应记录后恢复提醒。已有不同理由时命令返回 2 并保留原记录。
+
+- `check-review-workflow --rule COMMIT_REVIEW_REQUIREMENTS` 提醒 AI 在提交前发起独立审查，核对实际暂存的 diff 和提交粒度。暂存改动获 PASS 才提交，BLOCK 时停止并报告。钩子只触发提醒，AI 负责发起审查。
+- `check-review-workflow --rule COMMIT_MESSAGE_REQUIREMENTS` 提醒 AI 适配项目的 `commit-msg` 钩子，校验四个指定前缀的顺序和非空内容。由项目选择实现和语言。
+
+豁免时用 `--exempt <规则 ID> --reason <理由>`。这两条提醒根据项目的明确反馈处理，无需读取或运行项目钩子。
 
 ## 安装和发布
 
