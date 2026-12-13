@@ -23,6 +23,16 @@ JSON 配置示例。文件路径相对于配置所在目录，命令行路径相
 
 V0 编码和扫描范围按 [issue #2 的决定](https://github.com/jcfangc/boring-linter/issues/2#issuecomment-7620974341) 执行。跨语言规则归入 general，特定语言规则分别归入 rust 或 python。当前只校验字节是否为有效 UTF-8，不推断其原始编码。例如，无 BOM 的其他编码也可能恰好形成有效 UTF-8 字节。
 
+### 审查流程提醒
+
+需要在 commit hook 中提醒项目明确 reviewer 要求时，调用 `boring-linter check-review-workflow`。它提醒第 01、02 条，返回 1。项目可记录处理方式：
+
+```sh
+boring-linter check-review-workflow --exempt REVIEWER_REQUIREMENTS --reason '已将审查员要求写入 AGENTS.md'
+```
+
+理由写入仓库根目录的 `boring.lock`，后续调用显示豁免和理由并返回 0。无需读取 `AGENTS.md` 或接入 Codex。删除记录后恢复提醒。已有不同理由时命令返回 2 并保留原记录。
+
 ## 安装和发布
 
 Linux x86-64（glibc）用户登录有仓库访问权限的 GitHub CLI 后，可用一行命令安装最新版。

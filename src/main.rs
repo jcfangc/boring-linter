@@ -25,6 +25,8 @@ use funcs_for_python_scripts_cli::{PythonScriptArgs, run_python_scripts};
 use funcs_for_python_types_cli::run_python_types;
 
 mod funcs_for_check_cli;
+mod funcs_for_review_workflow_cli;
+use funcs_for_review_workflow_cli::{ReviewWorkflowArgs, run_review_workflow};
 mod funcs_for_intent_comments_cli;
 use funcs_for_intent_comments_cli::run_intent_comments;
 mod funcs_for_nesting_cli;
@@ -139,6 +141,8 @@ enum Command {
         #[arg(long, value_enum, default_value = "human")]
         format: Format,
     },
+    /// Prompt for an explicit reviewer workflow decision in this repository.
+    CheckReviewWorkflow(ReviewWorkflowArgs),
     /// Check Rust and Python sources in the current Git worktree.
     Check {
         files: Vec<PathBuf>,
@@ -244,6 +248,7 @@ fn validate_file(path: &Path) -> io::Result<()> {
 
 fn run(command: Command) -> io::Result<bool> {
     match command {
+        Command::CheckReviewWorkflow(args) => run_review_workflow(args),
         Command::CheckRustTypes { files, format } => run_rust_types(&files, format),
         Command::CheckRustStrings(args) => run_rust_strings(args),
         Command::CheckPythonStrings(args) => run_python_strings(args),

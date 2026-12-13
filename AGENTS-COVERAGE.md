@@ -6,14 +6,14 @@
 
 ## 全局动作审查规则
 
-本地候选已移除审查记录、审查快照和提交正文三个命令。Git 暂存区仍可作为源码输入。
+第 01、02 条共用一个仓库级提醒。`check-review-workflow` 提示项目明确 reviewer 要求。用 `--exempt REVIEWER_REQUIREMENTS --reason` 记录处理方式，`boring.lock` 持久化理由。[回归小项目](tests/check_review_workflow.rs)
 
 boring-linter 只检查能从源码 AST 直接得到、且足以支撑诊断的事实。审查过程、会话设置、Git 审查记录和提交正文属于工程流程。这里保留原文索引。
 
 | 上游条款 | 决策 |
 | --- | --- |
-| 01 [审查单元与节奏](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L3) | 范围外 |
-| 02 [Reviewer 配置与会话复用](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L26) | 范围外 |
+| 01 [审查单元与节奏](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L3) | 仓库级提醒，由 AI 或 reviewer 执行审查与复审。 |
+| 02 [Reviewer 配置与会话复用](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L26) | 共用提醒，由 AI 和会话系统落实配置、会话复用与只读权限。 |
 | 03 [Commit 审查与粒度](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L32) | 范围外 |
 | 04 [Commit 正文](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L39) | 范围外 |
 

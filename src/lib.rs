@@ -17,6 +17,7 @@ pub struct Config {
 #[serde(rename_all = "snake_case")]
 pub enum Severity {
     Review,
+    Exempt,
     Error,
 }
 
@@ -24,6 +25,7 @@ impl Severity {
     pub fn label(&self) -> &'static str {
         match self {
             Self::Review => "review",
+            Self::Exempt => "exempt",
             Self::Error => "error",
         }
     }
