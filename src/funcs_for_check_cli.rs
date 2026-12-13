@@ -1,3 +1,4 @@
+use crate::funcs_for_review_workflow_cli::{render_source, render_staged};
 use std::fs::{self, File};
 use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
@@ -5,7 +6,7 @@ use std::path::{Path, PathBuf};
 use boring_linter::git_worktree::{StagedFiles, Worktree};
 use boring_linter::{Config, Diagnostic};
 
-use crate::{Format, human_path, render, validate_file};
+use crate::{Format, human_path, validate_file};
 
 fn configured_files(path: &Path) -> io::Result<Vec<PathBuf>> {
     let config: Config = serde_json::from_reader(BufReader::new(File::open(path)?))?;
@@ -32,10 +33,9 @@ pub(crate) fn run_check(
     }
     let selectors = restrict.then_some(files.as_slice());
     let mut diagnostics = Vec::new();
-    let index;
-    let worktree;
     if staged {
-        index = StagedFiles::discover(selectors)?;
+        let index = StagedFiles::discover(selectors)?;
+        let root = Worktree::root()?;
         for entry in &index.sources {
             let checked = (|| {
                 let source = index.read(entry)?;
@@ -48,8 +48,9 @@ pub(crate) fn run_check(
             checked
                 .map_err(|err| io::Error::other(format!("{}: {err}", human_path(&entry.path))))?;
         }
+        render_staged(format, diagnostics, &root, &index)
     } else {
-        worktree = Worktree::discover(selectors)?;
+        let worktree = Worktree::discover(selectors)?;
         for path in &worktree.sources {
             let full_path = worktree.root.join(path);
             let checked = (|| {
@@ -59,9 +60,8 @@ pub(crate) fn run_check(
             })();
             checked.map_err(|err| io::Error::other(format!("{}: {err}", human_path(path))))?;
         }
+        render_source(format, diagnostics, &worktree.root, Some(&worktree.root))
     }
-    render(io::stdout().lock(), format, &diagnostics)?;
-    Ok(!diagnostics.is_empty())
 }
 
 fn check_source<'a>(

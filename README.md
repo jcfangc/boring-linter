@@ -23,20 +23,22 @@ JSON 配置示例。文件路径相对于配置所在目录，命令行路径相
 
 V0 编码和扫描范围按 [issue #2 的决定](https://github.com/jcfangc/boring-linter/issues/2#issuecomment-7620974341) 执行。跨语言规则归入 general，特定语言规则分别归入 rust 或 python。当前只校验字节是否为有效 UTF-8，不推断其原始编码。例如，无 BOM 的其他编码也可能恰好形成有效 UTF-8 字节。
 
-### 审查流程提醒
+### 规则与豁免
 
-需要在 commit hook 中提醒项目明确 reviewer 要求时，调用 `boring-linter check-review-workflow`。它提醒第 01、02 条，返回 1。项目可记录处理方式：
+`boring-linter rules` 显示当前规则编号、要求、范围政策和指纹。编号固定，命令用编号选规则。
 
 ```sh
-boring-linter check-review-workflow --exempt REVIEWER_REQUIREMENTS --reason '已将审查员要求写入 AGENTS.md'
+boring-linter check-review-workflow --rule 4
+boring-linter exempt 4 --repository --reason '项目的 commit-msg 钩子检查四个前缀'
+boring-linter exempt 6 --directory src/generated --reason '保留生成代码的嵌套结构'
+boring-linter exempt 6 --file src/adapter.rs --reason '保留外部接口适配结构'
 ```
 
-理由写入仓库根目录的 `boring.lock`，后续调用显示豁免和理由并返回 0。旧版单条记录按 v0.2.0 的固定规则指纹读取。每个规则分别保存理由和其规则原文的 SHA-256。原文有任何变化时恢复提醒，需要重新豁免。删除对应记录也会恢复提醒。同一指纹已有不同理由时命令返回 2 并保留原记录。
+规则 1、3、4 是仓库级提醒。规则 1 提醒明确 reviewer 流程，规则 3 提醒 AI 在提交前发起独立审查，规则 4 提醒 AI 适配项目的 `commit-msg` 钩子。直接运行 `check-review-workflow` 默认检查规则 1。
 
-- `check-review-workflow --rule COMMIT_REVIEW_REQUIREMENTS` 提醒 AI 在提交前发起独立审查，核对实际暂存的 diff 和提交粒度。暂存改动获 PASS 才提交，BLOCK 时停止并报告。钩子只触发提醒，AI 负责发起审查。
-- `check-review-workflow --rule COMMIT_MESSAGE_REQUIREMENTS` 提醒 AI 适配项目的 `commit-msg` 钩子，校验四个指定前缀的顺序和非空内容。由项目选择实现和语言。
+源码规则支持仓库、目录和文件范围，作用于该范围内该规则的全部诊断。路径相对于仓库根目录，目录按路径组件匹配。多个范围都命中时，使用文件、最近父目录、仓库这个顺序。命中后仍显示 `EXEMPT` 和理由。`check --staged` 从 Git 索引同时读取源码与 `boring.lock`，因此需要把接受的豁免一起暂存。
 
-豁免时用 `--exempt <规则 ID> --reason <理由>`。这两条提醒根据项目的明确反馈处理，无需读取或运行项目钩子。
+仓库根目录的 `boring.lock` 每条记录保存编号、范围、理由和 SHA-256 指纹。指纹绑定规则文字、内置判定源码、允许的范围和实际豁免范围。规则编号和理由不参与哈希。规则或范围变化时旧豁免失效。给 `rules` 和 `exempt` 传相同的范围选项，可以用列表里的指纹作为 `exempt --fingerprint` 参数，确认写入时仍是同一份要求。升级前的 v0.2.x 锁文件可读，下一次写入时转换为数字编号。旧命令中的英文参数需改为编号。
 
 ## 安装和发布
 

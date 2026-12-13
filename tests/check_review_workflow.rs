@@ -6,7 +6,7 @@ use lab_for_cli::{Fixture, cli};
 use serde_json::Value;
 
 const COMMAND: &str = "check-review-workflow";
-const RULE: &str = "REVIEWER_REQUIREMENTS";
+const RULE: &str = "1";
 const REASON: &str = "已将审查员要求写入 AGENTS.md";
 
 #[test]
@@ -17,7 +17,7 @@ fn repository_reminder_persists_only_until_its_exemption_is_removed() {
     let warning = fixture.run(COMMAND, &args);
     assert_eq!(warning.status.code(), Some(1), "{warning:?}");
     let diagnostics: Vec<Value> = serde_json::from_slice(&warning.stdout).unwrap();
-    assert_eq!(diagnostics[0]["rule"], RULE);
+    assert_eq!(diagnostics[0]["rule_number"], 1);
     assert_eq!(diagnostics[0]["severity"], "review");
     assert!(!repository.join("boring.lock").exists());
 
@@ -97,13 +97,13 @@ fn commit_reminders_preserve_legacy_exemption_and_require_separate_reasons() {
     );
     assert!(fixture.run(COMMAND, &[]).status.success());
 
-    let review = "COMMIT_REVIEW_REQUIREMENTS";
-    let message = "COMMIT_MESSAGE_REQUIREMENTS";
+    let review = "3";
+    let message = "4";
     for rule in [review, message] {
         let result = fixture.run(COMMAND, &["--rule", rule]);
         assert_eq!(result.status.code(), Some(1), "{result:?}");
         let output = String::from_utf8(result.stdout).unwrap();
-        assert!(output.contains(rule));
+        assert!(output.contains(&format!("[rule {rule}]")));
         if rule == message {
             for field in [
                 "commit-msg",
@@ -176,12 +176,12 @@ fn commit_reminders_preserve_legacy_exemption_and_require_separate_reasons() {
 #[test]
 fn changed_rule_requires_a_new_exemption_even_with_the_same_alias() {
     let fixture = Fixture::new("reconfirm-exemption-after-rule-literal-changes");
-    let rule = "COMMIT_MESSAGE_REQUIREMENTS";
+    let rule = "4";
     let old_fingerprint = "0".repeat(64);
     fixture.write(
         "boring.lock",
         serde_json::json!([
-            {"rule": rule, "fingerprint": old_fingerprint, "reason": "Previous hook contract"}
+            {"rule": "COMMIT_MESSAGE_REQUIREMENTS", "fingerprint": old_fingerprint, "reason": "Previous hook contract"}
         ])
         .to_string(),
     );
@@ -205,7 +205,7 @@ fn changed_rule_requires_a_new_exemption_even_with_the_same_alias() {
     assert!(result.status.success(), "{result:?}");
     let saved = fs::read(fixture.0.join("boring.lock")).unwrap();
     let records: Vec<Value> = serde_json::from_slice(&saved).unwrap();
-    assert_eq!(records[0]["rule"], rule);
+    assert_eq!(records[0]["number"], 4);
     assert_ne!(records[0]["fingerprint"], old_fingerprint);
     assert_eq!(records[0]["reason"], "Updated hook contract");
     assert!(fixture.run(COMMAND, &["--rule", rule]).status.success());

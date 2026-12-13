@@ -1,0 +1,335 @@
+use std::path::{Component, Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+#[derive(Clone, Copy, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ExemptionPolicy {
+    RepositoryOnly,
+    SourceScoped,
+}
+
+impl ExemptionPolicy {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::RepositoryOnly => "repository_only",
+            Self::SourceScoped => "source_scoped",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(
+    tag = "kind",
+    content = "path",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub(crate) enum ExemptionScope {
+    Repository,
+    Directory(PathBuf),
+    File(PathBuf),
+}
+
+impl ExemptionScope {
+    pub(crate) fn parts(&self) -> (&'static str, &Path) {
+        match self {
+            Self::Repository => ("repository", Path::new("")),
+            Self::Directory(path) => ("directory", path),
+            Self::File(path) => ("file", path),
+        }
+    }
+
+    pub(crate) fn validate(&self, policy: ExemptionPolicy) -> bool {
+        let (_, path) = self.parts();
+        matches!(self, Self::Repository)
+            || (policy == ExemptionPolicy::SourceScoped && is_repo_path(path))
+    }
+
+    pub(crate) fn rank(&self, path: &Path) -> Option<(u8, usize)> {
+        match self {
+            Self::Repository => Some((0, 0)),
+            Self::Directory(directory) if path.starts_with(directory) && path != directory => {
+                Some((1, directory.components().count()))
+            }
+            Self::File(file) if path == file => Some((2, 0)),
+            _ => None,
+        }
+    }
+}
+
+pub(crate) fn is_repo_path(path: &Path) -> bool {
+    !path.as_os_str().is_empty()
+        && path.to_str().is_some()
+        && path
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
+        && path.as_os_str() == path.components().collect::<PathBuf>().as_os_str()
+}
+
+#[derive(Serialize)]
+pub(crate) struct Rule {
+    pub(crate) number: u16,
+    #[serde(skip)]
+    pub(crate) code: &'static str,
+    pub(crate) title: &'static str,
+    pub(crate) requirements: &'static str,
+    pub(crate) policy: ExemptionPolicy,
+    #[serde(skip)]
+    detector: &'static [&'static str],
+}
+
+impl Rule {
+    pub(crate) fn fingerprint(&self, scope: &ExemptionScope) -> String {
+        let (kind, path) = scope.parts();
+        fingerprint(
+            [
+                self.title,
+                self.requirements,
+                self.policy.label(),
+                kind,
+                path.to_str().unwrap_or(""),
+            ]
+            .into_iter()
+            .chain(self.detector.iter().copied()),
+        )
+    }
+}
+
+fn fingerprint<'a>(parts: impl IntoIterator<Item = &'a str>) -> String {
+    let mut hash = Sha256::new();
+    for part in parts {
+        hash.update((part.len() as u64).to_be_bytes());
+        hash.update(part.as_bytes());
+    }
+    format!("{:x}", hash.finalize())
+}
+
+pub(crate) fn by_number(number: u16) -> Option<&'static Rule> {
+    RULES.iter().find(|rule| rule.number == number)
+}
+
+pub(crate) fn by_code(code: &str) -> Option<&'static Rule> {
+    RULES.iter().find(|rule| rule.code == code)
+}
+
+pub(crate) const RULES: &[Rule] = &[
+    Rule {
+        number: 1,
+        code: "REVIEWER_REQUIREMENTS",
+        title: "Reviewer requirements need an explicit repository decision.",
+        requirements: "Record how the repository specifies review and re-review, reviewer configuration, session reuse, and read-only access.",
+        policy: ExemptionPolicy::RepositoryOnly,
+        detector: &[],
+    },
+    Rule {
+        number: 3,
+        code: "COMMIT_REVIEW_REQUIREMENTS",
+        title: "Review of the staged change needs an explicit repository decision.",
+        requirements: "Before committing, have the AI request independent review of git diff --cached for one work unit. Commit only after PASS on the same staged change. Stop and report BLOCK. Git hooks can remind but should not start the review.",
+        policy: ExemptionPolicy::RepositoryOnly,
+        detector: &[],
+    },
+    Rule {
+        number: 4,
+        code: "COMMIT_MESSAGE_REQUIREMENTS",
+        title: "Commit message checking needs an explicit repository decision.",
+        requirements: "Configure the project's commit-msg hook to check that Abstraction:, Algorithm:, Organization:, and Invariant: each occur once in order with non-empty content.",
+        policy: ExemptionPolicy::RepositoryOnly,
+        detector: &[],
+    },
+    Rule {
+        number: 5,
+        code: "RUST_STRING_MATCH",
+        title: "Rust string match",
+        requirements: "Review distinct unguarded string literals in one Rust match above the configured threshold.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[
+            include_str!("rust/funcs_for_string_matches.rs"),
+            include_str!("funcs_for_source_checks_cli.rs"),
+        ],
+    },
+    Rule {
+        number: 6,
+        code: "NESTING_DEPTH",
+        title: "Control flow nesting",
+        requirements: "Review Rust and Python control flow above the configured nesting depth.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[
+            include_str!("general/funcs_for_nesting.rs"),
+            include_str!("rust/funcs_for_nesting.rs"),
+            include_str!("python/funcs_for_nesting.rs"),
+            include_str!("funcs_for_nesting_cli.rs"),
+            include_str!("funcs_for_check_cli.rs"),
+        ],
+    },
+    Rule {
+        number: 7,
+        code: "PYTHON_STRING_MATCH",
+        title: "Python string match",
+        requirements: "Review distinct unguarded string literals in one Python match above the configured threshold.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[
+            include_str!("python/funcs_for_string_matches.rs"),
+            include_str!("funcs_for_source_checks_cli.rs"),
+        ],
+    },
+    Rule {
+        number: 8,
+        code: "RUST_RESULT_TUPLE",
+        title: "Rust tuple result",
+        requirements: "Review explicitly declared multi-element Rust tuple return values and Result success payloads.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[include_str!("rust/funcs_for_named_results.rs")],
+    },
+    Rule {
+        number: 9,
+        code: "PYTHON_RESULT_TUPLE",
+        title: "Python tuple result",
+        requirements: "Review explicit fixed multi-element tuple return annotations in Python module functions and direct methods.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[include_str!("python/funcs_for_named_results.rs")],
+    },
+    Rule {
+        number: 10,
+        code: "RUST_ANY_TYPE",
+        title: "Rust Any type",
+        requirements: "Review explicit std::any::Any and core::any::Any type paths.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[include_str!("rust/funcs_for_type_erasure.rs")],
+    },
+    Rule {
+        number: 11,
+        code: "PYTHON_ANY_TYPE",
+        title: "Python Any type",
+        requirements: "Review explicit Python Any annotations reported by Ruff ANN401.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[
+            include_str!("funcs_for_python_types_cli.rs"),
+            include_str!("funcs_for_ruff.rs"),
+        ],
+    },
+    Rule {
+        number: 12,
+        code: "RUST_TYPE_OWNER",
+        title: "Rust owner declaration",
+        requirements: "Require a corresponding visible PascalCase type in an explicitly named type owner file.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[include_str!("rust/funcs_for_layout.rs")],
+    },
+    Rule {
+        number: 13,
+        code: "RUST_TEST_MODULE",
+        title: "Rust test module",
+        requirements: "Report visible inline unit test modules in an owner source.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[include_str!("rust/funcs_for_layout.rs")],
+    },
+    Rule {
+        number: 14,
+        code: "RUST_IMPL_MODULE",
+        title: "Rust implementation module",
+        requirements: "Report visible inline impls_for modules in an owner source.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[include_str!("rust/funcs_for_layout.rs")],
+    },
+    Rule {
+        number: 15,
+        code: "RUST_DOMAIN_WRAPPER",
+        title: "Rust domain wrapper",
+        requirements: "Review directly declared domain wrappers in a selected single-domain crate entry.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[
+            include_str!("rust/funcs_for_crate_layout.rs"),
+            include_str!("funcs_for_single_domain_cli.rs"),
+        ],
+    },
+    Rule {
+        number: 16,
+        code: "SQLX_STATIC_RUNTIME_QUERY",
+        title: "SQLx runtime query",
+        requirements: "Review literal SQL passed to directly named runtime SQLx query functions.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[include_str!("rust/funcs_for_sqlx_queries.rs")],
+    },
+    Rule {
+        number: 17,
+        code: "RUST_INTENT_COMMENT",
+        title: "Rust intent comment",
+        requirements: "Review configured AST-anchored intent comment boundaries in Rust.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[
+            include_str!("rust/funcs_for_intent_comments.rs"),
+            include_str!("general/type_intent_boundaries.rs"),
+            include_str!("funcs_for_intent_comments_cli.rs"),
+        ],
+    },
+    Rule {
+        number: 18,
+        code: "PYTHON_INTENT_COMMENT",
+        title: "Python intent comment",
+        requirements: "Review configured AST-anchored intent comment boundaries in Python.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[
+            include_str!("python/funcs_for_intent_comments.rs"),
+            include_str!("general/type_intent_boundaries.rs"),
+            include_str!("funcs_for_intent_comments_cli.rs"),
+        ],
+    },
+    Rule {
+        number: 19,
+        code: "PYTHON_SCRIPT_ANNOTATIONS",
+        title: "Python script annotations",
+        requirements: "Report missing script annotations under Ruff ANN001, ANN002, ANN003, ANN201, ANN202, ANN204, ANN205 and ANN206.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[
+            include_str!("funcs_for_python_scripts_cli.rs"),
+            include_str!("funcs_for_ruff.rs"),
+        ],
+    },
+    Rule {
+        number: 20,
+        code: "PYTHON_SCRIPT_SUBPROCESS_CHECK",
+        title: "Python subprocess check argument",
+        requirements: "Report subprocess.run calls missing an explicit check argument under Ruff PLW1510.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[
+            include_str!("funcs_for_python_scripts_cli.rs"),
+            include_str!("funcs_for_ruff.rs"),
+        ],
+    },
+    Rule {
+        number: 21,
+        code: "PYTHON_SCRIPT_RESOURCE_CONTEXT",
+        title: "Python file context",
+        requirements: "Report file calls lacking a context manager under Ruff SIM115.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[
+            include_str!("funcs_for_python_scripts_cli.rs"),
+            include_str!("funcs_for_ruff.rs"),
+        ],
+    },
+];
+
+// Frozen conversion from published alias-based lock formats.
+pub(crate) const LEGACY: &[(&str, &str, u16, &str)] = &[
+    (
+        "REVIEWER_REQUIREMENTS",
+        "117c943521a5b69090b66031da14469497b2032377bb0b4a65f068f31dd544d5",
+        1,
+        "ac2123a752c68cf7f2f5bffe75a350f0dd3345c6adaab66072da1f832df8a602",
+    ),
+    (
+        "COMMIT_REVIEW_REQUIREMENTS",
+        "cc9d9d395c42e5a8a1cc10bb17a8e26720a751d915161edd2b3a5e5279396f03",
+        3,
+        "4aa095e65ecb6280b817896c27142582f46ba8e525db565023e823df1581040d",
+    ),
+    (
+        "COMMIT_MESSAGE_REQUIREMENTS",
+        "a949e2df4f46caceb39aa53d3ccb4778f68b8e72020d128e26274df1bcedc5bb",
+        4,
+        "26d3f6676a06af8549decdd05cbf7ce61710c6503739c09819558e2de7402252",
+    ),
+];

@@ -26,7 +26,10 @@ use funcs_for_python_types_cli::run_python_types;
 
 mod funcs_for_check_cli;
 mod funcs_for_review_workflow_cli;
-use funcs_for_review_workflow_cli::{ReviewWorkflowArgs, run_review_workflow};
+mod rules;
+use funcs_for_review_workflow_cli::{
+    ExemptArgs, ListRulesArgs, ReviewWorkflowArgs, list_rules, run_exempt, run_review_workflow,
+};
 mod funcs_for_intent_comments_cli;
 use funcs_for_intent_comments_cli::run_intent_comments;
 mod funcs_for_nesting_cli;
@@ -143,6 +146,10 @@ enum Command {
     },
     /// Prompt for an explicit reviewer workflow decision in this repository.
     CheckReviewWorkflow(ReviewWorkflowArgs),
+    /// List rule numbers, requirements and fingerprints.
+    Rules(ListRulesArgs),
+    /// Record a reason accepting a rule at a selected scope.
+    Exempt(ExemptArgs),
     /// Check Rust and Python sources in the current Git worktree.
     Check {
         files: Vec<PathBuf>,
@@ -195,7 +202,20 @@ fn render(
 ) -> io::Result<()> {
     match format {
         Format::Json => {
-            serde_json::to_writer(&mut out, diagnostics)?;
+            #[derive(serde::Serialize)]
+            struct NumberedDiagnostic<'a> {
+                #[serde(flatten)]
+                diagnostic: &'a Diagnostic<'a>,
+                rule_number: Option<u16>,
+            }
+            let diagnostics: Vec<_> = diagnostics
+                .iter()
+                .map(|diagnostic| NumberedDiagnostic {
+                    diagnostic,
+                    rule_number: rules::by_code(diagnostic.rule).map(|rule| rule.number),
+                })
+                .collect();
+            serde_json::to_writer(&mut out, &diagnostics)?;
             writeln!(out)
         }
         Format::Human => {
@@ -210,6 +230,9 @@ fn render(
                     human_text(&item.cause, false),
                     human_text(item.remedy, false)
                 )?;
+                if let Some(rule) = rules::by_code(item.rule) {
+                    write!(out, " [rule {}]", rule.number)?;
+                }
                 if let Some(reason) = item.exemption_reason {
                     write!(
                         out,
@@ -249,6 +272,8 @@ fn validate_file(path: &Path) -> io::Result<()> {
 fn run(command: Command) -> io::Result<bool> {
     match command {
         Command::CheckReviewWorkflow(args) => run_review_workflow(args),
+        Command::Rules(args) => list_rules(args),
+        Command::Exempt(args) => run_exempt(args),
         Command::CheckRustTypes { files, format } => run_rust_types(&files, format),
         Command::CheckRustStrings(args) => run_rust_strings(args),
         Command::CheckPythonStrings(args) => run_python_strings(args),

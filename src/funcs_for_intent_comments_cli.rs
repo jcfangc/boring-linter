@@ -1,3 +1,4 @@
+use crate::funcs_for_review_workflow_cli::render_source;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
@@ -6,7 +7,7 @@ use boring_linter::general::IntentBoundaries;
 use boring_linter::git_worktree::Worktree;
 use boring_linter::rust::check_intent_comments;
 
-use crate::{Format, human_path, render, validate_file};
+use crate::{Format, human_path, validate_file};
 
 pub(crate) fn run_intent_comments(
     files: &[PathBuf],
@@ -45,6 +46,5 @@ pub(crate) fn run_intent_comments(
             checked.map_err(|error| io::Error::other(format!("{}: {error}", human_path(path))))?,
         );
     }
-    render(io::stdout().lock(), format, &findings)?;
-    Ok(!findings.is_empty())
+    render_source(format, findings, &worktree.root, Some(&worktree.root))
 }
