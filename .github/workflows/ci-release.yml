@@ -63,9 +63,10 @@ jobs:
           path: release-source
       - run: rustup toolchain install 1.92 --profile minimal
       - name: Prepare release verification environment
+        working-directory: release-source
         run: |
           python3 -m venv "$RUNNER_TEMP/linter-python-tests"
-          "$RUNNER_TEMP/linter-python-tests/bin/python" -m pip install -r "$GITHUB_WORKSPACE/scripts/check-requirements.txt"
+          "$RUNNER_TEMP/linter-python-tests/bin/python" -m pip install -r scripts/check-requirements.txt
       - name: Publish and verify Release assets if this version is new
         working-directory: release-source
         env:
@@ -86,4 +87,4 @@ jobs:
         working-directory: release-source
         env:
           RUSTUP_TOOLCHAIN: '1.92'
-        run: '"$RUNNER_TEMP/linter-python-tests/bin/python" "$GITHUB_WORKSPACE/scripts/check.py" --source "$PWD" --installed-linter "$RUNNER_TEMP/linter-install/boring-linter"'
+        run: '"$RUNNER_TEMP/linter-python-tests/bin/python" scripts/check.py --installed-linter "$RUNNER_TEMP/linter-install/boring-linter"'

@@ -42,19 +42,6 @@ pub(crate) fn git_path(bytes: &[u8]) -> io::Result<PathBuf> {
     Ok(OsString::from_vec(bytes.to_vec()).into())
 }
 
-pub(crate) fn tracked_paths(directory: &Path, within: &Path) -> io::Result<BTreeSet<PathBuf>> {
-    let bytes = git(directory, &["ls-files", "-z", "--cached"], &[within])?;
-    nul_paths(&bytes)
-}
-
-pub(crate) fn nul_paths(bytes: &[u8]) -> io::Result<BTreeSet<PathBuf>> {
-    bytes
-        .split(|&byte| byte == 0)
-        .filter(|entry| !entry.is_empty())
-        .map(git_path)
-        .collect()
-}
-
 #[cfg(not(unix))]
 pub(crate) fn git_path(bytes: &[u8]) -> io::Result<PathBuf> {
     Ok(OsString::from(str::from_utf8(bytes).map_err(io::Error::other)?).into())
@@ -197,6 +184,3 @@ fn relative_selectors(root: &Path, selectors: &[PathBuf]) -> io::Result<BTreeSet
 
 mod staged;
 pub use staged::{StagedFiles, StagedSource};
-
-mod review_snapshot;
-pub use review_snapshot::ReviewSnapshot;

@@ -5,6 +5,8 @@ use serde_json::Value;
 use std::fs;
 use std::process::Command;
 
+const NESTED: &str = "fn run() { if a { if b { if c {} } } }\n";
+
 fn git(fixture: &Fixture, args: &[&str]) {
     let output = Command::new("git")
         .current_dir(&fixture.0)
@@ -21,11 +23,11 @@ fn git(fixture: &Fixture, args: &[&str]) {
 }
 
 #[test]
-fn reports_staged_long_and_suppressed_python_hidden_by_short_worktree() {
+fn reports_staged_python_nesting_hidden_by_shallow_worktree() {
     let fixture = Fixture::new("report-staged-python-despite-clean-working-copy");
     fixture.write(
         "example.py",
-        format!("# type: ignore\n{}", "# staged\n".repeat(400)),
+        "if a:\n    if b:\n        if c:\n            pass\n",
     );
     git(&fixture, &["add", "example.py"]);
     fixture.write("example.py", "value = 1\n");
@@ -33,9 +35,8 @@ fn reports_staged_long_and_suppressed_python_hidden_by_short_worktree() {
     let output = fixture.run("check", &["--staged", "./example.py", "--format", "json"]);
     assert_eq!(output.status.code(), Some(1), "{:?}", output);
     let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(findings.len(), 2);
-    assert_eq!(findings[0]["rule"], "LENGTH");
-    assert_eq!(findings[1]["rule"], "PYTHON_TYPE_IGNORE");
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0]["rule"], "NESTING_DEPTH");
     let ordinary = fixture.run("check", &["example.py", "--format", "json"]);
     assert_eq!(ordinary.status.code(), Some(0));
 }
@@ -45,8 +46,8 @@ fn ignores_unstaged_edits_and_new_intent_only_files() {
     let fixture = Fixture::new("ignore-unstaged-source-and-intent-only-index-entry");
     fixture.write("short.rs", "fn example() {}\n");
     git(&fixture, &["add", "short.rs"]);
-    fixture.write("short.rs", "// longer\n".repeat(501));
-    fixture.write("intent.rs", "// longer\n".repeat(501));
+    fixture.write("short.rs", NESTED);
+    fixture.write("intent.rs", NESTED);
     git(&fixture, &["add", "-N", "intent.rs"]);
 
     let output = fixture.run("check", &["--staged", "--format", "json"]);
@@ -57,8 +58,8 @@ fn ignores_unstaged_edits_and_new_intent_only_files() {
 #[test]
 fn ignores_staged_deletions_and_checks_rename_destination() {
     let fixture = Fixture::new("ignore-deleted-source-and-check-staged-rename-destination");
-    fixture.write("deleted.rs", "// old\n".repeat(501));
-    fixture.write("renamed.rs", "// old\n".repeat(501));
+    fixture.write("deleted.rs", NESTED);
+    fixture.write("renamed.rs", NESTED);
     git(&fixture, &["add", "."]);
     git(
         &fixture,
@@ -80,7 +81,7 @@ fn reads_relative_alternate_index_without_touching_either_index() {
     fs::create_dir(fixture.0.join("nested")).unwrap();
     fixture.write("ordinary.rs", "fn example() {}\n");
     git(&fixture, &["add", "ordinary.rs"]);
-    fixture.write("nested/alternative.rs", "// staged\n".repeat(501));
+    fixture.write("nested/alternative.rs", NESTED);
     let result = Command::new("git")
         .current_dir(fixture.0.join("nested"))
         .env("GIT_INDEX_FILE", "alternate-index")
@@ -112,7 +113,7 @@ fn reads_relative_alternate_index_without_touching_either_index() {
 #[test]
 fn invalid_utf8_in_staged_blob_fails_without_partial_output() {
     let fixture = Fixture::new("reject-invalid-staged-source-with-no-partial-report");
-    fixture.write("a.rs", "// staged\n".repeat(501));
+    fixture.write("a.rs", NESTED);
     fixture.write("z.py", [0xff]);
     git(&fixture, &["add", "."]);
     fixture.write("z.py", "value = 1\n");
@@ -127,7 +128,7 @@ fn invalid_utf8_in_staged_blob_fails_without_partial_output() {
 #[test]
 fn checks_index_mode_and_never_follows_the_worktree_link() {
     let fixture = Fixture::new("check-staged-regular-blob-and-ignore-staged-link");
-    fixture.write("regular.rs", "// staged\n".repeat(501));
+    fixture.write("regular.rs", NESTED);
     fixture.write("target.rs", [0xff]);
     std::os::unix::fs::symlink("target.rs", fixture.0.join("link.rs")).unwrap();
     git(&fixture, &["add", "regular.rs", "link.rs"]);

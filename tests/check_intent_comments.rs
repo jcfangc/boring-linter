@@ -476,3 +476,40 @@ fn python_tool_directives_are_not_intent_comments() {
         .collect();
     assert_eq!(lines, [3, 7, 15]);
 }
+
+#[test]
+fn bare_placeholder_comments_and_docs_do_not_satisfy_declaration_boundaries() {
+    let fixture = Fixture::new("require-intent-text-beyond-bare-placeholder");
+    fixture.write(
+        "sample.rs",
+        "// TODO:\nstruct First;\n/// FIXME / TBD\nstruct Second;\n/* TODO: Preserve the initial inputs for retries. */\nstruct Kept;\n",
+    );
+    fixture.write(
+        "sample.py",
+        "# TBD\nclass First: pass\nclass Second:\n    \"\"\"XXX TODO\"\"\"\nclass Kept:\n    \"\"\"Freeze the input before retrying.\"\"\"\n",
+    );
+    let output = fixture.run(
+        "check-intent-comments",
+        &["--boundary", "keyword", "--format", "json"],
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    let locations: Vec<_> = findings
+        .iter()
+        .map(|finding| {
+            (
+                finding["path"].as_str().unwrap(),
+                finding["line"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        locations,
+        [
+            ("sample.py", 2),
+            ("sample.py", 3),
+            ("sample.rs", 2),
+            ("sample.rs", 3)
+        ]
+    );
+}

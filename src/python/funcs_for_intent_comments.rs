@@ -7,7 +7,7 @@ use rustpython_parser::{Mode, Parse, ParseError, Tok, lexer};
 
 use crate::Diagnostic;
 use crate::general::type_intent_boundaries::{
-    IntentBoundaries, has_blank_line, indentation_level, intent_diagnostic,
+    IntentBoundaries, has_blank_line, has_intent_text, indentation_level, intent_diagnostic,
 };
 
 pub fn check_intent_comments<'a>(
@@ -108,7 +108,7 @@ impl IntentScan<'_> {
         !(directive
             || (line == 1 && text.starts_with('!'))
             || (encoding_line && (text.contains("coding:") || text.contains("coding="))))
-            && text.chars().any(char::is_alphanumeric)
+            && has_intent_text(text)
     }
 
     fn suite(
@@ -288,5 +288,5 @@ fn is_documentation_statement(statement: &Stmt) -> bool {
         return false;
     };
     matches!(expression.value.as_ref(), Expr::Constant(value)
-        if matches!(&value.value, Constant::Str(text) if text.chars().any(char::is_alphanumeric)))
+        if matches!(&value.value, Constant::Str(text) if has_intent_text(text)))
 }

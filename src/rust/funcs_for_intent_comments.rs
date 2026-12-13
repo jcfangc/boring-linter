@@ -9,7 +9,7 @@ use syn::{Block, Item, Stmt};
 
 use crate::Diagnostic;
 use crate::general::type_intent_boundaries::{
-    IntentBoundaries, has_blank_line, indentation_level, intent_diagnostic,
+    IntentBoundaries, has_blank_line, has_intent_text, indentation_level, intent_diagnostic,
 };
 
 pub fn check_intent_comments<'a>(
@@ -216,7 +216,7 @@ fn has_docs(attrs: &[syn::Attribute]) -> bool {
         else {
             return false;
         };
-        attr.path().is_ident("doc") && text.value().chars().any(char::is_alphanumeric)
+        attr.path().is_ident("doc") && has_intent_text(&text.value())
     })
 }
 
@@ -232,7 +232,7 @@ fn comment_has_text(gap: &str, first: bool) -> bool {
         let Some(end) = comment_end(rest) else {
             return false;
         };
-        if (first || starts_on_own_line) && rest[..end].chars().any(char::is_alphanumeric) {
+        if (first || starts_on_own_line) && has_intent_text(&rest[..end]) {
             return true;
         }
         rest = &rest[end..];
