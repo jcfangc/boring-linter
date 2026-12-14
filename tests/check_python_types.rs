@@ -136,3 +136,43 @@ fn real_ruff_preserves_diagnostics_across_batches() {
         assert_eq!(expected, std::slice::from_ref(finding));
     }
 }
+
+#[test]
+#[ignore = "requires Ruff in the selected tool environment"]
+fn unified_check_detects_disabled_and_suppressed_ann401() {
+    let fixture = Fixture::new("any-native-ruff-policy");
+    fixture.write(
+        "boundary.py",
+        "def boundary(value: str) -> str: return value\n",
+    );
+    let ruff = std::env::var("BORING_LINTER_TEST_RUFF").unwrap_or_else(|_| "ruff".into());
+    for (config, status) in [
+        ("[lint]\nselect = [\"F\"]\n", 1),
+        (
+            "[lint]\nselect = [\"ANN401\"]\n[lint.per-file-ignores]\n\"*.py\" = [\"ANN401\"]\n",
+            1,
+        ),
+        ("[lint]\nselect = [\"ANN401\"]\n", 0),
+    ] {
+        fixture.write("ruff.toml", config);
+        let output = test_support_for_cli::cli()
+            .current_dir(&fixture.0)
+            .env("BORING_LINTER_CHECK_RUFF", &ruff)
+            .args(["check", "--rule", "11", "--format", "json"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(status), "{output:?}");
+        let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+        if status == 0 {
+            assert!(findings.is_empty());
+        } else {
+            assert_eq!(findings[0]["rule"], "PYTHON_ANY_TYPE");
+            assert!(
+                findings[0]["cause"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Missing diagnostics")
+            );
+        }
+    }
+}

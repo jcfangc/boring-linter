@@ -4,41 +4,35 @@ use serde_json::Value;
 use test_support_for_cli::Fixture;
 
 #[test]
-fn reviews_qualified_any_in_types_and_bounds() {
-    let fixture = Fixture::new("review-qualified-rust-any-in-types-and-bounds");
+fn detects_missing_or_ineffective_clippy_policy() {
+    let fixture = Fixture::new("any-native-clippy-policy");
     fixture.write(
-        "boundary.rs",
+        "Cargo.toml",
         concat!(
-            "fn accept(value: Box<dyn std::any::Any + Send>) {}\n",
-            "fn bound<T: ::core::any::Any>() {}\n",
-            "type Erased = Box<dyn core::any::Any>;\n",
+            "[package]\nname = \"any-policy\"\nversion = \"0.0.0\"\nedition = \"2024\"\n",
+            "[lints.clippy]\ndisallowed_types = \"warn\"\n",
         ),
     );
-    let output = fixture.run("check-rust-types", &["--format", "json"]);
-    assert_eq!(output.status.code(), Some(1), "{:?}", output);
-    let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(findings.len(), 3);
-    for (index, finding) in findings.iter().enumerate() {
-        assert_eq!(finding["rule"], "RUST_ANY_TYPE");
-        assert_eq!(finding["severity"], "review");
-        assert_eq!(finding["line"], index + 1);
+    fixture.write("boundary.rs", "pub fn boundary(_: u32) {}\n");
+    for config in [
+        "disallowed-types = [\"std::collections::HashMap\"]",
+        "disallowed-types = [\"core::any::Any\"]",
+    ] {
+        fixture.write("clippy.toml", config);
+        let output = fixture.run("check", &["--rule", "10", "--format", "json"]);
+        let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+        if config.contains("core::any::Any") {
+            assert_eq!(output.status.code(), Some(0), "{output:?}");
+            assert!(findings.is_empty());
+        } else {
+            assert_eq!(output.status.code(), Some(1), "{output:?}");
+            assert_eq!(findings[0]["rule"], "RUST_ANY_TYPE");
+            assert!(
+                findings[0]["cause"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Missing diagnostics")
+            );
+        }
     }
-}
-
-#[test]
-fn ignores_imports_text_and_unrelated_user_types() {
-    let fixture = Fixture::new("ignore-imports-strings-and-unrelated-rust-any");
-    fixture.write(
-        "ordinary.rs",
-        concat!(
-            "use std::any::Any as Erased;\n",
-            "trait Any {}\n",
-            "fn use_local<T: Any>() {}\n",
-            "fn show() { let _ = \"std::any::Any\"; }\n",
-            "type Local = crate::any::Any;\n",
-        ),
-    );
-    let output = fixture.run("check-rust-types", &["--format", "json"]);
-    assert_eq!(output.status.code(), Some(0), "{:?}", output);
-    assert_eq!(output.stdout, b"[]\n");
 }

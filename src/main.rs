@@ -39,7 +39,7 @@ use funcs_for_nesting_cli::{NestingArgs, run_nesting};
 mod funcs_for_source_checks_cli;
 use funcs_for_source_checks_cli::{
     StringMatchArgs, run_literals, run_python_results, run_python_strings, run_rust_results,
-    run_rust_strings, run_rust_types,
+    run_rust_strings,
 };
 
 #[derive(Parser)]
@@ -65,7 +65,7 @@ enum Boundary {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Review explicit std::any::Any and core::any::Any types in Rust source.
+    /// Verify the project rejects the standard Rust Any trait.
     CheckRustTypes {
         files: Vec<PathBuf>,
         #[arg(long, value_enum, default_value = "human")]
@@ -332,7 +332,7 @@ fn run(command: Command) -> io::Result<bool> {
         Command::CheckReviewWorkflow(args) => run_review_workflow(args),
         Command::Rules(args) => list_rules(args),
         Command::Exempt(args) => run_exempt(args),
-        Command::CheckRustTypes { files, format } => run_rust_types(&files, format),
+        Command::CheckRustTypes { files, format } => run_check(files, None, format, false, &[10]),
         Command::CheckLoopUsage { files, format } => {
             funcs_for_source_checks_cli::run_source_review(
                 &files,
