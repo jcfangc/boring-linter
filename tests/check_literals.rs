@@ -1,7 +1,7 @@
-mod lab_for_cli;
+mod test_support_for_cli;
 
-use lab_for_cli::Fixture;
 use serde_json::Value;
+use test_support_for_cli::Fixture;
 
 #[test]
 fn rust_checks_calls_conditions_patterns_and_numbers_outside_named_definitions() {

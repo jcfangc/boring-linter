@@ -332,6 +332,42 @@ pub(crate) const RULES: &[Rule] = &[
             include_str!("general/funcs_for_literals.rs"),
         ],
     },
+    Rule {
+        number: 24,
+        code: "MATERIALIZATION_REVIEW",
+        title: "Container materialization",
+        requirements: "Review recognizable materialization and explain the need and input bound.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[
+            include_str!("general/funcs_for_source_reasons.rs"),
+            include_str!("rust/funcs_for_source_reasons.rs"),
+            include_str!("python/funcs_for_source_reasons.rs"),
+        ],
+    },
+    Rule {
+        number: 25,
+        code: "LOOP_BRANCH_REVIEW",
+        title: "Branch inside loop",
+        requirements: "Explain why a branch inside a loop needs per-iteration evaluation.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[
+            include_str!("general/funcs_for_source_reasons.rs"),
+            include_str!("rust/funcs_for_source_reasons.rs"),
+            include_str!("python/funcs_for_source_reasons.rs"),
+        ],
+    },
+    Rule {
+        number: 26,
+        code: "ANONYMOUS_TUPLE",
+        title: "Anonymous tuple",
+        requirements: "Use named types instead of anonymous tuple values, types and destructuring unless an external contract requires a tuple.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[
+            include_str!("general/funcs_for_source_reasons.rs"),
+            include_str!("rust/funcs_for_source_reasons.rs"),
+            include_str!("python/funcs_for_source_reasons.rs"),
+        ],
+    },
 ];
 
 // Frozen conversion from published alias-based lock formats.

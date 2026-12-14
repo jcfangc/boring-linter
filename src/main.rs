@@ -71,7 +71,19 @@ enum Command {
         #[arg(long, value_enum, default_value = "human")]
         format: Format,
     },
-    /// Review numeric and string literals directly written in Rust and Python logic.
+    /// Review container materialization and branches inside loops.
+    CheckLoopUsage {
+        files: Vec<PathBuf>,
+        #[arg(long, value_enum, default_value = "human")]
+        format: Format,
+    },
+    /// Review anonymous tuples in Rust and Python.
+    CheckTuples {
+        files: Vec<PathBuf>,
+        #[arg(long, value_enum, default_value = "human")]
+        format: Format,
+    },
+    /// Review numeric and string literals in Rust and Python.
     CheckLiterals {
         files: Vec<PathBuf>,
         #[arg(long, value_enum, default_value = "human")]
@@ -281,6 +293,18 @@ fn run(command: Command) -> io::Result<bool> {
         Command::Rules(args) => list_rules(args),
         Command::Exempt(args) => run_exempt(args),
         Command::CheckRustTypes { files, format } => run_rust_types(&files, format),
+        Command::CheckLoopUsage { files, format } => {
+            funcs_for_source_checks_cli::run_source_review(
+                &files,
+                format,
+                boring_linter::general::SourceReview::Loops,
+            )
+        }
+        Command::CheckTuples { files, format } => funcs_for_source_checks_cli::run_source_review(
+            &files,
+            format,
+            boring_linter::general::SourceReview::Tuples,
+        ),
         Command::CheckLiterals { files, format } => run_literals(&files, format),
         Command::CheckRustStrings(args) => run_rust_strings(args),
         Command::CheckPythonStrings(args) => run_python_strings(args),

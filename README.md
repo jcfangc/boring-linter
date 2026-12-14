@@ -106,6 +106,13 @@ PascalCase 类型定义，转成 snake_case 后与文件名后缀一致。例如
 `elif` 都与前一条件处于同一层。新函数重新计数。Python 的 `try` 和 `with` 保持当前深度，
 Python 表达式和 Rust 宏展开由当前语法检查范围留给人工审查。
 
+### 循环、物化与匿名元组
+
+- `boring-linter check-loop-usage [FILES]...` 提示可识别的容器构造及物化 API（规则 24），以及循环体里的分支（规则 25）。Rust 方法、容器和 Python 内建调用按源码名称识别。自定义类型、别名和隐藏在函数内部的分配需要独立证据。
+- `boring-linter check-tuples [FILES]...` 提示匿名元组的构造、类型和解构（规则 26）。Rust 的单元 `()` 可以保留。
+
+在诊断行正上方用同缩进的独立注释写 `// boring:reason[24] 需要全量排序。输入最多 500 条。`，Python 用 `#`。可连续写多条对应不同规则。同一位置的注释理由与 `boring.lock` 豁免二者满足其一即可。linter 核对编号和可见理由，理由能否解释需求与上界由 reviewer 判断。
+
 ### Rust 和 Python 具名结果
 
 `check-rust-results [FILES]...` 对 Rust 函数、固有方法和源码中声明的 trait 方法直接写出的多元素元组返回值给出复核提示。
@@ -156,7 +163,7 @@ python3 -m venv .venv
 .venv/bin/python scripts/check.py
 ```
 
-如需在推送前检查当前工作树，可在本仓库启用自带 Hook。已有自定义 Hook 时，可在自己的 Hook 中调用同一个 Python 入口。
+本仓库的 `pre-commit` 钩子用当前 checkout 构建的 boring-linter 检查暂存源码和暂存的 `boring.lock`。`pre-push` 钩子继续运行完整回归。启用这两个钩子：
 
 ```sh
 git config --local core.hooksPath .githooks

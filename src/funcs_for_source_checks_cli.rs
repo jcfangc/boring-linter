@@ -60,6 +60,20 @@ pub(crate) fn run_literals(files: &[PathBuf], format: Format) -> io::Result<bool
     })
 }
 
+pub(crate) fn run_source_review(
+    files: &[PathBuf],
+    format: Format,
+    mode: boring_linter::general::SourceReview,
+) -> io::Result<bool> {
+    run_source_check(files, format, None, |path, source| {
+        if path.extension().is_some_and(|ext| ext == "py") {
+            python::review_source(path, source, mode).map_err(io::Error::other)
+        } else {
+            rust::review_source(path, source, mode).map_err(io::Error::other)
+        }
+    })
+}
+
 fn run_source_check(
     files: &[PathBuf],
     format: Format,

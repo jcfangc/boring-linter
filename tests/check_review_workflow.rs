@@ -1,9 +1,9 @@
-mod lab_for_cli;
+mod test_support_for_cli;
 
 use std::fs;
 
-use lab_for_cli::{Fixture, cli};
 use serde_json::Value;
+use test_support_for_cli::{Fixture, cli};
 
 const COMMAND: &str = "check-review-workflow";
 const RULE: &str = "1";
