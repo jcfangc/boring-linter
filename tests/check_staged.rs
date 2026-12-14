@@ -32,12 +32,12 @@ fn reports_staged_python_nesting_hidden_by_shallow_worktree() {
     git(&fixture, &["add", "example.py"]);
     fixture.write("example.py", "value = 1\n");
 
-    let output = fixture.run("check", &["--staged", "./example.py", "--format", "json"]);
+    let output = fixture.run_nesting_check(&["--staged", "./example.py", "--format", "json"]);
     assert_eq!(output.status.code(), Some(1), "{:?}", output);
     let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(findings.len(), 1);
     assert_eq!(findings[0]["rule"], "NESTING_DEPTH");
-    let ordinary = fixture.run("check", &["example.py", "--format", "json"]);
+    let ordinary = fixture.run_nesting_check(&["example.py", "--format", "json"]);
     assert_eq!(ordinary.status.code(), Some(0));
 }
 
@@ -50,7 +50,7 @@ fn ignores_unstaged_edits_and_new_intent_only_files() {
     fixture.write("intent.rs", NESTED);
     git(&fixture, &["add", "-N", "intent.rs"]);
 
-    let output = fixture.run("check", &["--staged", "--format", "json"]);
+    let output = fixture.run_nesting_check(&["--staged", "--format", "json"]);
     assert_eq!(output.status.code(), Some(0), "{:?}", output);
     assert_eq!(output.stdout, b"[]\n");
 }
@@ -68,7 +68,7 @@ fn ignores_staged_deletions_and_checks_rename_destination() {
     git(&fixture, &["rm", "deleted.rs"]);
     git(&fixture, &["mv", "renamed.rs", "destination.rs"]);
 
-    let output = fixture.run("check", &["--staged", "--format", "json"]);
+    let output = fixture.run_nesting_check(&["--staged", "--format", "json"]);
     assert_eq!(output.status.code(), Some(1), "{:?}", output);
     let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(findings.len(), 1);
@@ -94,7 +94,15 @@ fn reads_relative_alternate_index_without_touching_either_index() {
     let result = cli()
         .current_dir(fixture.0.join("nested"))
         .env("GIT_INDEX_FILE", "alternate-index")
-        .args(["check", "--staged", "./alternative.rs", "--format", "json"])
+        .args([
+            "check",
+            "--rule",
+            "6",
+            "--staged",
+            "./alternative.rs",
+            "--format",
+            "json",
+        ])
         .output()
         .unwrap();
     assert_eq!(result.status.code(), Some(1), "{:?}", result);
@@ -118,7 +126,7 @@ fn invalid_utf8_in_staged_blob_fails_without_partial_output() {
     git(&fixture, &["add", "."]);
     fixture.write("z.py", "value = 1\n");
 
-    let output = fixture.run("check", &["--staged", "--format", "json"]);
+    let output = fixture.run_nesting_check(&["--staged", "--format", "json"]);
     assert_eq!(output.status.code(), Some(2), "{:?}", output);
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("z.py"));
@@ -135,7 +143,7 @@ fn checks_index_mode_and_never_follows_the_worktree_link() {
     fs::remove_file(fixture.0.join("regular.rs")).unwrap();
     std::os::unix::fs::symlink("target.rs", fixture.0.join("regular.rs")).unwrap();
 
-    let output = fixture.run("check", &["--staged", "--format", "json"]);
+    let output = fixture.run_nesting_check(&["--staged", "--format", "json"]);
     assert_eq!(output.status.code(), Some(1), "{:?}", output);
     let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(findings.len(), 1);

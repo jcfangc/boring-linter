@@ -52,8 +52,18 @@ if [[ $("$work_dir/boring-linter" --version) != "boring-linter ${version#v}" ]];
 fi
 
 mkdir -p -- "$install_dir"
+alias_path="$install_dir/boring"
+if [[ -e $alias_path || -L $alias_path ]]; then
+    if [[ ! -L $alias_path || $(readlink -- "$alias_path") != boring-linter ]]; then
+        printf 'Existing command at %s. Leave it in place and use boring-linter.\n' "$alias_path" >&2
+        alias_path=
+    fi
+fi
 staged=$(mktemp -- "$install_dir/.boring-linter.XXXXXX")
 install -m 755 -- "$work_dir/boring-linter" "$staged"
 mv -fT -- "$staged" "$install_dir/boring-linter"
 staged=
+if [[ -n $alias_path && ! -L $alias_path ]]; then
+    ln -s -- boring-linter "$alias_path"
+fi
 printf 'Installed boring-linter %s at %s/boring-linter\n' "${version#v}" "$install_dir"

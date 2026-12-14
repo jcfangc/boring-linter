@@ -1,10 +1,11 @@
-use crate::funcs_for_review_workflow_cli::{render_source, render_staged};
+use crate::funcs_for_review_workflow_cli::{render_staged, render_worktree_check};
 use std::fs::{self, File};
 use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
 
+use boring_linter::general::{IntentBoundaries, SourceReview};
 use boring_linter::git_worktree::{StagedFiles, Worktree};
-use boring_linter::{Config, Diagnostic};
+use boring_linter::{Config, Diagnostic, python, rust};
 
 use crate::{Format, human_path, validate_file};
 
@@ -23,6 +24,7 @@ pub(crate) fn run_check(
     config: Option<PathBuf>,
     format: Format,
     staged: bool,
+    rules: &[u16],
 ) -> io::Result<bool> {
     let restrict = !files.is_empty() || config.is_some();
     if let Some(path) = config {
@@ -32,45 +34,233 @@ pub(crate) fn run_check(
         );
     }
     let selectors = restrict.then_some(files.as_slice());
-    let mut diagnostics = Vec::new();
+    for &number in rules {
+        if !CHECKS.iter().any(|check| check.rules.contains(&number)) {
+            return Err(io::Error::other(format!(
+                "Rule {number} is not a built-in source check"
+            )));
+        }
+    }
     if staged {
         let index = StagedFiles::discover(selectors)?;
         let root = Worktree::root()?;
-        for entry in &index.sources {
-            let checked = (|| {
-                let source = index.read(entry)?;
-                check_source(
-                    &entry.path,
-                    str::from_utf8(&source).map_err(io::Error::other)?,
-                    &mut diagnostics,
-                )
-            })();
-            checked
-                .map_err(|err| io::Error::other(format!("{}: {err}", human_path(&entry.path))))?;
-        }
-        render_staged(format, diagnostics, &root, &index)
+        let paths: Vec<_> = index
+            .sources
+            .iter()
+            .map(|entry| entry.path.as_path())
+            .collect();
+        let diagnostics = scan_sources(&paths, rules, |position| {
+            String::from_utf8(index.read(&index.sources[position])?).map_err(io::Error::other)
+        })?;
+        render_staged(
+            format,
+            diagnostics,
+            &root,
+            &index,
+            &applicable_rules(&paths, rules),
+        )
     } else {
         let worktree = Worktree::discover(selectors)?;
-        for path in &worktree.sources {
-            let full_path = worktree.root.join(path);
-            let checked = (|| {
-                validate_file(&full_path)?;
-                let source = fs::read_to_string(&full_path)?;
-                check_source(path, &source, &mut diagnostics)
-            })();
-            checked.map_err(|err| io::Error::other(format!("{}: {err}", human_path(path))))?;
-        }
-        render_source(format, diagnostics, &worktree.root, Some(&worktree.root))
+        let paths: Vec<_> = worktree.sources.iter().map(PathBuf::as_path).collect();
+        let diagnostics = scan_sources(&paths, rules, |position| {
+            let full_path = worktree.root.join(paths[position]);
+            validate_file(&full_path)?;
+            fs::read_to_string(full_path)
+        })?;
+        render_worktree_check(
+            format,
+            diagnostics,
+            &worktree.root,
+            &applicable_rules(&paths, rules),
+        )
     }
 }
 
-fn check_source<'a>(
-    path: &'a Path,
-    source: &str,
-    findings: &mut Vec<Diagnostic<'a>>,
-) -> io::Result<()> {
-    findings.extend(crate::funcs_for_nesting_cli::source_nesting(
-        path, source, 2,
-    )?);
-    Ok(())
+type Scan = for<'a> fn(&'a Path, &str) -> io::Result<Vec<Diagnostic<'a>>>;
+
+struct Check {
+    rules: &'static [u16],
+    rust: Option<Scan>,
+    python: Option<Scan>,
+}
+
+const CHECKS: &[Check] = &[
+    Check {
+        rules: &[5, 7],
+        rust: Some(|path, source| {
+            rust::review_string_matches(path, source, 3).map_err(io::Error::other)
+        }),
+        python: Some(|path, source| {
+            python::review_string_matches(path, source, 3).map_err(io::Error::other)
+        }),
+    },
+    Check {
+        rules: &[6],
+        rust: Some(|path, source| crate::funcs_for_nesting_cli::source_nesting(path, source, 2)),
+        python: Some(|path, source| crate::funcs_for_nesting_cli::source_nesting(path, source, 2)),
+    },
+    Check {
+        rules: &[8, 9],
+        rust: Some(|path, source| {
+            rust::check_result_tuples(path, source).map_err(io::Error::other)
+        }),
+        python: Some(|path, source| {
+            python::check_result_tuples(path, source).map_err(io::Error::other)
+        }),
+    },
+    Check {
+        rules: &[10],
+        rust: Some(|path, source| rust::check_any_types(path, source).map_err(io::Error::other)),
+        python: None,
+    },
+    Check {
+        rules: &[12, 13, 14],
+        rust: Some(rust::check_type_layout),
+        python: None,
+    },
+    Check {
+        rules: &[16],
+        rust: Some(|path, source| {
+            rust::review_static_runtime_queries(path, source).map_err(io::Error::other)
+        }),
+        python: None,
+    },
+    Check {
+        rules: &[17, 18],
+        rust: Some(|path, source| {
+            rust::check_intent_comments(path, source, &intent_boundaries(true))
+                .map_err(io::Error::other)
+        }),
+        python: Some(|path, source| {
+            python::check_intent_comments(path, source, &intent_boundaries(false))
+                .map_err(io::Error::other)
+        }),
+    },
+    Check {
+        rules: &[22, 23],
+        rust: Some(|path, source| rust::review_literals(path, source).map_err(io::Error::other)),
+        python: Some(|path, source| {
+            python::review_literals(path, source).map_err(io::Error::other)
+        }),
+    },
+    Check {
+        rules: &[24, 25],
+        rust: Some(|path, source| {
+            rust::review_source(path, source, SourceReview::Loops).map_err(io::Error::other)
+        }),
+        python: Some(|path, source| {
+            python::review_source(path, source, SourceReview::Loops).map_err(io::Error::other)
+        }),
+    },
+    Check {
+        rules: &[26],
+        rust: Some(|path, source| {
+            rust::review_source(path, source, SourceReview::Tuples).map_err(io::Error::other)
+        }),
+        python: Some(|path, source| {
+            python::review_source(path, source, SourceReview::Tuples).map_err(io::Error::other)
+        }),
+    },
+];
+
+fn intent_boundaries(rust: bool) -> IntentBoundaries {
+    IntentBoundaries {
+        blank_line: true,
+        brace: rust,
+        indentation: true,
+        keywords: if rust {
+            &["struct", "enum", "trait"][..]
+        } else {
+            &["class"][..]
+        }
+        .iter()
+        .map(|word| (*word).into())
+        .collect(),
+        brace_depth: 2.try_into().unwrap(),
+        indent_depth: 2.try_into().unwrap(),
+        indent_width: 4.try_into().unwrap(),
+    }
+}
+
+fn enabled(check: &Check, selected: &[u16]) -> bool {
+    if selected.is_empty() {
+        check.rules != [6]
+    } else {
+        check.rules.iter().any(|rule| selected.contains(rule))
+    }
+}
+
+fn applicable_rules(paths: &[&Path], selected: &[u16]) -> Vec<u16> {
+    let has_python = paths
+        .iter()
+        .any(|path| path.extension().is_some_and(|ext| ext == "py"));
+    let has_rust = paths
+        .iter()
+        .any(|path| path.extension().is_some_and(|ext| ext == "rs"));
+    let has_owner = paths.iter().any(|path| rust::is_type_owner(path));
+    crate::rules::RULES
+        .iter()
+        .filter(|rule| {
+            let applies = match rule.number {
+                7 | 9 | 18 | 23 => has_python,
+                5 | 8 | 10 | 16 | 17 | 22 => has_rust,
+                12..=14 => has_owner,
+                _ => has_python || has_rust,
+            };
+            applies
+                && CHECKS.iter().any(|check| {
+                    enabled(check, selected)
+                        && check.rules.contains(&rule.number)
+                        && (selected.is_empty() || selected.contains(&rule.number))
+                })
+        })
+        .map(|rule| rule.number)
+        .collect()
+}
+
+fn scan_sources<'a>(
+    paths: &[&'a Path],
+    selected: &[u16],
+    read: impl Fn(usize) -> io::Result<String> + Sync,
+) -> io::Result<Vec<Diagnostic<'a>>> {
+    let mut diagnostics = Vec::new();
+    std::thread::scope(|scope| {
+        let mut workers = Vec::new();
+        for check in CHECKS.iter().filter(|check| enabled(check, selected)) {
+            let read = &read;
+            workers.push(scope.spawn(move || -> io::Result<_> {
+                let mut findings = Vec::new();
+                for (position, &path) in paths.iter().enumerate() {
+                    let scan = if path.extension().is_some_and(|ext| ext == "py") {
+                        check.python
+                    } else {
+                        check.rust
+                    };
+                    if let Some(scan) = scan {
+                        let result = read(position).and_then(|source| scan(path, &source));
+                        findings.extend(result.map_err(|error| {
+                            io::Error::other(format!("{}: {error}", human_path(path)))
+                        })?);
+                    }
+                }
+                if !selected.is_empty() {
+                    findings.retain(|item| {
+                        crate::rules::by_code(item.rule)
+                            .is_some_and(|rule| selected.contains(&rule.number))
+                    });
+                }
+                Ok(findings)
+            }));
+        }
+        for worker in workers {
+            diagnostics.extend(
+                worker
+                    .join()
+                    .map_err(|_| io::Error::other("source check worker panicked"))??,
+            );
+        }
+        Ok::<(), io::Error>(())
+    })?;
+    diagnostics.sort_by(|a, b| (a.path, a.line, a.rule).cmp(&(b.path, b.line, b.rule)));
+    Ok(diagnostics)
 }

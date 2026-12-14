@@ -1,0 +1,2 @@
+# Clippy counts the function block as part of the depth.
+excessive-nesting-threshold = 3

@@ -31,19 +31,16 @@ fn git_worktree_scope_filters_before_decoding() {
     fixture.write("script.ps1", script);
     fixture.write(".git/private.py", [0xff]);
 
-    let result = fixture.run("check", &["--format", "json"]);
+    let result = fixture.run_nesting_check(&["--format", "json"]);
     assert_eq!(result.status.code(), Some(0));
     assert_eq!(result.stdout, b"[]\n");
-    let excluded = fixture.run(
-        "check",
-        &[
-            "script.ps1",
-            "ignored.rs",
-            ".git/private.py",
-            "--format",
-            "json",
-        ],
-    );
+    let excluded = fixture.run_nesting_check(&[
+        "script.ps1",
+        "ignored.rs",
+        ".git/private.py",
+        "--format",
+        "json",
+    ]);
     assert_eq!(excluded.status.code(), Some(0));
     assert_eq!(excluded.stdout, b"[]\n");
 
@@ -52,7 +49,7 @@ fn git_worktree_scope_filters_before_decoding() {
         "if a:\n    if b:\n        if c:\n            pass\n",
     );
     fixture.write("fresh.rs", "fn run() { if a { if b { if c {} } } }\n");
-    let result = fixture.run("check", &["--format", "json"]);
+    let result = fixture.run_nesting_check(&["--format", "json"]);
     assert_eq!(result.status.code(), Some(1));
     let data: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
     assert_eq!(
@@ -64,7 +61,7 @@ fn git_worktree_scope_filters_before_decoding() {
     assert!(data.iter().all(|item| item["rule"] == "NESTING_DEPTH"));
 
     fixture.write("zz-invalid.py", [0xff]);
-    let result = fixture.run("check", &["--format", "json"]);
+    let result = fixture.run_nesting_check(&["--format", "json"]);
     assert_eq!(result.status.code(), Some(2));
     assert!(result.stdout.is_empty());
     let stderr = String::from_utf8_lossy(&result.stderr);
@@ -87,7 +84,7 @@ fn absent_tracked_source_below_a_replaced_directory_is_out_of_scope() {
     std::fs::remove_file(fixture.0.join("src/gone.rs")).unwrap();
     std::fs::remove_dir(fixture.0.join("src")).unwrap();
     fixture.write("src", "ordinary replacement\n");
-    let result = fixture.run("check", &["--format", "json"]);
+    let result = fixture.run_nesting_check(&["--format", "json"]);
     assert_eq!(result.status.code(), Some(0));
     assert_eq!(result.stdout, b"[]\n");
 }
@@ -122,9 +119,9 @@ fn incomplete_git_scan_fails_without_blocking_an_explicit_selection() {
     };
     lock("untracked");
     let cannot_read = std::fs::read_dir(fixture.0.join("untracked")).is_err();
-    let default = fixture.run("check", &["--format", "json"]);
+    let default = fixture.run_nesting_check(&["--format", "json"]);
     lock("tracked");
-    let selected = fixture.run("check", &["selected.rs", "--format", "json"]);
+    let selected = fixture.run_nesting_check(&["selected.rs", "--format", "json"]);
     for directory in ["tracked", "untracked"] {
         std::fs::set_permissions(
             fixture.0.join(directory),
@@ -168,7 +165,7 @@ fn replaced_tracked_directory_does_not_follow_symlink() {
         std::fs::Permissions::from_mode(0o000),
     )
     .unwrap();
-    let result = fixture.run("check", &["--format", "json"]);
+    let result = fixture.run_nesting_check(&["--format", "json"]);
     std::fs::set_permissions(
         fixture.0.join("private"),
         std::fs::Permissions::from_mode(0o700),
@@ -201,7 +198,15 @@ fn long_config_unions_batches_and_ignores_internal_git_tracing() {
     let result = cli()
         .current_dir(&fixture.0)
         .env("GIT_TRACE", "1")
-        .args(["check", "--config", "check.json", "--format", "json"])
+        .args([
+            "check",
+            "--rule",
+            "6",
+            "--config",
+            "check.json",
+            "--format",
+            "json",
+        ])
         .output()
         .unwrap();
     assert_eq!(result.status.code(), Some(1));
@@ -220,11 +225,11 @@ fn explicit_file_link_does_not_substitute_its_target() {
     fixture.write(".gitignore", "alias.rs\n");
     std::os::unix::fs::symlink("real.rs", fixture.0.join("alias.rs")).unwrap();
 
-    let linked = fixture.run("check", &["alias.rs", "--format", "json"]);
+    let linked = fixture.run_nesting_check(&["alias.rs", "--format", "json"]);
     assert_eq!(linked.status.code(), Some(0), "{:?}", linked);
     assert_eq!(linked.stdout, b"[]\n");
 
-    let ordinary = fixture.run("check", &["./real.rs", "--format", "json"]);
+    let ordinary = fixture.run_nesting_check(&["./real.rs", "--format", "json"]);
     assert_eq!(ordinary.status.code(), Some(1), "{:?}", ordinary);
     let findings: Vec<Value> = serde_json::from_slice(&ordinary.stdout).unwrap();
     assert_eq!(findings.len(), 1);
@@ -240,7 +245,7 @@ fn configured_link_ancestor_does_not_read_invalid_utf8_target() {
     std::os::unix::fs::symlink("real", fixture.0.join("linked")).unwrap();
     fixture.write("config.json", r#"{"files":["linked/./invalid.rs"]}"#);
 
-    let result = fixture.run("check", &["--config", "config.json", "--format", "json"]);
+    let result = fixture.run_nesting_check(&["--config", "config.json", "--format", "json"]);
     assert_eq!(result.status.code(), Some(0), "{:?}", result);
     assert_eq!(result.stdout, b"[]\n");
 }

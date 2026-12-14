@@ -30,6 +30,11 @@ impl Fixture {
         fs::write(self.0.join(path), content).unwrap();
     }
 
+    #[allow(dead_code)]
+    pub fn run_nesting_check(&self, args: &[&str]) -> Output {
+        self.run("check", &[["--rule", "6"].as_slice(), args].concat())
+    }
+
     pub fn run(&self, command: &str, args: &[&str]) -> Output {
         cli()
             .current_dir(&self.0)

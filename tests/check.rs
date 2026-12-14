@@ -16,8 +16,8 @@ fn config_order_and_output_formats() {
     fixture.write("cfg/z.rs", NESTED);
     fixture.write("cfg/check.json", r#"{"files":["z.rs","a.rs","z.rs"]}"#);
     let args = ["--config", "cfg/check.json"];
-    let human = fixture.run("check", &args);
-    let json = fixture.run("check", &[&args[..], &["--format", "json"]].concat());
+    let human = fixture.run_nesting_check(&args);
+    let json = fixture.run_nesting_check(&[&args[..], &["--format", "json"]].concat());
     assert_eq!(human.status.code(), Some(1));
     assert_eq!(json.status.code(), Some(1));
     let data: Vec<Value> = serde_json::from_slice(&json.stdout).unwrap();
@@ -25,7 +25,7 @@ fn config_order_and_output_formats() {
     assert!(data[0]["path"].as_str().unwrap().ends_with("a.rs"));
     assert!(data[1]["path"].as_str().unwrap().ends_with("z.rs"));
     let human = String::from_utf8(human.stdout).unwrap();
-    assert_eq!(human.lines().count(), data.len() + 1);
+    assert_eq!(human.lines().count(), data.len() + 3);
     assert!(human.lines().last().unwrap().ends_with("/issues/new"));
     for (line, item) in human.lines().zip(data) {
         let escaped_path = item["path"].as_str().unwrap().replace('\\', "\\\\");
@@ -46,7 +46,7 @@ fn invalid_input_has_execution_exit_code() {
         vec!["sample.rs", "--reason", "Standalone"],
         vec!["sample.rs", "--exempt", "LENGTH", "--reason", "  "],
     ] {
-        let output = fixture.run("check", &args);
+        let output = fixture.run_nesting_check(&args);
         assert_eq!(output.status.code(), Some(2));
         assert!(output.stdout.is_empty());
         assert!(!output.stderr.is_empty());
@@ -72,8 +72,8 @@ fn ci_merges_config_and_cli_inputs_in_stable_order() {
         "--format",
         "json",
     ];
-    let first = fixture.run("check", &args);
-    let second = fixture.run("check", &args);
+    let first = fixture.run_nesting_check(&args);
+    let second = fixture.run_nesting_check(&args);
     assert_eq!(first.status.code(), Some(1));
     assert_eq!(second.status.code(), Some(1));
     assert!(first.stderr.is_empty());
@@ -104,7 +104,7 @@ fn ci_can_distinguish_clean_json_from_an_execution_failure() {
     fixture.write("a-review.rs", NESTED);
     fixture.write("z-invalid.rs", [0xff]);
 
-    let clean = fixture.run("check", &["clean.rs", "--format", "json"]);
+    let clean = fixture.run_nesting_check(&["clean.rs", "--format", "json"]);
     assert_eq!(clean.status.code(), Some(0));
     assert!(clean.stderr.is_empty());
     assert_eq!(
@@ -112,10 +112,7 @@ fn ci_can_distinguish_clean_json_from_an_execution_failure() {
         serde_json::json!([])
     );
 
-    let failed = fixture.run(
-        "check",
-        &["a-review.rs", "z-invalid.rs", "--format", "json"],
-    );
+    let failed = fixture.run_nesting_check(&["a-review.rs", "z-invalid.rs", "--format", "json"]);
     assert_eq!(failed.status.code(), Some(2));
     assert!(
         failed.stdout.is_empty(),
@@ -135,17 +132,17 @@ fn filename_with_newline_cannot_forge_a_human_diagnostic() {
     let name = "real.rs\nforged.rs:1: review NESTING_DEPTH.rs";
     fixture.write(name, NESTED);
 
-    let json = fixture.run("check", &[name, "--format", "json"]);
+    let json = fixture.run_nesting_check(&[name, "--format", "json"]);
     assert_eq!(json.status.code(), Some(1));
     let data: Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(data[0]["path"], name);
 
-    let human = fixture.run("check", &[name]);
+    let human = fixture.run_nesting_check(&[name]);
     assert_eq!(human.status.code(), Some(1));
     let rendered = String::from_utf8(human.stdout).unwrap();
     assert_eq!(
         rendered.lines().count(),
-        2,
+        4,
         "ambiguous output: {rendered:?}"
     );
     assert!(rendered.contains("real.rs\\nforged.rs"));
@@ -155,19 +152,19 @@ fn filename_with_newline_cannot_forge_a_human_diagnostic() {
 fn clean_human_output_ends_with_plain_feedback_links_without_changing_json() {
     let fixture = Fixture::new("feedback-footer");
     fixture.write("clean.rs", "// short\n");
-    let human = fixture.run("check", &[]);
+    let human = fixture.run_nesting_check(&[]);
     assert_eq!(human.status.code(), Some(0));
     assert!(human.stderr.is_empty());
     assert!(!human.stdout.contains(&0x1b));
     let output = String::from_utf8(human.stdout).unwrap();
-    assert_eq!(output.lines().count(), 1);
+    assert_eq!(output.lines().count(), 3);
     assert!(output.contains("Repository: https://github.com/jcfangc/boring-linter"));
     assert!(
         output
             .trim_end()
             .ends_with("https://github.com/jcfangc/boring-linter/issues/new")
     );
-    let json = fixture.run("check", &["--format", "json"]);
+    let json = fixture.run_nesting_check(&["--format", "json"]);
     assert_eq!(json.stdout, b"[]\n");
 }
 
@@ -184,7 +181,7 @@ fn non_utf8_paths_fail_before_any_diagnostic_is_written() {
 
     for format in ["human", "json"] {
         // Git discovery must preserve the raw name until the path check rejects it.
-        let output = fixture.run("check", &["--format", format]);
+        let output = fixture.run_nesting_check(&["--format", format]);
         assert_eq!(output.status.code(), Some(2), "{format}");
         assert!(output.stdout.is_empty(), "{format}: {:?}", output.stdout);
         assert!(String::from_utf8_lossy(&output.stderr).contains("UTF-8"));
@@ -202,14 +199,51 @@ fn unsupported_source_encoding_is_not_miscounted() {
     let mut utf16_be = vec![0xfe, 0xff];
     utf16_be.extend(content.encode_utf16().flat_map(u16::to_be_bytes));
     fixture.write("utf16-be.py", utf16_be);
-    assert_eq!(fixture.run("check", &["utf8.rs"]).status.code(), Some(0));
+    assert_eq!(
+        fixture.run_nesting_check(&["utf8.rs"]).status.code(),
+        Some(0)
+    );
 
     for file in ["utf16-le.rs", "utf16-be.py"] {
         for format in ["human", "json"] {
-            let result = fixture.run("check", &[file, "--format", format]);
+            let result = fixture.run_nesting_check(&[file, "--format", format]);
             assert_eq!(result.status.code(), Some(2), "{file}, {format}");
             assert!(result.stdout.is_empty());
             assert!(String::from_utf8_lossy(&result.stderr).contains("UTF-8"));
         }
     }
+}
+
+#[test]
+fn default_check_runs_applicable_rules_together_and_summarizes_in_order() {
+    let fixture = Fixture::new("single-check-with-concurrent-rule-results");
+    fixture.write(
+        "sample.rs",
+        "fn f() { let pair = (3, 9); let values = Vec::new(); }",
+    );
+    let json = fixture.run("check", &["--format", "json"]);
+    assert_eq!(json.status.code(), Some(1), "{json:?}");
+    let findings: Vec<Value> = serde_json::from_slice(&json.stdout).unwrap();
+    for rule in [22, 24, 26] {
+        assert!(
+            findings
+                .iter()
+                .any(|finding| finding["rule_number"] == rule)
+        );
+    }
+    assert!(!findings.iter().any(|finding| finding["rule_number"] == 6));
+
+    let human = fixture.run("check", &[]);
+    let output = String::from_utf8(human.stdout).unwrap();
+    assert!(
+        output
+            .lines()
+            .any(|line| line.starts_with("[22]") && line.ends_with("warning"))
+    );
+    assert!(
+        output
+            .lines()
+            .any(|line| line.starts_with("[10]") && line.ends_with("ok"))
+    );
+    assert!(output.contains("Summary:"));
 }

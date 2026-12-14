@@ -174,6 +174,9 @@ enum Command {
         /// Read changed source blobs from the Git index.
         #[arg(long)]
         staged: bool,
+        /// Run only the selected built-in source rule numbers.
+        #[arg(long = "rule", value_delimiter = ',')]
+        rules: Vec<u16>,
         #[arg(long)]
         config: Option<PathBuf>,
         #[arg(long, value_enum, default_value = "human")]
@@ -214,9 +217,18 @@ fn human_text(text: &str, escape_backslash: bool) -> String {
 }
 
 fn render(
+    out: io::StdoutLock<'_>,
+    format: Format,
+    diagnostics: &[Diagnostic<'_>],
+) -> io::Result<()> {
+    render_with_rules(out, format, diagnostics, &[])
+}
+
+fn render_with_rules(
     mut out: io::StdoutLock<'_>,
     format: Format,
     diagnostics: &[Diagnostic<'_>],
+    numbers: &[u16],
 ) -> io::Result<()> {
     match format {
         Format::Json => {
@@ -265,6 +277,34 @@ fn render(
                 && std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty())
                 && std::env::var_os("TERM")
                     .is_some_and(|value| value != "dumb" && !value.is_empty());
+            if !numbers.is_empty() {
+                let mut warned = 0;
+                let mut passed = 0;
+                for &number in numbers {
+                    let Some(rule) = rules::by_number(number) else {
+                        continue;
+                    };
+                    let warning = diagnostics.iter().any(|item| {
+                        item.rule == rule.code
+                            && !matches!(item.severity, boring_linter::Severity::Exempt)
+                    });
+                    let status = if warning {
+                        warned += 1;
+                        "warning"
+                    } else {
+                        passed += 1;
+                        "ok"
+                    };
+                    write!(out, "[{number}] {} ", rule.title)?;
+                    if color {
+                        let ink = if warning { 33 } else { 32 };
+                        writeln!(out, "\x1b[{ink}m{status}\x1b[0m")?;
+                    } else {
+                        writeln!(out, "{status}")?;
+                    }
+                }
+                writeln!(out, "Summary: {passed} passed, {warned} with warnings")?;
+            }
             if color {
                 writeln!(out, "\x1b[37m{footer}\x1b[0m")
             } else {
@@ -360,9 +400,10 @@ fn run(command: Command) -> io::Result<bool> {
         Command::Check {
             files,
             staged,
+            rules,
             config,
             format,
-        } => run_check(files, config, format, staged),
+        } => run_check(files, config, format, staged, &rules),
     }
 }
 

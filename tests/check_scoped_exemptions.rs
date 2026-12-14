@@ -32,7 +32,7 @@ fn scoped_exemptions_choose_the_most_specific_match() {
     }
     let from_nested = cli()
         .current_dir(directory.join("src/deep"))
-        .args(["check", "--format", "json"])
+        .args(["check", "--rule", "6", "--format", "json"])
         .output()
         .unwrap();
     assert_eq!(from_nested.status.code(), Some(1), "{from_nested:?}");
@@ -56,7 +56,7 @@ fn scoped_exemptions_choose_the_most_specific_match() {
     );
     assert!(fixture.run("check-nesting", &[]).status.success());
     fs::remove_file(directory.join("boring.lock")).unwrap();
-    assert_eq!(fixture.run("check", &[]).status.code(), Some(1));
+    assert_eq!(fixture.run_nesting_check(&[]).status.code(), Some(1));
     drop(fixture);
     assert!(!directory.exists());
 }
@@ -114,7 +114,7 @@ fn fingerprints_bind_scope_and_repository_rules_reject_file_exemptions() {
     assert_eq!(records[0]["fingerprint"], fingerprint);
     records[0]["scope"] = serde_json::json!({"kind": "repository"});
     fixture.write("boring.lock", serde_json::to_vec(&records).unwrap());
-    let result = fixture.run("check", &["--format", "json"]);
+    let result = fixture.run_nesting_check(&["--format", "json"]);
     assert_eq!(result.status.code(), Some(1), "{result:?}");
     let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
     assert!(
@@ -178,15 +178,18 @@ fn staged_check_uses_the_index_version_of_the_exemption() {
             .status
             .success()
     );
-    assert!(fixture.run("check", &[]).status.success());
-    assert_eq!(fixture.run("check", &["--staged"]).status.code(), Some(1));
+    assert!(fixture.run_nesting_check(&[]).status.success());
+    assert_eq!(
+        fixture.run_nesting_check(&["--staged"]).status.code(),
+        Some(1)
+    );
     git_add("boring.lock");
     fixture.write("boring.lock", "invalid worktree lock");
-    let staged = fixture.run("check", &["--staged", "--format", "json"]);
+    let staged = fixture.run_nesting_check(&["--staged", "--format", "json"]);
     assert!(staged.status.success(), "{staged:?}");
     let findings: Vec<Value> = serde_json::from_slice(&staged.stdout).unwrap();
     assert_eq!(findings[0]["exemption_reason"], "Staged adapter");
-    assert_eq!(fixture.run("check", &[]).status.code(), Some(2));
+    assert_eq!(fixture.run_nesting_check(&[]).status.code(), Some(2));
 
     // A directory pathspec can return one descendant, but it is not the lock blob.
     let lock = fixture.0.join("boring.lock");
@@ -200,7 +203,7 @@ fn staged_check_uses_the_index_version_of_the_exemption() {
     fs::create_dir(&lock).unwrap();
     fs::write(lock.join("nested"), valid_lock.stdout).unwrap();
     git_add("boring.lock");
-    let staged = fixture.run("check", &["--staged", "--format", "json"]);
+    let staged = fixture.run_nesting_check(&["--staged", "--format", "json"]);
     assert_eq!(staged.status.code(), Some(2), "{staged:?}");
     assert!(staged.stdout.is_empty());
 }

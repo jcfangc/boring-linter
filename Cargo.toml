@@ -1,6 +1,6 @@
 [package]
 name = "boring-linter"
-version = "0.3.2"
+version = "0.4.0"
 edition = "2024"
 
 [dependencies]
@@ -15,3 +15,7 @@ tempfile = "3"
 sha2 = "0.10"
 rustpython-ast = { version = "0.4.0", default-features = false, features = ["visitor"] }
 rustc_lexer = "0.1"
+
+[lints.clippy]
+excessive_nesting = "warn"
+needless_collect = "warn"
