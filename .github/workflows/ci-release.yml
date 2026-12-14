@@ -61,7 +61,7 @@ jobs:
         with:
           ref: ${{ needs.pin-version.outputs.source_sha }}
           path: release-source
-      - run: rustup toolchain install 1.92 --profile minimal
+      - run: rustup toolchain install 1.92 --profile minimal --component clippy
       - name: Prepare release verification environment
         working-directory: release-source
         run: |
