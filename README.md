@@ -15,7 +15,7 @@ JSON 配置示例。文件路径相对于配置所在目录，命令行路径相
 {"files":["src/main.rs","src/lib.rs"]}
 ```
 
-默认 `check` 解析所选 Rust/Python 源码并复核控制流嵌套。语法或编码错误会中止该次检查。
+默认 `check` 并发解析所选 Rust/Python 源码并运行适用的内置源码规则。语法或编码错误会中止该次检查。
 
 退出码为 0 时没有待复核诊断，1 表示有待复核诊断，2 表示参数、配置或 I/O 失败。JSON 模式将诊断数组写到 stdout，执行错误写到 stderr。人读诊断转义路径中的控制字符，保证每条诊断只占一行。人读结果末尾附仓库和反馈链接，支持颜色的终端用浅灰色，重定向或设置 `NO_COLOR` 时使用纯文本。JSON 不带页脚。
 
@@ -50,7 +50,7 @@ installer=$(printf 'Authorization: Bearer %s\n' "$(gh auth token)" | curl -fsSL 
 
 脚本校验发布包并安装到 `~/.local/bin/boring-linter`。可通过
 `BORING_LINTER_VERSION=v0.1.1` 指定版本，通过 `BORING_LINTER_INSTALL_DIR`
-指定安装目录。进入要检查的 Git 工作树后运行 `~/.local/bin/boring-linter check`。
+指定安装目录。安装脚本也会提供 `boring` 短命令，已有同名命令时保留它。进入 Git 工作树后运行 `boring check`。
 手动安装时，从 [GitHub Releases](https://github.com/jcfangc/boring-linter/releases)
 下载压缩包和 SHA256SUMS，再运行 `sha256sum --check SHA256SUMS`。
 
@@ -105,6 +105,14 @@ PascalCase 类型定义，转成 snake_case 后与文件名后缀一致。例如
 `--max-depth` 默认为 2。检查在超过门槛的控制结构处报告。Rust 的 `else if` 和 Python 的
 `elif` 都与前一条件处于同一层。新函数重新计数。Python 的 `try` 和 `with` 保持当前深度，
 Python 表达式和 Rust 宏展开由当前语法检查范围留给人工审查。
+
+### 全仓检查
+
+`boring check` 并发执行适用的内置源码规则，按规则号汇总结果。退出 0 表示通过，1 表示仍有诊断，2 表示执行错误。`--format json` 保留诊断数组。需要复现单条规则时用 `--rule 22`，需要只读 Git 索引时用 `--staged`。
+
+项目判断类规则及需要特定输入的检查，例如 SQLx 工作区、工程脚本或 reviewer 决策，仍由项目显式选择适用范围。嵌套深度交给 Clippy 和 Ruff。原有子命令及 `check --rule 6` 可用于兼容旧用法。
+
+本仓库启用 Clippy 的 `excessive_nesting`、`needless_collect` 及 Ruff 的 `PLR1702`、`C419`。CI 在临时项目中用正常样例和反例验收配置。只接受指定行上匹配的诊断，编译和启动失败会报错。规则 24、25 继续检查源码中显式的物化与循环分支，行内理由可以记录为何需要保留该做法。
 
 ### 循环、物化与匿名元组
 
@@ -163,7 +171,7 @@ python3 -m venv .venv
 .venv/bin/python scripts/check.py
 ```
 
-本仓库的 `pre-commit` 钩子用当前 checkout 构建的 boring-linter 检查暂存源码和暂存的 `boring.lock`。`pre-push` 钩子继续运行完整回归。启用这两个钩子：
+本仓库的 `pre-commit` 钩子用当前 checkout 构建的 boring-linter 扫描整个工作树。随后按仓库配置运行 Ruff 和 Clippy。现有复核诊断先作为提醒，执行错误会阻止提交。请把 Ruff 放在 PATH 中，或设置 `BORING_LINTER_CHECK_RUFF`。`pre-push` 钩子继续运行完整回归。启用这两个钩子：
 
 ```sh
 git config --local core.hooksPath .githooks

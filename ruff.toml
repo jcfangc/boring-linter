@@ -1,0 +1,8 @@
+preview = true
+exclude = ["target"]
+
+[lint]
+select = ["PLR1702", "C419"]
+
+[lint.pylint]
+max-nested-blocks = 2

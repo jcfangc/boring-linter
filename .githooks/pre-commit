@@ -1,2 +1,12 @@
 #!/bin/sh
-exec cargo run --locked --quiet -- check --staged
+# Findings are visible during adoption. Execution failures still stop commits.
+cargo run --locked --quiet -- check
+status=$?
+case "$status" in
+    0) ;;
+    1) printf '%s\n' 'boring: review the warnings above.' >&2 ;;
+    *) exit "$status" ;;
+esac
+ruff_executable=${BORING_LINTER_CHECK_RUFF:-ruff}
+"$ruff_executable" check --exit-zero . || exit $?
+exec cargo clippy --locked --all-targets

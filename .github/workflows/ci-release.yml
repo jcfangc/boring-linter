@@ -83,6 +83,7 @@ jobs:
           installer=$(printf 'Authorization: Bearer %s\n' "$(gh auth token)" | curl -fsSL -H @- -H 'Accept: application/vnd.github.raw+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/contents/scripts/install.sh?ref=$GITHUB_SHA")
           bash -c "$installer"
           "$BORING_LINTER_INSTALL_DIR/boring-linter" --version
+          "$BORING_LINTER_INSTALL_DIR/boring" --version
       - name: Verify native Python tools against the installed linter
         working-directory: release-source
         env:

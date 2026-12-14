@@ -11,7 +11,7 @@ use tempfile::NamedTempFile;
 use crate::rules::{
     ExemptionPolicy, ExemptionScope, LEGACY, RULES, Rule, by_code, by_number, is_repo_path,
 };
-use crate::{Format, render};
+use crate::{Format, render, render_with_rules};
 
 #[derive(Args)]
 pub(crate) struct ReviewWorkflowArgs {
@@ -211,7 +211,17 @@ pub(crate) fn render_source(
     root: Option<&Path>,
 ) -> io::Result<bool> {
     let records = root.map(read_exemptions).transpose()?.unwrap_or_default();
-    render_findings(format, findings, base, root, &records)
+    render_findings(format, findings, base, root, &records, &[])
+}
+
+pub(crate) fn render_worktree_check(
+    format: Format,
+    findings: Vec<Diagnostic<'_>>,
+    root: &Path,
+    numbers: &[u16],
+) -> io::Result<bool> {
+    let records = read_exemptions(root)?;
+    render_findings(format, findings, root, Some(root), &records, numbers)
 }
 
 pub(crate) fn render_staged(
@@ -219,6 +229,7 @@ pub(crate) fn render_staged(
     findings: Vec<Diagnostic<'_>>,
     root: &Path,
     index: &StagedFiles,
+    numbers: &[u16],
 ) -> io::Result<bool> {
     let records = index
         .read_regular_file(root, Path::new("boring.lock"))?
@@ -226,7 +237,7 @@ pub(crate) fn render_staged(
         .map(parse_exemptions)
         .transpose()?
         .unwrap_or_default();
-    render_findings(format, findings, root, Some(root), &records)
+    render_findings(format, findings, root, Some(root), &records, numbers)
 }
 
 fn render_findings(
@@ -235,6 +246,7 @@ fn render_findings(
     base: &Path,
     root: Option<&Path>,
     records: &[Exemption],
+    numbers: &[u16],
 ) -> io::Result<bool> {
     // Hash each lock entry once, independent of the number of diagnostics.
     let active: Vec<_> = records
@@ -250,7 +262,7 @@ fn render_findings(
         .into_iter()
         .map(|finding| apply_exemption(finding, &active, base, root))
         .collect();
-    render(io::stdout().lock(), format, &findings)?;
+    render_with_rules(io::stdout().lock(), format, &findings, numbers)?;
     Ok(findings
         .iter()
         .any(|finding| !matches!(finding.severity, Severity::Exempt)))

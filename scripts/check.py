@@ -53,13 +53,24 @@ def native_python_checks(
             )
         scripts = [
             "scripts/check.py",
+            "scripts/check_native_policy.py",
             "scripts/publish_version.py",
             "scripts/test_publish_version.py",
+            "scripts/test_check_native_policy.py",
         ]
         subprocess.run(
             [ruff, "format", "--check", *scripts], cwd=root, env=env, check=True
         )
         subprocess.run([pyright, *scripts], cwd=root, env=env, check=True)
+        subprocess.run(
+            [sys.executable, "scripts/check_native_policy.py", "--ruff", ruff],
+            cwd=root,
+            env=env,
+            check=True,
+        )
+        subprocess.run(
+            [ruff, "check", "--exit-zero", *scripts], cwd=root, env=env, check=True
+        )
         subprocess.run(
             [
                 "cargo",
@@ -95,7 +106,19 @@ def main() -> None:
         for command in (
             ["cargo", "fmt", "--check"],
             ["cargo", "test", "--locked"],
-            ["cargo", "clippy", "--locked", "--all-targets", "--", "-D", "warnings"],
+            [
+                "cargo",
+                "clippy",
+                "--locked",
+                "--all-targets",
+                "--",
+                "-D",
+                "warnings",
+                "--force-warn",
+                "clippy::excessive_nesting",
+                "--force-warn",
+                "clippy::needless_collect",
+            ],
             [
                 sys.executable,
                 "-m",
