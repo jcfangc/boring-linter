@@ -27,7 +27,7 @@ boring-linter 只检查能从源码 AST 直接得到、且足以支撑诊断的�
 | 06 [逻辑嵌套与文件长度](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L58) | 委托嵌套检查 | 项目使用 Clippy 和 Ruff；[正反例验收](scripts/check_native_policy.py)检查启用后的诊断位置。 | 接受原生块计数方式。规则 6 仍可显式调用。 |
 | 07 [循环与内存性能](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L70) | 复核循环内分支和显式物化 | `boring check` 并发运行源码检查。项目另外启用 Clippy `needless_collect` 和 Ruff `C419`。规则 24 提示可识别的容器构造与物化调用，规则 25 提示循环体内的分支。[回归项目](tests/check_source_reasons.rs) | Rust 和 Python 按源码形状识别。自定义容器、封装后的缓冲及真实资源上界需要独立证据。可用行内理由或锁文件豁免。 |
 | 08 [具名结果与 DTO](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L76) | 复核匿名元组 | **已发布** `check-tuples`，规则 26 提示 Rust/Python 源码中可见的匿名元组构造、类型和解构。原有返回值专项命令仍可用。[回归项目](tests/check_source_reasons.rs) | 优先使用具名类型。外部接口要求使用元组时可写行内理由或记录锁文件豁免。 |
-| 09 [强类型与数据边界](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L80) | 复核显式类型逃逸 | 规则 10 在 Rust 类型位置匹配 `std::any::Any` 或 `core::any::Any`。规则 11 在选定 Python 文件调用 Ruff ANN401。 | Rust 导入别名和宏展开、Python 注解之外的逃逸，以及运行时验证由项目取证。 |
+| 09 [强类型与数据边界](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L80) | 验证原生工具限制显式类型逃逸 | `boring check` 通过临时正反例验证 Clippy `disallowed_types` 和 Ruff `ANN401`。 | 数据边界的运行时验证由项目取证。 |
 | 10 [通用目录职责](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L90) | 由项目验收目录职责 | v0.3.2 没有目录职责检查。 | 用项目结构、依赖信息和 diff 判断职责归属。 |
 | 11 [测试](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L94) | 由项目验收测试框架和执行 | v0.3.2 没有 pytest 收集检查。 | 直接运行 pytest 与 Hypothesis，用测试结果确认实际执行。 |
 | 12 [工程自动化脚本](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L98) | 核对工程入口、脚本类型、命令失败传播、资源清理及入口复用 | **已发布** `check-python-scripts` 复用 Ruff 核对标注、缺少 `check` 的子进程调用及部分文件上下文。本地候选将格式和类型检查移交给 Ruff 与 Pyright 原生命令。发布脚本在 CI 中自检。[PR #24](https://github.com/jcfangc/boring-linter/pull/24) 本地、可选 Hook 与 CI 共用 `scripts/check.py`。[PR #37](https://github.com/jcfangc/boring-linter/pull/37) | 继续只覆盖明确选定的工程脚本。显式 `check=False` 的失败传播与例外见 [issue #34](https://github.com/jcfangc/boring-linter/issues/34)。临时目录与外部资源清理仍需验证。Hook 可选启用，检查当前工作树。 |
@@ -77,7 +77,7 @@ boring-linter 只检查能从源码 AST 直接得到、且足以支撑诊断的�
 | 06 · 嵌套与长度 | [`check.rs`](tests/check.rs), [`check_nesting.rs`](tests/check_nesting.rs) | 分语言嵌套深度与文件选取 |
 | 07、08 · 循环与元组 | [`check_source_reasons.rs`](tests/check_source_reasons.rs) | 物化、循环分支、匿名元组，以及行内理由与锁文件豁免的优先顺序 |
 | 08 · 具名结果 | [`check_rust_results.rs`](tests/check_rust_results.rs), [`check_python_results.rs`](tests/check_python_results.rs) | 位置载荷、错误通道、变长元组、Rust trait 声明和 Python 类方法 |
-| 09 · 强类型 | [`check_python_types.rs`](tests/check_python_types.rs), [`check_rust_types.rs`](tests/check_rust_types.rs) | Python 显式 Any，Rust 显式标准 Any 路径；Ruff 跨批合并与后批失败 |
+| 09 · 强类型 | [原生探针](scripts/check_native_policy.py)、[Rust 回归](tests/check_rust_types.rs)、[Python 回归](tests/check_python_types.rs) | 导入别名、泛型约束、字符串注解、同名类型、规则未生效 |
 | 12 · 工程脚本 | [`check_python_scripts.rs`](tests/check_python_scripts.rs) | 标注、子进程、文件管理及 Ruff 跨批路径去重 |
 | 14 · Rust owner 布局 | [`check_rust_layout.rs`](tests/check_rust_layout.rs) | 可见 owner 类型、内联实现与测试模块 |
 | 15 · crate 顶层 | [`check_rust_single_domain.rs`](tests/check_rust_single_domain.rs) | 常规入口、自定义入口与符号链接成员路径 |

@@ -145,12 +145,14 @@ Rust 的具名 `const`、`static`、关联常量和枚举判别值无提示。�
 同一 `match` 中按解码后的值去重，默认至少 3 个不同值时提示，可用 `--min-values`
 调整。外部协议边界和业务枚举可能采用相同写法，是否需要具名类型由审查判断。
 
-### Rust 类型擦除复核
+### 强类型与数据边界
 
-`check-rust-types [FILES]...` 对类型表达式或 trait bound 中显式写出的 `std::any::Any`
-和 `core::any::Any` 给出 `RUST_ANY_TYPE` 复核提示。检查不解析重导出、类型别名
-或宏展开。是否处于类型擦除边界、值是否在使用前得到验证和收窄，由审查判断。
-
+`boring check` 在有对应项目配置的工作树中运行规则 10 和 11 的临时正反例。
+Rust 使用 Cargo 清单里的 Clippy lint 级别和项目的 `clippy.toml`，检查是否限制标准库 `Any`。
+Python 使用 Ruff 从仓库根目录加载的配置，验证 `ANN401`。
+探针需要 Python 3.11 或更新版本以及对应的原生工具。
+用 `--rule 10` 或 `--rule 11` 可显式运行探针，`--staged` 仅运行可从索引验证的检查。
+项目源码里的发现由 Clippy、Ruff 的正常运行报告。
 
 ### 意图注释
 

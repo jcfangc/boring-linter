@@ -2,7 +2,7 @@ preview = true
 exclude = ["target"]
 
 [lint]
-select = ["PLR1702", "C419"]
+select = ["PLR1702", "C419", "ANN401"]
 
 [lint.pylint]
 max-nested-blocks = 2

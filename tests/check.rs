@@ -243,7 +243,7 @@ fn default_check_runs_applicable_rules_together_and_summarizes_in_order() {
     assert!(
         output
             .lines()
-            .any(|line| line.starts_with("[10]") && line.ends_with("ok"))
+            .any(|line| line.starts_with("[26]") && line.ends_with("warning"))
     );
     assert!(output.contains("Summary:"));
 }
