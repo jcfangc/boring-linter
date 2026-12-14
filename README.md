@@ -163,7 +163,7 @@ python3 -m venv .venv
 .venv/bin/python scripts/check.py
 ```
 
-如需在推送前检查当前工作树，可在本仓库启用自带 Hook。已有自定义 Hook 时，可在自己的 Hook 中调用同一个 Python 入口。
+本仓库的 `pre-commit` 钩子用当前 checkout 构建的 boring-linter 检查暂存源码和暂存的 `boring.lock`。`pre-push` 钩子继续运行完整回归。启用这两个钩子：
 
 ```sh
 git config --local core.hooksPath .githooks
