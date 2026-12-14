@@ -1,7 +1,7 @@
-mod lab_for_cli;
+mod test_support_for_cli;
 
-use lab_for_cli::Fixture;
 use serde_json::Value;
+use test_support_for_cli::Fixture;
 
 #[test]
 fn rust_else_if_and_nested_function_keep_separate_depths() {

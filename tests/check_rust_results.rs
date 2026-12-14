@@ -1,7 +1,7 @@
-mod lab_for_cli;
+mod test_support_for_cli;
 
-use lab_for_cli::Fixture;
 use serde_json::Value;
+use test_support_for_cli::Fixture;
 
 #[test]
 fn reports_tuple_payloads_without_reporting_the_error_channel() {

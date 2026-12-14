@@ -1,7 +1,7 @@
-mod lab_for_cli;
+mod test_support_for_cli;
 
-use lab_for_cli::Fixture;
 use serde_json::Value;
+use test_support_for_cli::Fixture;
 
 #[test]
 fn reviews_string_match_inside_nested_python_suites() {
