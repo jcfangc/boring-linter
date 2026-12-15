@@ -42,7 +42,7 @@ pub(crate) fn run_check(
     for &number in rules {
         if matches!(
             number,
-            10 | 11 | 27 | 28 | 29 | SCRIPT_RATIO_NUMBER | 31..=43
+            10 | 11 | 27 | 28 | 29 | SCRIPT_RATIO_NUMBER | 31..=44
         ) && !staged
         {
             continue;
@@ -133,8 +133,12 @@ pub(crate) fn run_check(
             remedy: "Resolve the named owner and declare the module at the indicated location.",
             exemption_reason: None,
         }));
-        if review_properties {
-            let rule = crate::rules::by_number(28).unwrap();
+        let review_test_placement = rules.contains(&44) || (rules.is_empty() && check_ownership);
+        for (number, enabled) in [(28, review_properties), (44, review_test_placement)] {
+            if !enabled {
+                continue;
+            }
+            let rule = crate::rules::by_number(number).unwrap();
             numbers.push(rule.number);
             diagnostics.push(Diagnostic {
                 rule: rule.code,

@@ -46,7 +46,7 @@ struct Module {
     path: PathBuf,
     line: usize,
     names: BTreeSet<String>,
-    docs: Vec<String>,
+    grouping_docs: Option<Result<bool, String>>,
     types: BTreeSet<String>,
     may_generate_items: bool,
     implementations: Vec<(usize, Vec<Definition>)>,
@@ -129,13 +129,21 @@ impl CrateModules {
         }
         let id = self.modules.len();
         let uri = file_uri(path);
+        let grouping_docs = name
+            .strip_prefix("funcs_for_")
+            .map(|suffix| (suffix, true))
+            .or_else(|| {
+                name.strip_prefix("impls_for_")
+                    .map(|suffix| (suffix, false))
+            })
+            .map(|(suffix, functions)| check_grouping_docs(attrs, suffix, functions));
         let mut module = Module {
             name,
             parent,
             path: path.to_owned(),
             line,
             names: BTreeSet::new(),
-            docs: attrs.iter().filter_map(inner_doc).collect(),
+            grouping_docs,
             types: BTreeSet::new(),
             may_generate_items: items
                 .iter()
@@ -260,7 +268,7 @@ impl CrateModules {
                     ancestors.iter().find_map(|ancestor| {
                         let module = &self.modules[*ancestor];
                         let expected = module.name.strip_prefix("impls_for_")?;
-                        (expected != owner.name).then(|| format!(
+                        (matches!(module.grouping_docs, Some(Ok(false))) && expected != owner.name).then(|| format!(
                             "{} declares impls for {expected:?}, but this impl has Self type {:?}.",
                             module.name, owner.name
                         ))
@@ -315,17 +323,19 @@ impl CrateModules {
             return (!module.types.contains(suffix) && !module.may_generate_items)
                 .then(|| format!("Declare type {suffix:?} in its owner module."));
         }
-        if prefix == "funcs_for_" {
-            match check_function_docs(&module.docs, suffix) {
-                Ok(true) => return None,
-                Ok(false) => {}
-                Err(cause) => return Some(cause),
-            }
+        match &module.grouping_docs {
+            Some(Ok(true)) => return None,
+            Some(Err(cause)) => return Some(cause.clone()),
+            _ => {}
         }
         let Some(owner) = self.resolve_owner(id, suffix) else {
-            return Some(format!(
-                "The declared owner {suffix:?} is missing or ambiguous."
-            ));
+            return Some(if prefix == "impls_for_" {
+                format!(
+                    "The declared owner {suffix:?} is missing or ambiguous. For a theme, document `theme: {suffix}` and explain why these impls belong together."
+                )
+            } else {
+                format!("The declared owner {suffix:?} is missing or ambiguous.")
+            });
         };
         let valid = module.parent == Some(owner)
             || (prefix == "impls_for_" && self.ancestors(id).contains(&owner));
@@ -392,7 +402,12 @@ fn inner_doc(attribute: &syn::Attribute) -> Option<String> {
     Some(text.value())
 }
 
-fn check_function_docs(docs: &[String], suffix: &str) -> Result<bool, String> {
+fn check_grouping_docs(
+    attrs: &[syn::Attribute],
+    suffix: &str,
+    functions: bool,
+) -> Result<bool, String> {
+    let docs: Vec<_> = attrs.iter().filter_map(inner_doc).collect();
     let mut theme = None;
     let mut explanation = false;
     for line in docs.iter().flat_map(|doc| doc.lines()).map(str::trim) {
@@ -410,7 +425,16 @@ fn check_function_docs(docs: &[String], suffix: &str) -> Result<bool, String> {
         }
     }
     if !explanation {
-        return Err("Add inner module docs explaining why these functions belong together.".into());
+        if functions {
+            return Err(
+                "Add inner module docs explaining why these functions belong together.".into(),
+            );
+        }
+        if theme.is_some() {
+            return Err(
+                "Add inner module docs explaining why these impls belong to this theme.".into(),
+            );
+        }
     }
     Ok(theme.is_some())
 }

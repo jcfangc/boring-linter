@@ -36,8 +36,8 @@ boring-linter 只检查能从源码 AST 直接得到、且足以支撑诊断的�
 
 | 上游条款 | 待办 | 已完成或现有证据 | 我的决策 |
 | --- | --- | --- | --- |
-| 13 [总原则](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L109) | 总则 | 第 14、15 条有可直接观察的模块形状。 | 职责边界与调用组织由项目审查。 |
-| 14 [文件与模块命名](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L115) | 源码检查 | `check-rust-layout` 比较可见 owner 类型名并识别内联测试和实现模块。 | 外部模块路径、复杂条件、宏及专属 helper 由 Rust 工具链和项目判断。 |
+| 13 [总原则](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L109) | 总则 | 第 10 条的规则 27 已核对可观察的 Rust 模块归属。 | 职责边界与调用组织由项目审查。 |
+| 14 [文件与模块命名](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L115) | 源码检查 | `check-rust-layout` 比较可见 owner 类型名并识别内联测试和实现模块。 | 规则 27 支持带主题说明的 `impls_for_`，通过 rust-analyzer 核对 `Self` 类型归属。测试辅助沿用 `test_support_for_`。规则 44 提醒项目明确对外验收、端到端测试和专属单测的放置约定。 |
 | 15 [crate 顶层](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L131) | 源码检查 | `check-rust-single-domain` 读取入口中的直接 `domain_*` 模块声明。 | Cargo 负责定位源码，仓库显式选择适用包。领域数量和共享类型归属需项目判断。 |
 | 16 [Rust 个人偏好](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L139) | 由原生工具与项目验收 | 本地候选移除 proptest 依赖检查。 | 用 Cargo 运行性质测试和文档 lint。性能以基准取证。 |
 
