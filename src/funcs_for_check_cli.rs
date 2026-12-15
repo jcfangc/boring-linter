@@ -36,7 +36,7 @@ pub(crate) fn run_check(
     }
     let selectors = restrict.then_some(files.as_slice());
     for &number in rules {
-        if matches!(number, 10 | 11) && !staged {
+        if matches!(number, 10 | 11 | 27 | 28 | 29) && !staged {
             continue;
         }
         if !CHECKS.iter().any(|check| check.rules.contains(&number)) {
@@ -66,7 +66,20 @@ pub(crate) fn run_check(
     } else {
         let worktree = Worktree::discover(selectors)?;
         let paths: Vec<_> = worktree.sources.iter().map(PathBuf::as_path).collect();
-        let (mut diagnostics, native) = std::thread::scope(|scope| {
+        if rules.contains(&29) {
+            run_pytest(&worktree.root)?;
+        }
+        let review_properties = rules.contains(&28)
+            || (rules.is_empty()
+                && worktree.root.join("pyproject.toml").is_file()
+                && paths
+                    .iter()
+                    .any(|path| path.extension().is_some_and(|extension| extension == "py")));
+        let check_ownership = rules.contains(&27)
+            || (rules.is_empty() && rust::can_check_owner_modules(&worktree.root, &paths));
+        let (mut diagnostics, native, ownership) = std::thread::scope(|scope| {
+            let ownership = check_ownership
+                .then(|| scope.spawn(|| rust::check_owner_modules(&worktree.root, &paths)));
             let probe = scope.spawn(|| native_type_policy(&worktree.root, &paths, rules));
             let diagnostics = scan_sources(&paths, rules, |position| {
                 let full_path = worktree.root.join(paths[position]);
@@ -78,6 +91,13 @@ pub(crate) fn run_check(
                 probe
                     .join()
                     .map_err(|_| io::Error::other("native policy worker panicked"))?,
+                ownership
+                    .map(|worker| {
+                        worker
+                            .join()
+                            .map_err(|_| io::Error::other("module ownership worker panicked"))?
+                    })
+                    .transpose(),
             ))
         })?;
         let mut numbers = applicable_rules(&paths, rules);
@@ -85,10 +105,63 @@ pub(crate) fn run_check(
             numbers.push(number);
             diagnostics.extend(finding);
         }
+        if check_ownership {
+            numbers.push(27);
+        }
+        let ownership = match ownership {
+            Ok(ownership) => ownership.unwrap_or_default(),
+            Err(error) => vec![rust::OwnerModuleFinding {
+                path: PathBuf::from("Cargo.toml"),
+                line: 1,
+                cause: format!("Cannot verify Rust module ownership: {error}"),
+            }],
+        };
+        diagnostics.extend(ownership.iter().map(|finding| Diagnostic {
+            rule: rust::OWNER_MODULE_DIAGNOSTIC,
+            path: &finding.path,
+            line: finding.line,
+            severity: Severity::Review,
+            cause: finding.cause.clone(),
+            remedy: "Resolve the named owner and declare the module at the indicated location.",
+            exemption_reason: None,
+        }));
+        if review_properties {
+            let rule = crate::rules::by_number(28).unwrap();
+            numbers.push(rule.number);
+            diagnostics.push(Diagnostic {
+                rule: rule.code,
+                path: Path::new("."),
+                line: 1,
+                severity: Severity::Review,
+                cause: rule.title.into(),
+                remedy: rule.requirements,
+                exemption_reason: None,
+            });
+        }
+        if rules.contains(&29) {
+            numbers.push(29);
+        }
         numbers.sort_unstable();
         diagnostics.sort_by(|a, b| (a.path, a.line, a.rule).cmp(&(b.path, b.line, b.rule)));
         render_worktree_check(format, diagnostics, &worktree.root, &numbers)
     }
+}
+
+fn run_pytest(root: &Path) -> io::Result<()> {
+    let output = Command::new("python3")
+        .current_dir(root)
+        .args(["-m", "pytest"])
+        .output()
+        .map_err(|error| io::Error::other(format!("Could not start python3 -m pytest: {error}")))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(io::Error::other(format!(
+        "python3 -m pytest failed ({}):\n{}{}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    )))
 }
 
 const NATIVE_POLICY_PROBE: &str = include_str!("../scripts/check_native_policy.py");

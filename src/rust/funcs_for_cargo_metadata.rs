@@ -35,6 +35,18 @@ pub(super) fn read_cargo_package(manifest: &Path) -> io::Result<CargoPackage> {
         .ok_or_else(|| io::Error::other("Select the Cargo.toml of a package."))
 }
 
+pub(super) fn cargo_target_paths(manifest: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut paths: Vec<_> = read_cargo_metadata(manifest)?
+        .packages
+        .into_iter()
+        .flat_map(|package| package.targets)
+        .map(|target| target.src_path)
+        .collect();
+    paths.sort();
+    paths.dedup();
+    Ok(paths)
+}
+
 fn read_cargo_metadata(manifest: &Path) -> io::Result<CargoMetadata> {
     let output = Command::new("cargo")
         .args([

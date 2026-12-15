@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - run: rustup toolchain install 1.92 --profile minimal --component rustfmt --component clippy
+      - run: rustup toolchain install 1.92 --profile minimal --component rustfmt --component clippy --component rust-analyzer --component rust-src
       - name: Prepare verification environment
         run: |
           python3 -m venv "$RUNNER_TEMP/linter-python-tests"
@@ -25,6 +25,9 @@ jobs:
         env:
           RUSTUP_TOOLCHAIN: '1.92'
         run: '"$RUNNER_TEMP/linter-python-tests/bin/python" scripts/check.py'
+
+      - name: Verify Rust module ownership against rust-analyzer
+        run: cargo +1.92 test --locked --test check_rust_owner_modules -- --ignored
 
   pin-version:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
