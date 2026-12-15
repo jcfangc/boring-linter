@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ExemptionPolicy {
     RepositoryOnly,
+    Unavailable,
     SourceScoped,
 }
 
@@ -14,6 +15,7 @@ impl ExemptionPolicy {
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::RepositoryOnly => "repository_only",
+            Self::Unavailable => "unavailable",
             Self::SourceScoped => "source_scoped",
         }
     }
@@ -43,8 +45,9 @@ impl ExemptionScope {
 
     pub(crate) fn validate(&self, policy: ExemptionPolicy) -> bool {
         let (_, path) = self.parts();
-        matches!(self, Self::Repository)
-            || (policy == ExemptionPolicy::SourceScoped && is_repo_path(path))
+        policy != ExemptionPolicy::Unavailable
+            && (matches!(self, Self::Repository)
+                || (policy == ExemptionPolicy::SourceScoped && is_repo_path(path)))
     }
 
     pub(crate) fn rank(&self, path: &Path) -> Option<(u8, usize)> {
@@ -368,6 +371,33 @@ pub(crate) const RULES: &[Rule] = &[
             include_str!("rust/funcs_for_source_reasons.rs"),
             include_str!("python/funcs_for_source_reasons.rs"),
         ],
+    },
+    Rule {
+        number: 27,
+        code: boring_linter::rust::OWNER_MODULE_DIAGNOSTIC,
+        title: "Rust module ownership",
+        requirements: "Check named type, implementation, function, test and test-support modules against their declared Rust owners.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[
+            include_str!("rust/funcs_for_owner_modules.rs"),
+            include_str!("rust/funcs_for_analyzer.rs"),
+        ],
+    },
+    Rule {
+        number: 28,
+        code: "PYTHON_PROPERTY_TEST_REVIEW",
+        title: "Python property test review",
+        requirements: "Decide which invariants need property tests and use Hypothesis where needed. Record the decision with exempt 28 --repository --reason.",
+        policy: ExemptionPolicy::RepositoryOnly,
+        detector: &[],
+    },
+    Rule {
+        number: 29,
+        code: "PYTEST_RUN",
+        title: "Pytest execution",
+        requirements: "Run the project's Python test suite with python3 -m pytest.",
+        policy: ExemptionPolicy::Unavailable,
+        detector: &[include_str!("funcs_for_check_cli.rs")],
     },
 ];
 

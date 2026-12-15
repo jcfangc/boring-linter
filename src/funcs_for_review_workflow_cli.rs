@@ -107,9 +107,9 @@ fn select_rule(number: u16) -> io::Result<&'static Rule> {
 pub(crate) fn run_review_workflow(args: ReviewWorkflowArgs) -> io::Result<bool> {
     let root = Worktree::root()?;
     let rule = select_rule(args.exempt.or(args.rule).unwrap_or(1))?;
-    if rule.policy != ExemptionPolicy::RepositoryOnly {
+    if !matches!(rule.number, 1 | 3 | 4 | 28) {
         return Err(io::Error::other(
-            "Select a repository workflow rule (1, 3, or 4).",
+            "Select a repository workflow rule (1, 3, 4, or 28).",
         ));
     }
     let scope = ExemptionScope::Repository;
@@ -282,7 +282,9 @@ fn apply_exemption<'a>(
     let Ok(relative) = path.strip_prefix(root) else {
         return finding;
     };
-    if !is_repo_path(relative) {
+    if !(is_repo_path(relative)
+        || (rule.policy == ExemptionPolicy::RepositoryOnly && finding.path == Path::new(".")))
+    {
         return finding;
     }
     let exemption = active

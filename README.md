@@ -145,6 +145,22 @@ Rust 的具名 `const`、`static`、关联常量和枚举判别值无提示。�
 同一 `match` 中按解码后的值去重，默认至少 3 个不同值时提示，可用 `--min-values`
 调整。外部协议边界和业务枚举可能采用相同写法，是否需要具名类型由审查判断。
 
+### Rust 模块归属
+
+`boring check` 对仓库根目录有 `Cargo.toml` 的项目运行规则 27，也可显式运行
+`boring check --rule 27`。需要 Rust 工具链的 `rust-analyzer` 组件。检查用 Cargo
+提供的 target 入口遍历实际模块，通过 rust-analyzer 解析外部模块声明和 `impl` 的
+`Self` 类型。归属按 `mod` 声明计算。分析的是当前工作树，
+因此该规则不适用于 `--staged`。
+
+- `type_<名称>` 声明对应的类型。可解析到本 crate 的 `impl` 应放在类型所在模块或子模块。
+- `impls_for_<目标>`、`funcs_for_<目标>` 声明代码归属。函数模块放在目标模块下；
+  `funcs_for_` 模块用 `//!` 文档解释函数为何放在一起。按主题命名时，
+  如 `funcs_for_normalization`，加一行 `//! theme: normalization`，再另起一行写理由。
+  模块归属从 `mod` 声明读取。
+- `tests_for_<目标>` 和 `test_support_for_<目标>` 各声明一个目标，放在目标模块下。
+  有同名候选且无法唯一定位时给出警告。检查验证模块位置。
+
 ### 强类型与数据边界
 
 `boring check` 在有对应项目配置的工作树中运行规则 10 和 11 的临时正反例。
@@ -153,6 +169,15 @@ Python 使用 Ruff 从仓库根目录加载的配置，验证 `ANN401`。
 探针需要 Python 3.11 或更新版本以及对应的原生工具。
 用 `--rule 10` 或 `--rule 11` 可显式运行探针，`--staged` 仅运行可从索引验证的检查。
 项目源码里的发现由 Clippy、Ruff 的正常运行报告。
+
+### Python 测试
+
+有 `pyproject.toml` 和 Python 源码时，规则 28 提醒项目评估哪些不变量需要用
+Hypothesis 验证。确认后用 `boring exempt 28 --repository --reason '说明判断'` 保存理由。
+也可以用 `boring check --rule 28` 显式查看提醒。
+
+需要实际执行测试时，用 `boring check --rule 29`。它在仓库根目录调用当前环境的
+`python3 -m pytest`。收集或执行失败时保留 pytest 输出。规则 28 的理由不会豁免执行失败。
 
 ### 意图注释
 

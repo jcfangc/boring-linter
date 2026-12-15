@@ -27,3 +27,9 @@ pub use funcs_for_literals::review_literals;
 
 mod funcs_for_source_reasons;
 pub use funcs_for_source_reasons::review_source;
+
+mod funcs_for_analyzer;
+mod funcs_for_owner_modules;
+pub use funcs_for_owner_modules::{
+    OWNER_MODULE_DIAGNOSTIC, OwnerModuleFinding, can_check_owner_modules, check_owner_modules,
+};
