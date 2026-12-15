@@ -399,6 +399,14 @@ pub(crate) const RULES: &[Rule] = &[
         policy: ExemptionPolicy::Unavailable,
         detector: &[include_str!("funcs_for_check_cli.rs")],
     },
+    Rule {
+        number: crate::funcs_for_script_ratio::SCRIPT_RATIO_NUMBER,
+        code: crate::funcs_for_script_ratio::SCRIPT_RATIO,
+        title: "Shell share of tracked scripts",
+        requirements: "Keep Shell within the configured share of tracked Shell and Python code lines.",
+        policy: ExemptionPolicy::Unavailable,
+        detector: &[include_str!("funcs_for_script_ratio.rs")],
+    },
 ];
 
 // Frozen conversion from published alias-based lock formats.

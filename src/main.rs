@@ -26,6 +26,7 @@ use funcs_for_python_types_cli::run_python_types;
 
 mod funcs_for_check_cli;
 mod funcs_for_review_workflow_cli;
+mod funcs_for_script_ratio;
 mod rules;
 use funcs_for_review_workflow_cli::{
     ExemptArgs, ListRulesArgs, ReviewWorkflowArgs, list_rules, run_exempt, run_review_workflow,
@@ -179,6 +180,9 @@ enum Command {
         rules: Vec<u16>,
         #[arg(long)]
         config: Option<PathBuf>,
+        /// Maximum Shell share of tracked Shell and Python lines (0 to 100).
+        #[arg(long, value_parser = clap::value_parser!(u8).range(0..=100))]
+        max_shell_percent: Option<u8>,
         #[arg(long, value_enum, default_value = "human")]
         format: Format,
     },
@@ -332,7 +336,9 @@ fn run(command: Command) -> io::Result<bool> {
         Command::CheckReviewWorkflow(args) => run_review_workflow(args),
         Command::Rules(args) => list_rules(args),
         Command::Exempt(args) => run_exempt(args),
-        Command::CheckRustTypes { files, format } => run_check(files, None, format, false, &[10]),
+        Command::CheckRustTypes { files, format } => {
+            run_check(files, None, format, false, &[10], None)
+        }
         Command::CheckLoopUsage { files, format } => {
             funcs_for_source_checks_cli::run_source_review(
                 &files,
@@ -403,7 +409,8 @@ fn run(command: Command) -> io::Result<bool> {
             rules,
             config,
             format,
-        } => run_check(files, config, format, staged, &rules),
+            max_shell_percent,
+        } => run_check(files, config, format, staged, &rules, max_shell_percent),
     }
 }
 

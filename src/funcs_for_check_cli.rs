@@ -1,4 +1,5 @@
 use crate::funcs_for_review_workflow_cli::{render_staged, render_worktree_check};
+use crate::funcs_for_script_ratio::{SCRIPT_RATIO_NUMBER, check_script_ratio};
 use std::fs::{self, File};
 use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
@@ -10,33 +11,34 @@ use boring_linter::{Config, Diagnostic, Severity, python, rust};
 
 use crate::{Format, human_path, validate_file};
 
-fn configured_files(path: &Path) -> io::Result<Vec<PathBuf>> {
-    let config: Config = serde_json::from_reader(BufReader::new(File::open(path)?))?;
-    let base = path.parent().unwrap_or(Path::new(""));
-    Ok(config
-        .files
-        .into_iter()
-        .map(|file| base.join(file))
-        .collect())
-}
-
 pub(crate) fn run_check(
     mut files: Vec<PathBuf>,
     config: Option<PathBuf>,
     format: Format,
     staged: bool,
     rules: &[u16],
+    mut max_shell_percent: Option<u8>,
 ) -> io::Result<bool> {
-    let restrict = !files.is_empty() || config.is_some();
+    let mut restrict = !files.is_empty();
     if let Some(path) = config {
-        files.extend(
-            configured_files(&path)
-                .map_err(|err| io::Error::other(format!("{}: {err}", human_path(&path))))?,
-        );
+        let config: Config = serde_json::from_reader(BufReader::new(File::open(&path)?))
+            .map_err(|error| io::Error::other(format!("{}: {error}", human_path(&path))))?;
+        let base = path.parent().unwrap_or(Path::new(""));
+        if let Some(configured) = config.files {
+            restrict = true;
+            files.extend(configured.into_iter().map(|file| base.join(file)));
+        }
+        max_shell_percent = max_shell_percent.or(config.max_shell_percent);
+    }
+    let limit = max_shell_percent.unwrap_or(50);
+    if limit > 100 {
+        return Err(io::Error::other(
+            "max_shell_percent must be between 0 and 100",
+        ));
     }
     let selectors = restrict.then_some(files.as_slice());
     for &number in rules {
-        if matches!(number, 10 | 11 | 27 | 28 | 29) && !staged {
+        if matches!(number, 10 | 11 | 27 | 28 | 29 | SCRIPT_RATIO_NUMBER) && !staged {
             continue;
         }
         if !CHECKS.iter().any(|check| check.rules.contains(&number)) {
@@ -140,6 +142,15 @@ pub(crate) fn run_check(
         }
         if rules.contains(&29) {
             numbers.push(29);
+        }
+        if rules.contains(&SCRIPT_RATIO_NUMBER)
+            || rules.is_empty() && (!restrict || max_shell_percent.is_some())
+        {
+            let (applicable, finding) = check_script_ratio(&worktree.root, limit)?;
+            if applicable || rules.contains(&SCRIPT_RATIO_NUMBER) {
+                numbers.push(SCRIPT_RATIO_NUMBER);
+            }
+            diagnostics.extend(finding);
         }
         numbers.sort_unstable();
         diagnostics.sort_by(|a, b| (a.path, a.line, a.rule).cmp(&(b.path, b.line, b.rule)));

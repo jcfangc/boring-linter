@@ -47,6 +47,22 @@ pub(crate) fn git_path(bytes: &[u8]) -> io::Result<PathBuf> {
     Ok(OsString::from(str::from_utf8(bytes).map_err(io::Error::other)?).into())
 }
 
+/// List tracked files that still exist as regular files in the worktree.
+pub fn tracked_regular_files(root: &Path) -> io::Result<BTreeSet<PathBuf>> {
+    let entries = git(root, &["ls-files", "--cached", "-z"], &[])?;
+    let mut files = BTreeSet::new();
+    for entry in entries
+        .split(|byte| *byte == 0)
+        .filter(|entry| !entry.is_empty())
+    {
+        let path = git_path(entry)?;
+        if is_worktree_file(root, &path)? {
+            files.insert(path);
+        }
+    }
+    Ok(files)
+}
+
 pub fn is_source(path: &Path) -> bool {
     path.extension()
         .is_some_and(|suffix| suffix == "rs" || suffix == "py")
