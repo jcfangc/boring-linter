@@ -15,3 +15,6 @@ pub use funcs_for_literals::review_literals;
 
 mod funcs_for_source_reasons;
 pub use funcs_for_source_reasons::review_source;
+
+mod funcs_for_variable_annotations;
+pub use funcs_for_variable_annotations::review_variable_annotations;

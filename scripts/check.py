@@ -38,6 +38,8 @@ def native_python_checks(
             "check_python_types",
             "--test",
             "check_python_scripts",
+            "--test",
+            "check_engineering_scripts",
             "--",
             "--ignored",
         ],
