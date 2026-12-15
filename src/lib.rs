@@ -12,6 +12,7 @@ pub mod rust;
 pub struct Config {
     pub files: Option<Vec<PathBuf>>,
     pub max_shell_percent: Option<u8>,
+    pub crate_prefixes: Option<std::collections::BTreeMap<String, String>>,
 }
 
 #[derive(Serialize)]

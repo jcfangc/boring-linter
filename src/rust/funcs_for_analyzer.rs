@@ -98,13 +98,28 @@ impl Analyzer {
         method: &str,
     ) -> io::Result<Vec<Definition>> {
         let (line, character) = source_position(source, position);
-        let result = self.request(
+        self.locations(
             method,
             json!({
                 "textDocument": {"uri": file_uri(path)},
                 "position": {"line": line, "character": character}
             }),
-        )?;
+        )
+    }
+
+    pub(super) fn references(&mut self, definition: &Definition) -> io::Result<Vec<Definition>> {
+        self.locations(
+            "textDocument/references",
+            json!({
+                "textDocument": {"uri": definition.uri},
+                "position": {"line": definition.line, "character": definition.character},
+                "context": {"includeDeclaration": false}
+            }),
+        )
+    }
+
+    fn locations(&mut self, method: &str, params: Value) -> io::Result<Vec<Definition>> {
+        let result = self.request(method, params)?;
         let locations = match &result {
             Value::Array(items) => items.as_slice(),
             Value::Object(_) => std::slice::from_ref(&result),

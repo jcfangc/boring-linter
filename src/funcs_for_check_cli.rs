@@ -22,6 +22,7 @@ pub(crate) fn run_check(
     mut max_shell_percent: Option<u8>,
 ) -> io::Result<bool> {
     let mut restrict = !files.is_empty();
+    let mut crate_prefixes = None;
     if let Some(path) = config {
         let config: Config = serde_json::from_reader(BufReader::new(File::open(&path)?))
             .map_err(|error| io::Error::other(format!("{}: {error}", human_path(&path))))?;
@@ -31,6 +32,7 @@ pub(crate) fn run_check(
             files.extend(configured.into_iter().map(|file| base.join(file)));
         }
         max_shell_percent = max_shell_percent.or(config.max_shell_percent);
+        crate_prefixes = config.crate_prefixes;
     }
     let limit = max_shell_percent.unwrap_or(50);
     if limit > 100 {
@@ -42,7 +44,7 @@ pub(crate) fn run_check(
     for &number in rules {
         if matches!(
             number,
-            10 | 11 | 27 | 28 | 29 | SCRIPT_RATIO_NUMBER | 31..=44
+            10 | 11 | 27 | 28 | 29 | SCRIPT_RATIO_NUMBER | 31..=48
         ) && !staged
         {
             continue;
@@ -83,11 +85,23 @@ pub(crate) fn run_check(
                 && paths
                     .iter()
                     .any(|path| path.extension().is_some_and(|extension| extension == "py")));
-        let check_ownership = rules.contains(&27)
-            || (rules.is_empty() && rust::can_check_owner_modules(&worktree.root, &paths));
+        let rust_project = rust::can_check_owner_modules(&worktree.root, &paths);
+        let check_ownership = rules.contains(&27) || rules.is_empty() && rust_project;
+        let check_roles = rules.contains(&45) || rules.is_empty() && rust_project;
+        let shared_rules: Vec<_> = (46..=48)
+            .filter(|number| rules.contains(number) || rules.is_empty() && rust_project)
+            .collect();
         let (mut diagnostics, native, ownership) = std::thread::scope(|scope| {
-            let ownership = check_ownership
-                .then(|| scope.spawn(|| rust::check_owner_modules(&worktree.root, &paths)));
+            let ownership = (check_ownership || !shared_rules.is_empty()).then(|| {
+                scope.spawn(|| {
+                    rust::check_owner_modules(
+                        &worktree.root,
+                        &paths,
+                        check_ownership,
+                        &shared_rules,
+                    )
+                })
+            });
             let probe = scope.spawn(|| native_type_policy(&worktree.root, &paths, rules));
             let diagnostics = scan_sources(&paths, rules, |position| {
                 let full_path = worktree.root.join(paths[position]);
@@ -116,21 +130,34 @@ pub(crate) fn run_check(
         if check_ownership {
             numbers.push(27);
         }
-        let ownership = match ownership {
+        numbers.extend(&shared_rules);
+        let mut ownership = match ownership {
             Ok(ownership) => ownership.unwrap_or_default(),
-            Err(error) => vec![rust::OwnerModuleFinding {
-                path: PathBuf::from("Cargo.toml"),
-                line: 1,
-                cause: format!("Cannot verify Rust module ownership: {error}"),
-            }],
+            Err(error) => std::iter::once(27)
+                .filter(|_| check_ownership)
+                .chain(shared_rules.iter().copied())
+                .map(|number| rust::OwnerModuleFinding {
+                    rule: crate::rules::by_number(number).unwrap().code,
+                    path: PathBuf::from("Cargo.toml"),
+                    line: 1,
+                    cause: format!("Cannot verify Rust crate layout: {error}"),
+                })
+                .collect(),
         };
+        if check_roles {
+            numbers.push(45);
+            ownership.extend(rust::check_workspace_roles(
+                &worktree.root,
+                crate_prefixes.as_ref(),
+            )?);
+        }
         diagnostics.extend(ownership.iter().map(|finding| Diagnostic {
-            rule: rust::OWNER_MODULE_DIAGNOSTIC,
+            rule: finding.rule,
             path: &finding.path,
             line: finding.line,
             severity: Severity::Review,
             cause: finding.cause.clone(),
-            remedy: "Resolve the named owner and declare the module at the indicated location.",
+            remedy: crate::rules::by_code(finding.rule).unwrap().requirements,
             exemption_reason: None,
         }));
         let review_test_placement = rules.contains(&44) || (rules.is_empty() && check_ownership);

@@ -75,6 +75,19 @@ GitHub Actions 的 `needs` 要求 `validate` 成功后才能固定版本，再�
 Cargo 元数据定位实际使用的 `src/lib.rs` 和 `src/main.rs`，对直接声明的
 `domain_*` 模块给出复核提示。是否构成有意义的领域边界由审查确定。自定义入口不在这条布局检查的范围内。
 
+### Rust workspace 前缀与共享声明
+
+- 规则 45 通过 Cargo metadata 检查 workspace 成员的包名。默认对应关系为
+  `algos/ → algo-`、`services/ → service-`、`contracts/ → contract-`。
+  可以用 `--config` 提供 `{"crate_prefixes":{"services":"service-"}}` 替换对应关系。
+- 规则 46 和 47 用 rust-analyzer 找到符号引用，按实际使用的逻辑模块去重。至少两个
+  模块共用的常量和错误类型分别放到与 crate 入口同级的 `consts.rs` 和 `errors.rs`。
+  单纯的导入和重导出不计使用。
+- 规则 48 检查共享错误上的 `thiserror::Error` 派生。Cargo metadata 提供依赖和重命名，
+  检查识别直接路径、显式导入及可解析的派生引用。
+
+这几条检查当前工作树。单领域 crate 的现有专项检查仍以用户选定的包为准。
+
 ### SQLx 源码查询
 
 `check-sqlx-queries [FILES]...` 对 Rust 源码中直接写出的 `sqlx::query`、

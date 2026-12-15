@@ -33,3 +33,7 @@ mod funcs_for_owner_modules;
 pub use funcs_for_owner_modules::{
     OWNER_MODULE_DIAGNOSTIC, OwnerModuleFinding, can_check_owner_modules, check_owner_modules,
 };
+
+mod funcs_for_shared_items;
+mod funcs_for_workspace_roles;
+pub use funcs_for_workspace_roles::check_workspace_roles;

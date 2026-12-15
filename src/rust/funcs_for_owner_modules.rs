@@ -8,7 +8,8 @@ use heck::ToSnakeCase;
 use syn::{Item, Type, ext::IdentExt};
 
 use super::funcs_for_analyzer::{Analyzer, Definition, file_uri, source_position};
-use super::funcs_for_cargo_metadata::cargo_target_paths;
+use super::funcs_for_cargo_metadata::workspace_packages;
+use super::funcs_for_shared_items::{ModuleRange, check_shared_items};
 
 const MAX_MODULE_DEPTH: usize = 128;
 const PREFIXES: &[&str] = &[
@@ -22,6 +23,7 @@ const PREFIXES: &[&str] = &[
 pub const OWNER_MODULE_DIAGNOSTIC: &str = "RUST_OWNER_MODULE";
 
 pub struct OwnerModuleFinding {
+    pub rule: &'static str,
     pub path: PathBuf,
     pub line: usize,
     pub cause: String,
@@ -41,6 +43,8 @@ struct TypeOwner {
 }
 
 struct Module {
+    inline_body: Option<proc_macro2::Span>,
+    depth: usize,
     name: String,
     parent: Option<usize>,
     path: PathBuf,
@@ -59,19 +63,63 @@ pub fn can_check_owner_modules(root: &Path, paths: &[&Path]) -> bool {
             .any(|path| path.extension().is_some_and(|ext| ext == "rs"))
 }
 
-pub fn check_owner_modules(root: &Path, selected: &[&Path]) -> io::Result<Vec<OwnerModuleFinding>> {
-    let roots = cargo_target_paths(&root.join("Cargo.toml"))?;
+pub fn check_owner_modules(
+    root: &Path,
+    selected: &[&Path],
+    check_ownership: bool,
+    shared_rules: &[u16],
+) -> io::Result<Vec<OwnerModuleFinding>> {
+    let packages = workspace_packages(&root.join("Cargo.toml"))?;
     let mut analyzer = Analyzer::start(root)?;
     let mut findings = Vec::new();
-    // Cargo targets share files in some projects. Keep each target's logical
-    // tree independent and deduplicate equal diagnostics at the end.
-    for entry in roots.into_iter().filter(|entry| entry.starts_with(root)) {
-        let mut layout = CrateModules::default();
-        layout.load(root, &mut analyzer, &entry, "crate".to_owned(), None, 1, 0)?;
-        findings.extend(layout.check(root, selected));
+    for package in packages {
+        for target in package.targets {
+            let entry = target.src_path;
+            let shared = !shared_rules.is_empty()
+                && target.kind.iter().any(|kind| {
+                    matches!(
+                        kind.as_str(),
+                        "lib" | "rlib" | "dylib" | "cdylib" | "staticlib" | "bin"
+                    )
+                });
+            if !entry.starts_with(root) || !(check_ownership || shared) {
+                continue;
+            }
+            let mut layout = CrateModules::default();
+            layout.load(root, &mut analyzer, &entry, "crate".to_owned(), None, 1, 0)?;
+            if check_ownership {
+                findings.extend(layout.check(root, selected));
+            }
+            if shared {
+                let modules = layout
+                    .modules
+                    .iter()
+                    .map(|module| ModuleRange {
+                        path: &module.path,
+                        body: module.inline_body,
+                        depth: module.depth,
+                        root_child: module.parent == Some(0) && module.inline_body.is_none(),
+                        name: &module.name,
+                    })
+                    .collect();
+                findings.extend(check_shared_items(
+                    root,
+                    &entry,
+                    modules,
+                    &package.dependencies,
+                    selected,
+                    &mut analyzer,
+                    shared_rules,
+                )?);
+            }
+        }
     }
-    findings.sort_by(|a, b| (&a.path, a.line, &a.cause).cmp(&(&b.path, b.line, &b.cause)));
-    findings.dedup_by(|a, b| a.path == b.path && a.line == b.line && a.cause == b.cause);
+    findings.sort_by(|a, b| {
+        (&a.path, a.line, a.rule, &a.cause).cmp(&(&b.path, b.line, b.rule, &b.cause))
+    });
+    findings.dedup_by(|a, b| {
+        a.path == b.path && a.line == b.line && a.rule == b.rule && a.cause == b.cause
+    });
     Ok(findings)
 }
 
@@ -138,6 +186,8 @@ impl CrateModules {
             })
             .map(|(suffix, functions)| check_grouping_docs(attrs, suffix, functions));
         let mut module = Module {
+            inline_body: None,
+            depth,
             name,
             parent,
             path: path.to_owned(),
@@ -192,7 +242,8 @@ impl CrateModules {
             let Item::Mod(child) = item else { continue };
             let name = child.ident.unraw().to_string();
             let start = child.ident.span().start();
-            if let Some((_, items)) = &child.content {
+            if let Some((brace, items)) = &child.content {
+                let child_id = self.modules.len();
                 self.add_module(
                     root,
                     analyzer,
@@ -205,6 +256,7 @@ impl CrateModules {
                     start.line,
                     depth + 1,
                 )?;
+                self.modules[child_id].inline_body = Some(brace.span.join());
                 continue;
             }
             let mut definitions =
@@ -243,6 +295,7 @@ impl CrateModules {
             }
             if let Some(cause) = self.named_location(id) {
                 findings.push(OwnerModuleFinding {
+                    rule: OWNER_MODULE_DIAGNOSTIC,
                     path: relative.to_owned(),
                     line: module.line,
                     cause,
@@ -276,6 +329,7 @@ impl CrateModules {
                 };
                 if let Some(cause) = cause {
                     findings.push(OwnerModuleFinding {
+                        rule: OWNER_MODULE_DIAGNOSTIC,
                         path: relative.to_owned(),
                         line: *line,
                         cause,
@@ -288,6 +342,7 @@ impl CrateModules {
                 && selected.contains(&relative)
             {
                 findings.push(OwnerModuleFinding {
+                    rule: OWNER_MODULE_DIAGNOSTIC,
                     path: relative.to_owned(),
                     line: *line,
                     cause: format!("rust-analyzer could not resolve module {name:?}."),
