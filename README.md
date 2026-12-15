@@ -180,6 +180,20 @@ Python 使用 Ruff 从仓库根目录加载的配置，验证 `ANN401`。
 的 JSON 中写 `{"max_shell_percent":30}`。命令行覆盖配置。规则以仓库为范围，读取工作树，
 包括已跟踪文件尚未暂存的修改。
 
+### 工程脚本的注解、Ruff 配置和入口复用
+
+`boring check` 默认检查 `scripts/` 下的 Python 文件和可解析的工程入口所调用的 Python
+脚本。可以用 `boring check --rule 31 FILE.py` 指定其他工程脚本。
+
+- 规则 31 提示普通变量的首次赋值缺少显式注解。类型正确性由项目的 Pyright 或 mypy 检查。
+- 规则 32 和 33 分别报告 GitHub Actions 与 pre-commit 中只有一侧能解析到的脚本调用。
+  仓库目录按工作流的 `working-directory` 和 Git 的 hooks 路径解析。动态路径和复杂 Shell
+  控制流由审查处理。可用 `boring exempt 32 --file scripts/publish.py --reason '发布任务由 CI 执行'`。
+- 规则 34–43 逐条验证 Ruff 的九项 `ANN` 诊断和 `SIM115`。探针按脚本路径使用项目设置，
+  因此也会检查该文件的忽略项。每条可分别按文件或目录豁免。
+- `boring ruff-config` 打印固定 Ruff 版本的严格配置模板。模板明确选择与 Ruff 格式化器
+  兼容的规则组合，供项目审查后采用。
+
 ### Python 测试
 
 有 `pyproject.toml` 和 Python 源码时，规则 28 提醒项目评估哪些不变量需要用

@@ -1,5 +1,7 @@
 use crate::funcs_for_review_workflow_cli::{render_staged, render_worktree_check};
+use crate::funcs_for_script_probes::{RUFF_PROBES, probe_script_policy};
 use crate::funcs_for_script_ratio::{SCRIPT_RATIO_NUMBER, check_script_ratio};
+use crate::funcs_for_script_reuse::script_calls;
 use std::fs::{self, File};
 use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
@@ -38,7 +40,11 @@ pub(crate) fn run_check(
     }
     let selectors = restrict.then_some(files.as_slice());
     for &number in rules {
-        if matches!(number, 10 | 11 | 27 | 28 | 29 | SCRIPT_RATIO_NUMBER) && !staged {
+        if matches!(
+            number,
+            10 | 11 | 27 | 28 | 29 | SCRIPT_RATIO_NUMBER | 31..=43
+        ) && !staged
+        {
             continue;
         }
         if !CHECKS.iter().any(|check| check.rules.contains(&number)) {
@@ -151,6 +157,78 @@ pub(crate) fn run_check(
                 numbers.push(SCRIPT_RATIO_NUMBER);
             }
             diagnostics.extend(finding);
+        }
+        let reuse = if rules.contains(&32) || rules.contains(&33) || rules.is_empty() && !restrict {
+            Some(script_calls(&worktree.root)?)
+        } else {
+            None
+        };
+        if let Some((ci, hook)) = &reuse {
+            for (number, primary, other, cause) in [
+                (
+                    32,
+                    ci,
+                    hook,
+                    "Found a call in CI. No resolvable call found in pre-commit.",
+                ),
+                (
+                    33,
+                    hook,
+                    ci,
+                    "Found a call in pre-commit. No resolvable call found in CI.",
+                ),
+            ] {
+                if rules.contains(&number)
+                    || rules.is_empty() && !(ci.is_empty() && hook.is_empty())
+                {
+                    numbers.push(number);
+                    let rule = crate::rules::by_number(number).unwrap();
+                    diagnostics.extend(primary.difference(other).map(|path| Diagnostic {
+                        rule: rule.code,
+                        path,
+                        line: 1,
+                        severity: Severity::Review,
+                        cause: cause.into(),
+                        remedy: rule.requirements,
+                        exemption_reason: None,
+                    }));
+                }
+            }
+        }
+        let explicitly_selected_scripts =
+            restrict && rules.iter().any(|rule| matches!(rule, 31 | 34..=43));
+        let scripts: Vec<_> = paths
+            .iter()
+            .copied()
+            .filter(|path| {
+                path.extension().is_some_and(|ext| ext == "py")
+                    && (explicitly_selected_scripts
+                        || path.starts_with("scripts")
+                        || reuse
+                            .as_ref()
+                            .is_some_and(|(ci, hook)| ci.contains(*path) || hook.contains(*path)))
+            })
+            .collect();
+        if rules.contains(&31) || rules.is_empty() && !scripts.is_empty() {
+            numbers.push(31);
+            for path in &scripts {
+                let source = fs::read_to_string(worktree.root.join(path))?;
+                diagnostics.extend(
+                    python::review_variable_annotations(path, &source)
+                        .map_err(|error| io::Error::other(format!("{path:?}: {error}")))?,
+                );
+            }
+        }
+        let probes: Vec<_> = RUFF_PROBES
+            .iter()
+            .map(|(number, _)| *number)
+            .filter(|number| rules.contains(number) || rules.is_empty() && !scripts.is_empty())
+            .collect();
+        if !probes.is_empty() {
+            for path in scripts {
+                diagnostics.extend(probe_script_policy(&worktree.root, path, &probes)?);
+            }
+            numbers.extend(probes);
         }
         numbers.sort_unstable();
         diagnostics.sort_by(|a, b| (a.path, a.line, a.rule).cmp(&(b.path, b.line, b.rule)));

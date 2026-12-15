@@ -192,11 +192,10 @@ def verify_ruff(root: Path, ruff: str, any_only: bool = False) -> None:
         (message["code"], message["location"]["row"]) for message in json.loads(output)
     }
     expected = {("ANN401", 29), ("ANN401", 30), ("ANN401", 34)}
-    if any_only:
-        actual = {item for item in actual if item[0] == "ANN401"}
-    else:
+    if not any_only:
         expected |= {("PLR1702", 2), ("C419", 17)}
-    check_locations("Ruff", actual, expected)
+    codes = {code for code, _ in expected}
+    check_locations("Ruff", {item for item in actual if item[0] in codes}, expected)
 
 
 def main() -> None:

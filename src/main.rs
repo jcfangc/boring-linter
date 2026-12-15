@@ -21,6 +21,8 @@ use funcs_for_rust_layout_cli::run_rust_layout;
 mod funcs_for_python_scripts_cli;
 mod funcs_for_python_types_cli;
 mod funcs_for_ruff;
+mod funcs_for_script_probes;
+mod funcs_for_script_reuse;
 use funcs_for_python_scripts_cli::{PythonScriptArgs, run_python_scripts};
 use funcs_for_python_types_cli::run_python_types;
 
@@ -165,6 +167,8 @@ enum Command {
     },
     /// Prompt for an explicit reviewer workflow decision in this repository.
     CheckReviewWorkflow(ReviewWorkflowArgs),
+    /// Print a strict Ruff configuration for review.
+    RuffConfig,
     /// List rule numbers, requirements and fingerprints.
     Rules(ListRulesArgs),
     /// Record a reason accepting a rule at a selected scope.
@@ -333,6 +337,13 @@ fn validate_file(path: &Path) -> io::Result<()> {
 
 fn run(command: Command) -> io::Result<bool> {
     match command {
+        Command::RuffConfig => {
+            writeln!(
+                io::stdout().lock(),
+                "required-version = \"==0.17.7\"\n\n[lint]\nselect = [\"ALL\"]\nextend-select = [\"PLR1702\"]\nignore = [\"COM812\", \"D203\", \"D212\"]\npreview = true\nexplicit-preview-rules = true\n\n[lint.pylint]\nmax-nested-blocks = 2"
+            )?;
+            Ok(false)
+        }
         Command::CheckReviewWorkflow(args) => run_review_workflow(args),
         Command::Rules(args) => list_rules(args),
         Command::Exempt(args) => run_exempt(args),
