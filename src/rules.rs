@@ -519,6 +519,38 @@ pub(crate) const RULES: &[Rule] = &[
         policy: ExemptionPolicy::RepositoryOnly,
         detector: &[],
     },
+    Rule {
+        number: 45,
+        code: "RUST_WORKSPACE_ROLE_PREFIX",
+        title: "Rust workspace crate prefix",
+        requirements: "Match configured role-directory prefixes in Cargo package names.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[include_str!("rust/funcs_for_workspace_roles.rs")],
+    },
+    Rule {
+        number: 46,
+        code: "RUST_SHARED_CONST_LOCATION",
+        title: "Rust shared constant location",
+        requirements: "Place constants used by at least two modules in the entry-level consts.rs.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[include_str!("rust/funcs_for_shared_items.rs")],
+    },
+    Rule {
+        number: 47,
+        code: "RUST_SHARED_ERROR_LOCATION",
+        title: "Rust shared error location",
+        requirements: "Place error types used by at least two modules in the entry-level errors.rs.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[include_str!("rust/funcs_for_shared_items.rs")],
+    },
+    Rule {
+        number: 48,
+        code: "RUST_SHARED_ERROR_THISERROR",
+        title: "Rust shared error derives",
+        requirements: "Define shared error types with thiserror::Error.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[include_str!("rust/funcs_for_shared_items.rs")],
+    },
 ];
 
 // Frozen conversion from published alias-based lock formats.

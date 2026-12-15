@@ -11,13 +11,23 @@ struct CargoMetadata {
 
 #[derive(Deserialize)]
 pub(super) struct CargoPackage {
+    pub(super) name: String,
+    pub(super) dependencies: Vec<CargoDependency>,
     pub(super) manifest_path: PathBuf,
     pub(super) targets: Vec<CargoTarget>,
 }
 
 #[derive(Deserialize)]
+pub(super) struct CargoDependency {
+    pub(super) name: String,
+    pub(super) rename: Option<String>,
+    pub(super) path: Option<PathBuf>,
+}
+
+#[derive(Deserialize)]
 pub(super) struct CargoTarget {
     pub(super) src_path: PathBuf,
+    pub(super) kind: Vec<String>,
 }
 
 pub(super) fn read_cargo_package(manifest: &Path) -> io::Result<CargoPackage> {
@@ -35,16 +45,8 @@ pub(super) fn read_cargo_package(manifest: &Path) -> io::Result<CargoPackage> {
         .ok_or_else(|| io::Error::other("Select the Cargo.toml of a package."))
 }
 
-pub(super) fn cargo_target_paths(manifest: &Path) -> io::Result<Vec<PathBuf>> {
-    let mut paths: Vec<_> = read_cargo_metadata(manifest)?
-        .packages
-        .into_iter()
-        .flat_map(|package| package.targets)
-        .map(|target| target.src_path)
-        .collect();
-    paths.sort();
-    paths.dedup();
-    Ok(paths)
+pub(super) fn workspace_packages(manifest: &Path) -> io::Result<Vec<CargoPackage>> {
+    Ok(read_cargo_metadata(manifest)?.packages)
 }
 
 fn read_cargo_metadata(manifest: &Path) -> io::Result<CargoMetadata> {
