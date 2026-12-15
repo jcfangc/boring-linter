@@ -511,6 +511,14 @@ pub(crate) const RULES: &[Rule] = &[
         policy: ExemptionPolicy::SourceScoped,
         detector: &[include_str!("funcs_for_script_probes.rs")],
     },
+    Rule {
+        number: 44,
+        code: "RUST_TEST_PLACEMENT_REVIEW",
+        title: "Rust test placement convention",
+        requirements: "Document in the applicable AGENTS.md that public API acceptance and end-to-end tests go in the crate-root tests/ directory and implementation-specific unit tests go in nearby tests_for_ modules. Record the decision with exempt 44 --repository --reason.",
+        policy: ExemptionPolicy::RepositoryOnly,
+        detector: &[],
+    },
 ];
 
 // Frozen conversion from published alias-based lock formats.

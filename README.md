@@ -154,12 +154,20 @@ Rust 的具名 `const`、`static`、关联常量和枚举判别值无提示。�
 因此该规则不适用于 `--staged`。
 
 - `type_<名称>` 声明对应的类型。可解析到本 crate 的 `impl` 应放在类型所在模块或子模块。
-- `impls_for_<目标>`、`funcs_for_<目标>` 声明代码归属。函数模块放在目标模块下；
+- `impls_for_<目标>` 可用类型名，也可按主题命名。例如 `impls_for_validation` 用
+  `//! theme: validation` 加一行解释为何这些实现放在一起。每个可解析的 `impl` 仍须位于
+  它的 `Self` 类型所在模块或其子模块。
+- `funcs_for_<目标>` 声明代码归属。函数模块放在目标模块下；
   `funcs_for_` 模块用 `//!` 文档解释函数为何放在一起。按主题命名时，
   如 `funcs_for_normalization`，加一行 `//! theme: normalization`，再另起一行写理由。
   模块归属从 `mod` 声明读取。
 - `tests_for_<目标>` 和 `test_support_for_<目标>` 各声明一个目标，放在目标模块下。
   有同名候选且无法唯一定位时给出警告。检查验证模块位置。
+
+规则 44 提醒 Rust 项目明确测试的放置约定。对外 API 验收和端到端测试放在 crate 根的
+`tests/`，依赖实现细节的单测放在实现附近的 `tests_for_`。把约定写进适用的
+`AGENTS.md` 后，可以用 `boring exempt 44 --repository --reason '说明约定所在位置'`
+记录理由。
 
 ### 强类型与数据边界
 

@@ -51,6 +51,24 @@ mod group {
 mod funcs_for_empty { #![doc = "theme: empty\nTODO"] }
 mod funcs_for_parse__validate {}
 mod funcs_for_scope { #![doc = "theme: scope\nscope: crate\nExplanation."] }
+mod themed {
+    pub struct Account;
+    mod impls_for_validation {
+        //! theme: validation
+        //! Check the account invariants before storing it.
+        impl super::Account { pub fn validate() {} }
+    }
+    mod impls_for_storage {
+        //! theme: storage
+        //! TODO
+        impl super::Account { pub fn store() {} }
+    }
+    mod impls_for_remote {
+        //! theme: remote
+        //! Implement remote checks alongside one another.
+        impl crate::orders::Account { pub fn remote() {} }
+    }
+}
 "#,
     );
     std::fs::create_dir_all(fixture.0.join("orders/parse")).unwrap();
@@ -137,6 +155,32 @@ mod funcs_for_scope { #![doc = "theme: scope\nscope: crate\nExplanation."] }
                 38,
                 "Module docs use the mod declaration for scope and the module name for a concrete target."
             ),
+            (
+                "lib.rs",
+                46,
+                "Add inner module docs explaining why these impls belong to this theme."
+            ),
+            (
+                "lib.rs",
+                54,
+                "This impl belongs in crate::orders or one of its child modules."
+            ),
         ],
     );
+}
+
+#[test]
+fn test_placement_can_be_exempted_at_repository_scope() {
+    let fixture = Fixture::new("rust test placement reminder");
+    let check = || fixture.run("check", &["--rule", "44", "--format", "json"]);
+    let first = check();
+    assert_eq!(first.status.code(), Some(1));
+    let reason = "AGENTS.md records the Rust test placement convention.";
+    let exempt = fixture.run("exempt", &["44", "--repository", "--reason", reason]);
+    assert!(exempt.status.success(), "{exempt:?}");
+    let second = check();
+    assert_eq!(second.status.code(), Some(0), "{second:?}");
+    let findings: Vec<Value> = serde_json::from_slice(&second.stdout).unwrap();
+    assert_eq!(findings[0]["rule_number"], 44);
+    assert_eq!(findings[0]["exemption_reason"], reason);
 }
