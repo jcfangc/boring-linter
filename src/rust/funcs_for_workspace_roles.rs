@@ -41,11 +41,7 @@ pub fn check_workspace_roles(
         let Some(prefix) = prefixes.get(role) else {
             continue;
         };
-        if !package
-            .name
-            .strip_prefix(prefix)
-            .is_some_and(|suffix| !suffix.is_empty())
-        {
+        if package.name.strip_prefix(prefix).is_none_or(str::is_empty) {
             findings.push(OwnerModuleFinding {
                 rule: "RUST_WORKSPACE_ROLE_PREFIX",
                 path: path.to_owned(),
