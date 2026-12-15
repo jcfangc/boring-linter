@@ -10,7 +10,8 @@ pub mod rust;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-    pub files: Vec<PathBuf>,
+    pub files: Option<Vec<PathBuf>>,
+    pub max_shell_percent: Option<u8>,
 }
 
 #[derive(Serialize)]

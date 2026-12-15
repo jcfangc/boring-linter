@@ -170,6 +170,16 @@ Python 使用 Ruff 从仓库根目录加载的配置，验证 `ANN401`。
 用 `--rule 10` 或 `--rule 11` 可显式运行探针，`--staged` 仅运行可从索引验证的检查。
 项目源码里的发现由 Clippy、Ruff 的正常运行报告。
 
+### Shell 与 Python 脚本占比
+
+规则 30 比较 Git 已跟踪的 Shell 和 Python 文件，计算 `Shell 行数 / (Shell 行数 + Python 行数)`。
+统计当前工作树里仍存在的普通文件，忽略空行和整行 `#` 注释。支持常见 Shell 后缀、`.py`
+以及带有可识别 shebang 的无后缀脚本。默认上限 50%，超出时提示两种语言的行数。
+
+`boring check --rule 30 --max-shell-percent 30` 可单独运行。也可在传给 `--config`
+的 JSON 中写 `{"max_shell_percent":30}`。命令行覆盖配置。规则以仓库为范围，读取工作树，
+包括已跟踪文件尚未暂存的修改。
+
 ### Python 测试
 
 有 `pyproject.toml` 和 Python 源码时，规则 28 提醒项目评估哪些不变量需要用
