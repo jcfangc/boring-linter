@@ -523,7 +523,7 @@ pub(crate) const RULES: &[Rule] = &[
         number: 45,
         code: "RUST_WORKSPACE_ROLE_PREFIX",
         title: "Rust workspace crate prefix",
-        requirements: "Match configured role-directory prefixes in Cargo package names.",
+        requirements: "For workspace packages under crates/<group>/, require a package name starting with <group>- followed by a name.",
         policy: ExemptionPolicy::SourceScoped,
         detector: &[include_str!("rust/funcs_for_workspace_roles.rs")],
     },

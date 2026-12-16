@@ -38,7 +38,7 @@ boring-linter 只检查能从源码 AST 直接得到、且足以支撑诊断的�
 | --- | --- | --- | --- |
 | 13 [总原则](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L109) | 总则 | 第 10 条的规则 27 已核对可观察的 Rust 模块归属。 | 职责边界与调用组织由项目审查。 |
 | 14 [文件与模块命名](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L115) | 源码检查 | `check-rust-layout` 比较可见 owner 类型名并识别内联测试和实现模块。 | 规则 27 支持带主题说明的 `impls_for_`，通过 rust-analyzer 核对 `Self` 类型归属。测试辅助沿用 `test_support_for_`。规则 44 提醒项目明确对外验收、端到端测试和专属单测的放置约定。 |
-| 15 [crate 顶层](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L131) | 源码检查 | `check-rust-single-domain` 读取入口中的直接 `domain_*` 模块声明。 | 规则 45 核对 workspace 角色目录的 crate 名前缀，46–47 核对两个及以上模块使用的常量及错误类型位置，48 检查共享错误的 thiserror 派生。 |
+| 15 [crate 顶层](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L131) | 源码检查 | `check-rust-single-domain` 读取入口中的直接 `domain_*` 模块声明。 | 规则 45 核对 `crates/<分组>/` 与 crate 名前缀的对应关系，46–47 核对两个及以上模块使用的常量及错误类型位置，48 检查共享错误的 thiserror 派生。 |
 | 16 [Rust 个人偏好](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L139) | 由原生工具与项目验收 | 本地候选移除 proptest 依赖检查。 | 用 Cargo 运行性质测试和文档 lint。性能以基准取证。 |
 
 ## Rust 数据库后端规范

@@ -8,34 +8,34 @@ fn diagnostics(output: &std::process::Output) -> Vec<Value> {
 }
 
 #[test]
-fn workspace_roles_use_cargo_package_names_and_configured_prefixes() {
+fn workspace_roles_derive_prefixes_from_groups_under_crates() {
     let fixture = Fixture::new("workspace-crate-role-prefixes");
-    for member in ["algos/buy", "services/buy", "contracts/buy"] {
+    let members = [
+        ("crates/aaa/checkout", "aaa-checkout"),
+        ("crates/bbb/billing", "billing-bbb"),
+        ("crates/ungrouped", "ungrouped"),
+        ("algos/legacy", "legacy"),
+    ];
+    for (member, name) in members {
         std::fs::create_dir_all(fixture.0.join(member)).unwrap();
         fixture.write(&format!("{member}/lib.rs"), "");
-    }
-    fixture.write(
-        "Cargo.toml",
-        "[workspace]\nresolver = \"3\"\nmembers = ['algos/buy', 'services/buy', 'contracts/buy']\n",
-    );
-    for (member, name) in [
-        ("algos/buy", "algo-buy"),
-        ("services/buy", "buy-service"),
-        ("contracts/buy", "contract-buy"),
-    ] {
         fixture.write(
             &format!("{member}/Cargo.toml"),
             format!("[package]\nname = {name:?}\nversion = \"0.0.0\"\n[lib]\npath = \"lib.rs\"\n"),
         );
     }
+    let paths = members.map(|(path, _)| path);
+    fixture.write(
+        "Cargo.toml",
+        format!("[workspace]\nresolver = \"3\"\nmembers = {paths:?}\n"),
+    );
     let output = fixture.run("check", &["--rule", "45", "--format", "json"]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let rows = diagnostics(&output);
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0]["path"], "services/buy/Cargo.toml");
-    fixture.write("boring.json", r#"{"crate_prefixes":{"services":"buy-"}}"#);
-    let output = fixture.run("check", &["--rule", "45", "--config", "boring.json"]);
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["path"], "crates/bbb/billing/Cargo.toml");
+    assert!(rows[0]["cause"].as_str().unwrap().contains("bbb-"));
+    assert_eq!(rows[1]["path"], "crates/ungrouped/Cargo.toml");
 }
 
 #[test]
