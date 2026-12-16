@@ -77,9 +77,9 @@ Cargo 元数据定位实际使用的 `src/lib.rs` 和 `src/main.rs`，对直接�
 
 ### Rust workspace 前缀与共享声明
 
-- 规则 45 通过 Cargo metadata 检查 workspace 成员的包名。默认对应关系为
-  `algos/ → algo-`、`services/ → service-`、`contracts/ → contract-`。
-  可以用 `--config` 提供 `{"crate_prefixes":{"services":"service-"}}` 替换对应关系。
+- 规则 45 通过 Cargo metadata 检查 `crates/<分组>/<crate>/` 下的 workspace 成员。
+  包名必须以目录分组名加连字符开头，例如 `crates/aaa/checkout/` 的包名可以是
+  `aaa-checkout`。分组名直接来自目录。
 - 规则 46 和 47 用 rust-analyzer 找到符号引用，按实际使用的逻辑模块去重。至少两个
   模块共用的常量和错误类型分别放到与 crate 入口同级的 `consts.rs` 和 `errors.rs`。
   单纯的导入和重导出不计使用。

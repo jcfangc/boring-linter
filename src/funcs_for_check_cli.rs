@@ -22,7 +22,6 @@ pub(crate) fn run_check(
     mut max_shell_percent: Option<u8>,
 ) -> io::Result<bool> {
     let mut restrict = !files.is_empty();
-    let mut crate_prefixes = None;
     if let Some(path) = config {
         let config: Config = serde_json::from_reader(BufReader::new(File::open(&path)?))
             .map_err(|error| io::Error::other(format!("{}: {error}", human_path(&path))))?;
@@ -32,7 +31,6 @@ pub(crate) fn run_check(
             files.extend(configured.into_iter().map(|file| base.join(file)));
         }
         max_shell_percent = max_shell_percent.or(config.max_shell_percent);
-        crate_prefixes = config.crate_prefixes;
     }
     let limit = max_shell_percent.unwrap_or(50);
     if limit > 100 {
@@ -146,10 +144,7 @@ pub(crate) fn run_check(
         };
         if check_roles {
             numbers.push(45);
-            ownership.extend(rust::check_workspace_roles(
-                &worktree.root,
-                crate_prefixes.as_ref(),
-            )?);
+            ownership.extend(rust::check_workspace_roles(&worktree.root)?);
         }
         diagnostics.extend(ownership.iter().map(|finding| Diagnostic {
             rule: finding.rule,
