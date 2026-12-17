@@ -340,7 +340,7 @@ pub(crate) const RULES: &[Rule] = &[
         number: 24,
         code: "MATERIALIZATION_REVIEW",
         title: "Container materialization",
-        requirements: "Review recognizable materialization and explain the need and input bound.",
+        requirements: "Use lazy iteration by default. For recognizable materialization, explain why the complete collection or reusable buffer is necessary, how it is used, and what limits memory growth.",
         policy: ExemptionPolicy::SourceScoped,
         detector: &[
             include_str!("general/funcs_for_source_reasons.rs"),
@@ -550,6 +550,44 @@ pub(crate) const RULES: &[Rule] = &[
         requirements: "Define shared error types with thiserror::Error.",
         policy: ExemptionPolicy::SourceScoped,
         detector: &[include_str!("rust/funcs_for_shared_items.rs")],
+    },
+    Rule {
+        number: 49,
+        code: "RUST_PROPERTY_TEST_REVIEW",
+        title: "Rust property test review",
+        requirements: "Document in the applicable AGENTS.md when Rust property tests use proptest. Prioritize boundary values, unusual inputs, and generated samples. Record the project decision with exempt 49 --repository --reason.",
+        policy: ExemptionPolicy::RepositoryOnly,
+        detector: &[],
+    },
+    Rule {
+        number: 50,
+        code: "RUST_BORROW_PARAMETER",
+        title: "Rust borrowed parameters",
+        requirements: "Prefer references for Rust parameters unless their types implement Copy. Review by-value candidates and record a reason with boring:reason[50] when appropriate.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[
+            include_str!("rust/funcs_for_source_reasons.rs"),
+            include_str!("general/funcs_for_source_reasons.rs"),
+        ],
+    },
+    Rule {
+        number: 51,
+        code: "RUST_MUTABLE_SCOPE",
+        title: "Rust mutable binding scope",
+        requirements: "Keep mutable local bindings in the smallest possible block. Use boring:reason[51] at its closing brace or on the preceding line to explain which operations require this scope and when it could be narrowed.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: &[
+            include_str!("rust/funcs_for_mutable_scopes.rs"),
+            include_str!("general/funcs_for_source_reasons.rs"),
+        ],
+    },
+    Rule {
+        number: 52,
+        code: "RUST_STREAMING_POLICY_REVIEW",
+        title: "Rust streaming and memory reuse convention",
+        requirements: "Document in the applicable AGENTS.md that lazy iteration is the default, memory reuse and valid lifetimes take precedence over functional style, and each materialization requires an explicit explanation of necessity and memory growth. Aim for O(1) extra space where possible. Review materialization and copying beyond the syntactic checks. Record the project decision with exempt 52 --repository --reason.",
+        policy: ExemptionPolicy::RepositoryOnly,
+        detector: &[],
     },
 ];
 

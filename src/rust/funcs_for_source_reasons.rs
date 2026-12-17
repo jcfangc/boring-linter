@@ -6,7 +6,7 @@ use syn::{Expr, Type};
 
 use crate::Diagnostic;
 use crate::general::funcs_for_source_reasons::{
-    LOOP_BRANCH, MATERIALIZATION, SourceReview, TUPLE, apply_reasons, finding,
+    BORROW_PARAMETER, LOOP_BRANCH, MATERIALIZATION, SourceReview, TUPLE, apply_reasons, finding,
 };
 
 pub fn review_source<'a>(
@@ -57,8 +57,30 @@ impl Scan<'_> {
 }
 
 impl<'ast> Visit<'ast> for Scan<'_> {
+    fn visit_signature(&mut self, signature: &'ast syn::Signature) {
+        if self.mode == SourceReview::BorrowParameters {
+            for input in &signature.inputs {
+                let ty = match input {
+                    syn::FnArg::Receiver(receiver) => &receiver.ty,
+                    syn::FnArg::Typed(argument) => &argument.ty,
+                };
+                if takes_ownership(ty) {
+                    self.report(input, BORROW_PARAMETER);
+                }
+            }
+        }
+        visit::visit_signature(self, signature);
+    }
+
+    fn visit_item_impl(&mut self, item: &'ast syn::ItemImpl) {
+        if self.mode != SourceReview::BorrowParameters || item.trait_.is_none() {
+            visit::visit_item_impl(self, item);
+        }
+    }
+
     fn visit_expr(&mut self, expr: &'ast Expr) {
         match self.mode {
+            SourceReview::BorrowParameters => {}
             SourceReview::Tuples => {
                 if matches!(expr, Expr::Tuple(node) if !node.elems.is_empty()) {
                     self.report(expr, TUPLE);
@@ -68,26 +90,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                 if self.in_loop && matches!(expr, Expr::If(_) | Expr::Match(_)) {
                     self.report(expr, LOOP_BRANCH);
                 }
-                let materializes = match expr {
-                    Expr::MethodCall(node) => matches!(
-                        node.method.to_string().as_str(),
-                        "collect" | "to_vec" | "partition" | "unzip"
-                    ),
-                    Expr::Macro(node) => node
-                        .mac
-                        .path
-                        .segments
-                        .last()
-                        .is_some_and(|s| s.ident == "vec"),
-                    Expr::Call(node) => matches!(node.func.as_ref(), Expr::Path(path) if {
-                        let mut parts = path.path.segments.iter().rev();
-                        parts.next().is_some_and(|part| matches!(part.ident.to_string().as_str(), "new" | "with_capacity" | "from" | "from_iter" | "default"))
-                            && parts.next().is_some_and(|part| matches!(part.ident.to_string().as_str(),
-                                "Vec" | "VecDeque" | "HashSet" | "HashMap" | "BTreeSet" | "BTreeMap" | "AHashSet" | "AHashMap" | "BinaryHeap" | "LinkedList"))
-                    }),
-                    _ => false,
-                };
-                if materializes {
+                if is_materialization_candidate(expr) {
                     self.report(expr, MATERIALIZATION);
                 }
             }
@@ -134,5 +137,96 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             self.report(node, TUPLE);
         }
         visit::visit_pat(self, node);
+    }
+}
+
+const STANDARD_CONTAINERS: &[&str] = &[
+    "Vec",
+    "VecDeque",
+    "HashSet",
+    "HashMap",
+    "BTreeSet",
+    "BTreeMap",
+    "BinaryHeap",
+    "LinkedList",
+];
+
+fn is_materialization_candidate(expr: &Expr) -> bool {
+    match expr {
+        Expr::MethodCall(node) => matches!(
+            node.method.to_string().as_str(),
+            "collect" | "to_vec" | "partition" | "unzip"
+        ),
+        Expr::Macro(node) => {
+            let path = &node.mac.path;
+            standard_path_or_unqualified(path, 1)
+                && path
+                    .segments
+                    .last()
+                    .is_some_and(|segment| segment.ident == "vec")
+        }
+        Expr::Call(node) => {
+            let Expr::Path(function) = node.func.as_ref() else {
+                return false;
+            };
+            let path = &function.path;
+            if !standard_path_or_unqualified(path, 2) {
+                return false;
+            }
+            let mut parts = path.segments.iter().rev();
+            let (Some(method), Some(owner)) = (parts.next(), parts.next()) else {
+                return false;
+            };
+            let method = method.ident.to_string();
+            if owner.ident == "Iterator" {
+                return matches!(method.as_str(), "collect" | "partition" | "unzip");
+            }
+            STANDARD_CONTAINERS.contains(&owner.ident.to_string().as_str())
+                && matches!(
+                    method.as_str(),
+                    "new" | "with_capacity" | "from" | "from_iter" | "default"
+                )
+        }
+        _ => false,
+    }
+}
+
+// An unqualified standard spelling is review evidence. Explicit qualified
+// paths must start with a standard-library namespace.
+fn standard_path_or_unqualified(path: &syn::Path, unqualified_segments: usize) -> bool {
+    path.segments.len() == unqualified_segments
+        || path.segments.first().is_some_and(|segment| {
+            matches!(segment.ident.to_string().as_str(), "std" | "alloc" | "core")
+        })
+}
+
+fn takes_ownership(ty: &Type) -> bool {
+    match ty {
+        Type::Reference(_) | Type::Ptr(_) | Type::BareFn(_) | Type::Never(_) => false,
+        Type::Tuple(tuple) => tuple.elems.iter().any(takes_ownership),
+        Type::Paren(paren) => takes_ownership(&paren.elem),
+        Type::Group(group) => takes_ownership(&group.elem),
+        Type::Path(path) if path.qself.is_none() => path.path.get_ident().is_none_or(|name| {
+            !matches!(
+                name.to_string().as_str(),
+                "bool"
+                    | "char"
+                    | "u8"
+                    | "u16"
+                    | "u32"
+                    | "u64"
+                    | "u128"
+                    | "usize"
+                    | "i8"
+                    | "i16"
+                    | "i32"
+                    | "i64"
+                    | "i128"
+                    | "isize"
+                    | "f32"
+                    | "f64"
+            )
+        }),
+        _ => true,
     }
 }
