@@ -25,7 +25,7 @@ boring-linter 只检查能从源码 AST 直接得到、且足以支撑诊断的�
 | --- | --- | --- | --- |
 | 05 [字符串与枚举](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L54) | 复核直接写在逻辑里的数值和字符串 | `check-literals` 遍历 Rust/Python AST，规则 22、23 给出候选复核提示。[回归项目](tests/check_literals.rs) | 有具名语义时使用枚举或常量。外部约定和合法例外由项目确认。 |
 | 06 [逻辑嵌套与文件长度](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L58) | 委托嵌套检查 | 项目使用 Clippy 和 Ruff；[正反例验收](scripts/check_native_policy.py)检查启用后的诊断位置。 | 接受原生块计数方式。规则 6 仍可显式调用。 |
-| 07 [循环与内存性能](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L70) | 复核循环内分支和显式物化 | `boring check` 并发运行源码检查。项目另外启用 Clippy `needless_collect` 和 Ruff `C419`。规则 24 提示可识别的容器构造与物化调用，规则 25 提示循环体内的分支。[回归项目](tests/check_source_reasons.rs) | Rust 和 Python 按源码形状识别。自定义容器、封装后的缓冲及真实资源上界需要独立证据。可用行内理由或锁文件豁免。 |
+| 07 [循环与内存性能](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L70) | 复核循环内分支和显式物化 | `boring check` 并发运行源码检查。项目另外启用 Clippy `needless_collect` 和 Ruff `C419`。规则 24 提示标准库容器构造与物化 API 的源码候选，规则 25 提示循环体内的分支。[回归项目](tests/check_source_reasons.rs) | Rust 和 Python 按源码形状识别。自定义容器、封装后的缓冲及真实资源上界需要独立证据。可用行内理由或锁文件豁免。 |
 | 08 [具名结果与 DTO](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L76) | 复核匿名元组 | **已发布** `check-tuples`，规则 26 提示 Rust/Python 源码中可见的匿名元组构造、类型和解构。原有返回值专项命令仍可用。[回归项目](tests/check_source_reasons.rs) | 优先使用具名类型。外部接口要求使用元组时可写行内理由或记录锁文件豁免。 |
 | 09 [强类型与数据边界](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L80) | 验证原生工具限制显式类型逃逸 | `boring check` 通过临时正反例验证 Clippy `disallowed_types` 和 Ruff `ANN401`。 | 数据边界的运行时验证由项目取证。 |
 | 10 [通用目录职责](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L90) | 核对声明的 Rust 模块归属 | 规则 27 通过 Cargo target 和 rust-analyzer 定位模块及 `impl` 的类型，检查函数、测试及测试辅助模块位置。 | 业务职责和集成测试不变量由项目审查。 |
@@ -39,7 +39,7 @@ boring-linter 只检查能从源码 AST 直接得到、且足以支撑诊断的�
 | 13 [总原则](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L109) | 总则 | 第 10 条的规则 27 已核对可观察的 Rust 模块归属。 | 职责边界与调用组织由项目审查。 |
 | 14 [文件与模块命名](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L115) | 源码检查 | `check-rust-layout` 比较可见 owner 类型名并识别内联测试和实现模块。 | 规则 27 支持带主题说明的 `impls_for_`，通过 rust-analyzer 核对 `Self` 类型归属。测试辅助沿用 `test_support_for_`。规则 44 提醒项目明确对外验收、端到端测试和专属单测的放置约定。 |
 | 15 [crate 顶层](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L131) | 源码检查 | `check-rust-single-domain` 读取入口中的直接 `domain_*` 模块声明。 | 规则 45 核对 `crates/<分组>/` 与 crate 名前缀的对应关系，46–47 核对两个及以上模块使用的常量及错误类型位置，48 检查共享错误的 thiserror 派生。 |
-| 16 [Rust 个人偏好](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L139) | 由原生工具与项目验收 | 本地候选移除 proptest 依赖检查。 | 用 Cargo 运行性质测试和文档 lint。性能以基准取证。 |
+| 16 [Rust 个人偏好](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L139) | 由原生工具与项目验收 | 规则 49 提醒项目在 AGENTS.md 记录 proptest 约定，可按仓库豁免。规则 50 提醒 Rust 函数优先借用参数。规则 51 检查可变局部绑定所在代码块的作用域说明。规则 52 提醒项目明确惰性迭代优先、内存复用和显式物化理由约定。 | 用 Cargo 运行性质测试和文档 lint。性能以基准取证。 |
 
 ## Rust 数据库后端规范
 

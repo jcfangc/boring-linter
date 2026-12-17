@@ -97,6 +97,7 @@ impl Scan<'_, '_> {
 impl Visitor for Scan<'_, '_> {
     fn visit_expr(&mut self, expr: Expr) {
         match self.mode {
+            SourceReview::BorrowParameters => {}
             SourceReview::Tuples => {
                 if matches!(expr, Expr::Tuple(_)) {
                     self.report(&expr, TUPLE);

@@ -42,7 +42,7 @@ pub(crate) fn run_check(
     for &number in rules {
         if matches!(
             number,
-            10 | 11 | 27 | 28 | 29 | SCRIPT_RATIO_NUMBER | 31..=48
+            10 | 11 | 27 | 28 | 29 | SCRIPT_RATIO_NUMBER | 31..=49 | 52
         ) && !staged
         {
             continue;
@@ -156,7 +156,14 @@ pub(crate) fn run_check(
             exemption_reason: None,
         }));
         let review_test_placement = rules.contains(&44) || (rules.is_empty() && check_ownership);
-        for (number, enabled) in [(28, review_properties), (44, review_test_placement)] {
+        let review_rust_properties = rules.contains(&49) || (rules.is_empty() && rust_project);
+        let review_rust_streaming = rules.contains(&52) || (rules.is_empty() && rust_project);
+        for (number, enabled) in [
+            (28, review_properties),
+            (44, review_test_placement),
+            (49, review_rust_properties),
+            (52, review_rust_streaming),
+        ] {
             if !enabled {
                 continue;
             }
@@ -432,6 +439,21 @@ const CHECKS: &[Check] = &[
             python::review_source(path, source, SourceReview::Tuples).map_err(io::Error::other)
         }),
     },
+    Check {
+        rules: &[50],
+        rust: Some(|path, source| {
+            rust::review_source(path, source, SourceReview::BorrowParameters)
+                .map_err(io::Error::other)
+        }),
+        python: None,
+    },
+    Check {
+        rules: &[51],
+        rust: Some(|path, source| {
+            rust::review_mutable_scopes(path, source).map_err(io::Error::other)
+        }),
+        python: None,
+    },
 ];
 
 fn intent_boundaries(rust: bool) -> IntentBoundaries {
@@ -474,7 +496,7 @@ fn applicable_rules(paths: &[&Path], selected: &[u16]) -> Vec<u16> {
         .filter(|rule| {
             let applies = match rule.number {
                 7 | 9 | 18 | 23 => has_python,
-                5 | 8 | 16 | 17 | 22 => has_rust,
+                5 | 8 | 16 | 17 | 22 | 50 | 51 => has_rust,
                 12..=14 => has_owner,
                 _ => has_python || has_rust,
             };

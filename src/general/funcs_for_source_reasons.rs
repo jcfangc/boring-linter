@@ -7,17 +7,23 @@ use crate::{Diagnostic, Severity};
 pub enum SourceReview {
     Loops,
     Tuples,
+    BorrowParameters,
 }
 
 pub(crate) const MATERIALIZATION: &str = "MATERIALIZATION_REVIEW";
 pub(crate) const LOOP_BRANCH: &str = "LOOP_BRANCH_REVIEW";
+pub(crate) const BORROW_PARAMETER: &str = "RUST_BORROW_PARAMETER";
 pub(crate) const TUPLE: &str = "ANONYMOUS_TUPLE";
 
 pub(crate) fn finding<'a>(path: &'a Path, line: usize, rule: &'static str) -> Diagnostic<'a> {
     let (cause, remedy) = match rule {
+        BORROW_PARAMETER => (
+            "This parameter is declared by value.",
+            "Prefer a reference unless the parameter type implements Copy. Review the type and explain intentional by-value passing with boring:reason[50].",
+        ),
         MATERIALIZATION => (
             "This expression can materialize data.",
-            "Prefer streaming or explain why buffering is needed and what bounds it.",
+            "Use lazy iteration by default. Explain why materialization is necessary (such as global sorting, deduplication, or repeated buffer reuse), how the buffer is used, and what limits memory growth with boring:reason[24].",
         ),
         LOOP_BRANCH => (
             "This branch is inside a loop body.",
@@ -53,19 +59,7 @@ pub(crate) fn apply_reasons<'a>(
         if !source_line.trim_start().starts_with(comment) {
             continue;
         }
-        if let Some((number, reason)) = comment
-            .strip_prefix("//")
-            .or_else(|| comment.strip_prefix('#'))
-            .unwrap_or("")
-            .trim_start()
-            .strip_prefix("boring:reason[")
-            .and_then(|value| value.split_once(']'))
-            && reason.starts_with(char::is_whitespace)
-            && reason.chars().any(|c| {
-                c.is_alphanumeric()
-                    && !matches!(c, '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{ffa0}')
-            })
-        {
+        if let Some(number) = reason_number(comment) {
             reasons.insert(line, (number, indentation(source_line)));
         }
     }
@@ -74,6 +68,7 @@ pub(crate) fn apply_reasons<'a>(
             MATERIALIZATION => "24",
             LOOP_BRANCH => "25",
             TUPLE => "26",
+            BORROW_PARAMETER => "50",
             _ => return true,
         };
         let indent = indentation(lines[finding.line - 1]);
@@ -82,6 +77,21 @@ pub(crate) fn apply_reasons<'a>(
             .map_while(|line| reasons.get(&line))
             .any(|&(candidate, comment_indent)| candidate == number && comment_indent == indent)
     });
+}
+
+pub(crate) fn reason_number(comment: &str) -> Option<&str> {
+    let (number, reason) = comment
+        .strip_prefix("//")
+        .or_else(|| comment.strip_prefix('#'))
+        .unwrap_or("")
+        .trim_start()
+        .strip_prefix("boring:reason[")?
+        .split_once(']')?;
+    (reason.starts_with(char::is_whitespace)
+        && reason.chars().any(|c| {
+            c.is_alphanumeric() && !matches!(c, '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{ffa0}')
+        }))
+    .then_some(number)
 }
 
 fn indentation(line: &str) -> &str {

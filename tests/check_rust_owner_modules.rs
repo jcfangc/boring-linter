@@ -184,3 +184,59 @@ fn test_placement_can_be_exempted_at_repository_scope() {
     assert_eq!(findings[0]["rule_number"], 44);
     assert_eq!(findings[0]["exemption_reason"], reason);
 }
+
+#[test]
+fn property_test_review_has_an_independent_repository_exemption() {
+    let fixture = Fixture::new("rust property test reminder");
+    let check = || fixture.run("check", &["--rule", "44,49", "--format", "json"]);
+    assert_eq!(check().status.code(), Some(1));
+    let reason = "AGENTS.md records when to use proptest.";
+    let exempt = fixture.run("exempt", &["49", "--repository", "--reason", reason]);
+    assert!(exempt.status.success(), "{exempt:?}");
+    let output = check();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    let property = findings
+        .iter()
+        .find(|row| row["rule_number"] == 49)
+        .unwrap();
+    assert_eq!(property["exemption_reason"], reason);
+    let placement = findings
+        .iter()
+        .find(|row| row["rule_number"] == 44)
+        .unwrap();
+    assert_eq!(placement["severity"], "review");
+}
+
+#[test]
+fn streaming_policy_is_independent_of_materialization_review() {
+    let fixture = Fixture::new("streaming-policy-and-materialization");
+    fixture.write("sample.rs", "fn collect_all() { let _ = Vec::new(); }\n");
+    let output = fixture.run(
+        "exempt",
+        &[
+            "52",
+            "--repository",
+            "--reason",
+            "AGENTS.md records the streaming and memory reuse convention.",
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let output = fixture.run("check", &["--rule", "24,52", "--format", "json"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        findings
+            .iter()
+            .find(|row| row["rule_number"] == 52)
+            .unwrap()["severity"],
+        "exempt"
+    );
+    assert_eq!(
+        findings
+            .iter()
+            .find(|row| row["rule_number"] == 24)
+            .unwrap()["severity"],
+        "review"
+    );
+}
