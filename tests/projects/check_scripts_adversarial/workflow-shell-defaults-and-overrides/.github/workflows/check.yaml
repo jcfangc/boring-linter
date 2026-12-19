@@ -1,0 +1,21 @@
+on: push
+defaults:
+  run:
+    shell: python
+jobs:
+  example:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          print('''
+          python3 hook.py
+          ''')
+      - shell: sh
+        run: python3 build.py
+  tooling:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: python3 shared.py

@@ -5,19 +5,7 @@ use test_support_for_cli::Fixture;
 
 #[test]
 fn inline_reason_and_lock_are_alternatives_with_inline_precedence() {
-    let fixture = Fixture::new("inline-source-reasons-and-lock-exemptions");
-    fixture.write(
-        "loops.rs",
-        r#"fn process(input: impl Iterator<Item = u32>) {
-    // boring:reason[24] Ordering needs all rows; the input is capped at 500.
-    let rows: Vec<_> = input.collect();
-    for row in rows {
-        if ready(row) {}
-    }
-    let other = Vec::new();
-}
-"#,
-    );
+    let fixture = Fixture::from_project("inline-source-reasons-and-lock-exemptions");
     let first = fixture.run("check-loop-usage", &["--format", "json"]);
     assert_eq!(first.status.code(), Some(1), "{first:?}");
     let findings: Vec<Value> = serde_json::from_slice(&first.stdout).unwrap();
@@ -44,21 +32,7 @@ fn inline_reason_and_lock_are_alternatives_with_inline_precedence() {
 
 #[test]
 fn tuple_review_uses_ast_and_only_accepts_real_local_comments() {
-    let fixture = Fixture::new("tuple-review-ignores-pretend-reasons");
-    fixture.write("tuples.py", "ok = (1)\n# boring:reason[26] External callback contract.\nallowed = (1, 2)\n# boring:reason[24] Wrong rule.\nflagged = (1, 2)\nvalue: tuple[int]\n");
-    fixture.write(
-        "tuples.rs",
-        r#"fn run() {
-    let _ = ();
-    /*
-    // boring:reason[26] Pretend exemption.
-    */
-    let _ = (1, 2);
-    // boring:reason[26] External callback contract.
-    let _ = (3, 4);
-}
-"#,
-    );
+    let fixture = Fixture::from_project("tuple-review-ignores-pretend-reasons");
     let output = fixture.run("check-tuples", &["--format", "json"]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
@@ -73,23 +47,7 @@ fn tuple_review_uses_ast_and_only_accepts_real_local_comments() {
 
 #[test]
 fn owned_rust_parameters_use_their_own_inline_reason() {
-    let fixture = Fixture::new("borrow-parameters-by-default");
-    fixture.write(
-        "sample.rs",
-        r#"fn consume(
-    // boring:reason[50] The queue retains this string.
-    accepted: String,
-    missing: Vec<u8>,
-    borrowed: &str,
-    copy: usize,
-) {}
-struct Payload;
-impl Payload {
-    fn finish(self) {}
-    fn inspect(&self) {}
-}
-"#,
-    );
+    let fixture = Fixture::from_project("borrow-parameters-by-default");
     let output = fixture.run("check", &["--rule", "50", "--format", "json"]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
@@ -102,15 +60,7 @@ impl Payload {
 
 #[test]
 fn unresolved_copy_types_are_review_candidates() {
-    let fixture = Fixture::new("borrow-review-without-type-inference");
-    fixture.write(
-        "sample.rs",
-        r#"#[derive(Clone, Copy)]
-struct Wrapper<T>(T);
-fn inspect<T: Copy>(value: T, wrapped: Wrapper<T>) {}
-fn transfer(owned: String, borrowed: &str) {}
-"#,
-    );
+    let fixture = Fixture::from_project("borrow-review-without-type-inference");
     let output = fixture.run("check", &["--rule", "50", "--format", "json"]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
@@ -129,41 +79,7 @@ fn transfer(owned: String, borrowed: &str) {}
 
 #[test]
 fn mutable_scope_reasons_belong_to_the_nearest_closing_brace() {
-    let fixture = Fixture::new("mutable-scope-closing-reasons");
-    fixture.write(
-        "scopes.rs",
-        r#"fn process() {
-    let mut outer = 0;
-    let result = {
-        let (mut first, mut second) = (1, 2);
-        first += second;
-        second += 1;
-        first + second
-        // boring:reason[51] The two updates require the same bindings until their sum is computed.
-    };
-    {
-        let mut value = result;
-        value += 1;
-    } // boring:reason[51] The value must stay mutable through the in-place update.
-    {
-        let mut missing = 0;
-        missing += 1;
-        let message = "// boring:reason[51] Fake reason.";
-    }
-    {
-        let mut blank = 0;
-        // boring:reason[51]
-    }
-    {
-        let mut wrong = 0;
-        // boring:reason[50] This is for a different rule.
-    }
-    let _ = &mut outer;
-}
-fn nested() { let mut a = 0; { let mut b = 1; } } // boring:reason[51] Outer scope only.
-fn borrow(value: &mut u32) { *value += 1; }
-"#,
-    );
+    let fixture = Fixture::from_project("mutable-scope-closing-reasons");
     let output = fixture.run("check", &["--rule", "51", "--format", "json"]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
@@ -177,22 +93,7 @@ fn borrow(value: &mut u32) { *value += 1; }
 
 #[test]
 fn materialization_review_uses_standard_library_spellings() {
-    let fixture = Fixture::new("standard-materialization-boundary");
-    fixture.write(
-        "sample.rs",
-        r#"fn prepare(items: impl Iterator<Item = u32>) {
-    let plain = Vec::new();
-    let set = std::collections::HashSet::with_capacity(10);
-    let third_party = ahash::AHashSet::new();
-    let explicit_custom = custom::Vec::new();
-    let external = AHashMap::new();
-    let custom_macro = custom::vec![1, 2];
-    let standard_macro = std::vec![1, 2];
-    let materialized = Iterator::collect::<Vec<_>>(items);
-    let custom_collect = project::Iterator::collect(items);
-}
-"#,
-    );
+    let fixture = Fixture::from_project("standard-materialization-boundary");
     let output = fixture.run("check", &["--rule", "24", "--format", "json"]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();

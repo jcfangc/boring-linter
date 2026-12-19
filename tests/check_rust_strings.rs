@@ -5,18 +5,7 @@ use test_support_for_cli::Fixture;
 
 #[test]
 fn reviews_distinct_literals_in_alternatives_and_parentheses() {
-    let fixture = Fixture::new("review-finite-rust-string-match-alternatives");
-    fixture.write(
-        "status.rs",
-        r##"fn code(status: &str) -> u8 {
-    match status {
-        "ready" | r#"queued"# => 0,
-        ("done") => 1,
-        _ => 2,
-    }
-}
-"##,
-    );
+    let fixture = Fixture::from_project("review-finite-rust-string-match-alternatives");
     let output = fixture.run("check-rust-strings", &["--format", "json"]);
     assert_eq!(output.status.code(), Some(1), "{:?}", output);
     let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
@@ -34,19 +23,7 @@ fn reviews_distinct_literals_in_alternatives_and_parentheses() {
 
 #[test]
 fn skips_guarded_patterns_and_deduplicates_decoded_literals() {
-    let fixture = Fixture::new("ignore-guarded-and-repeated-rust-string-patterns");
-    fixture.write(
-        "status.rs",
-        r#"fn code(status: &str, ready: bool) -> u8 {
-    match status {
-        "guarded" if ready => 0,
-        "same" | "\x73ame" => 1,
-        "other" => 2,
-        _ => 3,
-    }
-}
-"#,
-    );
+    let fixture = Fixture::from_project("ignore-guarded-and-repeated-rust-string-patterns");
     let output = fixture.run("check-rust-strings", &["--format", "json"]);
     assert_eq!(output.status.code(), Some(0), "{:?}", output);
     assert_eq!(output.stdout, b"[]\n");

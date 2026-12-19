@@ -5,15 +5,7 @@ use test_support_for_cli::Fixture;
 
 #[test]
 fn detects_missing_or_ineffective_clippy_policy() {
-    let fixture = Fixture::new("any-native-clippy-policy");
-    fixture.write(
-        "Cargo.toml",
-        concat!(
-            "[package]\nname = \"any-policy\"\nversion = \"0.0.0\"\nedition = \"2024\"\n",
-            "[lints.clippy]\ndisallowed_types = \"warn\"\n",
-        ),
-    );
-    fixture.write("boundary.rs", "pub fn boundary(_: u32) {}\n");
+    let fixture = Fixture::from_project("any-native-clippy-policy");
     for config in [
         "disallowed-types = [\"std::collections::HashMap\"]",
         "disallowed-types = [\"core::any::Any\"]",

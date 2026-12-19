@@ -1,0 +1,10 @@
+jobs:
+  check:
+    defaults:
+      run:
+        working-directory: scripts
+    steps:
+      - run: python3 ./shared.py
+      - run: python3 ./publish.py
+      - run: echo 'python3 hook.py'
+      - run: python3 "$DYNAMIC"

@@ -5,18 +5,7 @@ use test_support_for_cli::Fixture;
 
 #[test]
 fn type_owner_filenames_match_top_level_definitions_only() {
-    let fixture = Fixture::new("review-owner-name-against-top-level-rust-types");
-    fixture.write(
-        "type_http_client.rs",
-        "#[cfg(feature = \"http\")]\npub struct HTTPClient;\nstruct Helper;",
-    );
-    fixture.write(
-        "type_wrong.rs",
-        "struct Actual; mod inner { struct Wrong; }",
-    );
-    fixture.write("type_reexport.rs", "pub use dependency::Reexport;");
-    fixture.write("type_generated.rs", "include!(\"generated.rs\");");
-    fixture.write("type_snake_case.rs", "struct Snake_Case;");
+    let fixture = Fixture::from_project("review-owner-name-against-top-level-rust-types");
     fixture.write("other.rs", "not parsed outside the naming convention");
     let output = fixture.run("check-rust-layout", &["--format", "json"]);
     assert_eq!(output.status.code(), Some(1), "{:?}", output.stderr);
@@ -36,8 +25,7 @@ fn type_owner_filenames_match_top_level_definitions_only() {
 
 #[test]
 fn incomplete_type_owner_source_fails_without_partial_json() {
-    let fixture = Fixture::new("reject-partial-layout-report-after-parse-error");
-    fixture.write("type_a.rs", "struct Other;");
+    let fixture = Fixture::from_project("reject-partial-layout-report-after-parse-error");
     fixture.write("type_z.rs", "struct Z {");
     let result = fixture.run("check-rust-layout", &["--format", "json"]);
     assert_eq!(result.status.code(), Some(2));
@@ -47,21 +35,7 @@ fn incomplete_type_owner_source_fails_without_partial_json() {
 
 #[test]
 fn reports_inline_named_test_module() {
-    let fixture = Fixture::new("report-inline-named-test-module");
-    std::fs::create_dir(fixture.0.join("type_owner")).unwrap();
-    fixture.write(
-        "type_owner.rs",
-        concat!(
-            "struct Owner;\n",
-            "#[cfg(test)]\nmod tests_for_save;\n",
-            "#[cfg(test)]\nmod tests_for_restore;\n",
-            "#[cfg(test)]\nmod tests_for_inline {}\n",
-            "#[cfg(test)]\n#[path = \"external.rs\"]\nmod tests_for_external;\n",
-            "#[cfg(all(test, feature = \"db\"))]\nmod tests_for_optional;\n",
-        ),
-    );
-    fixture.write("type_owner/tests_for_save.rs", "#[test] fn saves() {}");
-    fixture.write("tests_for_restore.rs", "#[test] fn restores() {}");
+    let fixture = Fixture::from_project("report-inline-named-test-module");
 
     let output = fixture.run("check-rust-layout", &["type_owner.rs", "--format", "json"]);
     assert_eq!(output.status.code(), Some(1), "{:?}", output.stderr);
@@ -77,22 +51,7 @@ fn reports_inline_named_test_module() {
 
 #[test]
 fn reports_inline_implementation_module() {
-    let fixture = Fixture::new("report-inline-implementation-module");
-    std::fs::create_dir(fixture.0.join("type_cart")).unwrap();
-    fixture.write(
-        "type_cart.rs",
-        concat!(
-            "struct Cart;\n",
-            "mod impls_for_items;\n",
-            "mod impls_for_totals;\n",
-            "mod impls_for_checkout {}\n",
-            "#[path = \"elsewhere.rs\"]\nmod impls_for_import;\n",
-            "#[cfg(feature = \"serde\")]\nmod impls_for_serialization;\n",
-            "mod conventional_helper;\n",
-        ),
-    );
-    fixture.write("type_cart/impls_for_items.rs", "impl super::Cart {}");
-    fixture.write("impls_for_totals.rs", "impl super::Cart {}");
+    let fixture = Fixture::from_project("report-inline-implementation-module");
 
     let output = fixture.run("check-rust-layout", &["type_cart.rs", "--format", "json"]);
     assert_eq!(output.status.code(), Some(1), "{:?}", output.stderr);
@@ -108,17 +67,7 @@ fn reports_inline_implementation_module() {
 
 #[test]
 fn inline_native_unit_tests_require_an_owner_relative_file() {
-    let fixture = Fixture::new("require-separate-file-for-inline-native-unit-tests");
-    fixture.write(
-        "type_cart.rs",
-        concat!(
-            "struct Cart;\n",
-            "#[cfg(test)] mod tests { #[test] fn saves() {} }\n",
-            "#[cfg(test)] mod fixtures { fn cart() {} }\n",
-            "#[cfg(test)] mod custom { #[other::test] fn runs() {} }\n",
-            "#[cfg(all(test, feature = \"db\"))] mod optional { #[test] fn saves() {} }\n",
-        ),
-    );
+    let fixture = Fixture::from_project("require-separate-file-for-inline-native-unit-tests");
     let result = fixture.run("check-rust-layout", &["type_cart.rs", "--format", "json"]);
     assert_eq!(result.status.code(), Some(1), "{:?}", result.stderr);
     let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();

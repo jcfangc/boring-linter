@@ -10,11 +10,7 @@ const NESTED: &str = "fn run() { if a { if b { if c {} } } }\n";
 
 #[test]
 fn config_order_and_output_formats() {
-    let fixture = Fixture::new("formats");
-    fs::create_dir(fixture.0.join("cfg")).unwrap();
-    fixture.write("cfg/a.rs", NESTED);
-    fixture.write("cfg/z.rs", NESTED);
-    fixture.write("cfg/check.json", r#"{"files":["z.rs","a.rs","z.rs"]}"#);
+    let fixture = Fixture::from_project("config-order-and-output-formats");
     let args = ["--config", "cfg/check.json"];
     let human = fixture.run_nesting_check(&args);
     let json = fixture.run_nesting_check(&[&args[..], &["--format", "json"]].concat());
@@ -38,8 +34,7 @@ fn config_order_and_output_formats() {
 
 #[test]
 fn invalid_input_has_execution_exit_code() {
-    let fixture = Fixture::new("errors");
-    fixture.write("invalid.json", r#"{"files":[],"typo":true}"#);
+    let fixture = Fixture::from_project("reject-unknown-config-field");
     for args in [
         vec!["--config", "invalid.json"],
         vec!["sample.rs", "--exempt", "LENGTH"],
@@ -55,13 +50,7 @@ fn invalid_input_has_execution_exit_code() {
 
 #[test]
 fn ci_merges_config_and_cli_inputs_in_stable_order() {
-    let fixture = Fixture::new("ci-order");
-    fs::create_dir(fixture.0.join("cfg")).unwrap();
-    fixture.write("cfg/check.json", r#"{"files":["middle.rs","short.rs"]}"#);
-    fixture.write("cfg/middle.rs", NESTED);
-    fixture.write("cfg/short.rs", "fn simple() {}\n");
-    fixture.write("a space.rs", NESTED);
-    fixture.write("z.rs", NESTED);
+    let fixture = Fixture::from_project("preserve-ci-report-order");
 
     let args = [
         "z.rs",
@@ -99,9 +88,7 @@ fn ci_merges_config_and_cli_inputs_in_stable_order() {
 
 #[test]
 fn ci_can_distinguish_clean_json_from_an_execution_failure() {
-    let fixture = Fixture::new("ci-failure");
-    fixture.write("clean.rs", "");
-    fixture.write("a-review.rs", NESTED);
+    let fixture = Fixture::from_project("reject-partial-ci-results");
     fixture.write("z-invalid.rs", [0xff]);
 
     let clean = fixture.run_nesting_check(&["clean.rs", "--format", "json"]);
@@ -128,7 +115,7 @@ fn ci_can_distinguish_clean_json_from_an_execution_failure() {
 #[cfg(unix)]
 #[test]
 fn filename_with_newline_cannot_forge_a_human_diagnostic() {
-    let fixture = Fixture::new("newline-path");
+    let fixture = Fixture::empty("newline-path");
     let name = "real.rs\nforged.rs:1: review NESTING_DEPTH.rs";
     fixture.write(name, NESTED);
 
@@ -150,8 +137,7 @@ fn filename_with_newline_cannot_forge_a_human_diagnostic() {
 
 #[test]
 fn clean_human_output_ends_with_plain_feedback_links_without_changing_json() {
-    let fixture = Fixture::new("feedback-footer");
-    fixture.write("clean.rs", "// short\n");
+    let fixture = Fixture::from_project("link-feedback-after-summary");
     let human = fixture.run_nesting_check(&[]);
     assert_eq!(human.status.code(), Some(0));
     assert!(human.stderr.is_empty());
@@ -174,10 +160,9 @@ fn non_utf8_paths_fail_before_any_diagnostic_is_written() {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
 
-    let fixture = Fixture::new("non-utf8-path");
+    let fixture = Fixture::from_project("reject-non-utf8-path");
     let raw = OsStr::from_bytes(b"z\xff.rs");
-    fixture.write("a.rs", NESTED);
-    fs::write(fixture.0.join(raw), NESTED).unwrap();
+    fs::write(fixture.path().join(raw), NESTED).unwrap();
 
     for format in ["human", "json"] {
         // Git discovery must preserve the raw name until the path check rejects it.
@@ -190,7 +175,7 @@ fn non_utf8_paths_fail_before_any_diagnostic_is_written() {
 
 #[test]
 fn unsupported_source_encoding_is_not_miscounted() {
-    let fixture = Fixture::new("encoding");
+    let fixture = Fixture::empty("encoding");
     let content = "// comment\r\n".repeat(300);
     fixture.write("utf8.rs", &content);
     let mut utf16_le = vec![0xff, 0xfe];
@@ -216,11 +201,7 @@ fn unsupported_source_encoding_is_not_miscounted() {
 
 #[test]
 fn default_check_runs_applicable_rules_together_and_summarizes_in_order() {
-    let fixture = Fixture::new("single-check-with-concurrent-rule-results");
-    fixture.write(
-        "sample.rs",
-        "fn f() { let pair = (3, 9); let values = Vec::new(); }",
-    );
+    let fixture = Fixture::from_project("single-check-with-concurrent-rule-results");
     let json = fixture.run("check", &["--format", "json"]);
     assert_eq!(json.status.code(), Some(1), "{json:?}");
     let findings: Vec<Value> = serde_json::from_slice(&json.stdout).unwrap();

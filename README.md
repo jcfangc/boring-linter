@@ -141,7 +141,7 @@ CREATE MATERIALIZED VIEW daily_sales AS SELECT sum(amount) FROM payments;
 53 通过修改文件头或范围豁免处理。54–60 也接受诊断行正上方的同缩进独立注释，
 例如 `-- boring:reason[58] 转出与转入必须一起提交`，Rust 内联查询使用 `//`。
 声明和理由的真实性由审查员判断。历史迁移可以用 `boring exempt 53 --file migrations/001.sql --reason '已部署的迁移由历史版本冻结'` 记录例外。
-[常规回归](tests/check_database.rs) · [对抗回归](tests/check_database_adversarial.rs)
+[常规项目](tests/projects/check_database) · [常规断言](tests/check_database.rs) · [对抗项目](tests/projects/check_database_adversarial) · [对抗断言](tests/check_database_adversarial.rs)
 
 ### SQLx 源码查询
 
@@ -323,6 +323,19 @@ Hypothesis 验证。确认后用 `boring exempt 28 --repository --reason '说明
 - `--indent-depth` 默认 2，`--indent-width` 默认 4 个空格，一个 tab 计为一级。Rust 检查相邻语句的等级变化，Python 检查进入更深语句组时的首句。所有深度和宽度参数均为正整数。
 - `--rust-comment-keyword` 默认 `struct,enum,trait`，`--python-comment-keyword` 默认 `class`。可独立覆盖，例如 `--boundary keyword --rust-comment-keyword enum --python-comment-keyword class`。Rust 声明上的文档注释，以及 Python 类和函数的 docstring，可以满足对应候选点。Rust 编译器另行检查公开项的文档。
 
+### 回归小项目
+
+[tests/projects/](tests/projects/) 按测试模块和测试目的组织输入文件。比如打开
+[复合外键项目](tests/projects/check_database_adversarial/recognize-members-of-a-composite-foreign-key/ledger.sql)，
+可以看到外键覆盖了两列，另一个引用列 `channel_id` 缺少约束。
+[对应测试](tests/check_database_adversarial.rs) 核对规则号和行号。单独运行这个场景用
+
+```sh
+cargo test --locked --test check_database_adversarial composite_keys_cover_exactly_the_declared_local_columns -- --exact
+```
+
+测试把样例复制到独立的临时 Git 仓库，结束时清理。仓库根目录的 `boring check` 会看到样例中故意保留的违规写法。
+要复现某个项目的结果，请运行对应的测试，直接在样例目录执行检查会沿用顶层 Git 仓库。
 
 ### 本地、Hook 和 CI 验证
 

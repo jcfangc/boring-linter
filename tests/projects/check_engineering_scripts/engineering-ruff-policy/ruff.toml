@@ -1,0 +1,4 @@
+[lint]
+select = ['ANN', 'SIM115']
+[lint.per-file-ignores]
+'scripts/build.py' = ['ANN205', 'SIM115']

@@ -11,8 +11,8 @@ const REASON: &str = "已将审查员要求写入 AGENTS.md";
 
 #[test]
 fn repository_reminder_persists_only_until_its_exemption_is_removed() {
-    let fixture = Fixture::new("repository-review-reminder-and-exemption");
-    let repository = fixture.0.clone();
+    let fixture = Fixture::empty("repository-review-reminder-and-exemption");
+    let repository = fixture.path().to_path_buf();
     let args = ["--format", "json"];
     let warning = fixture.run(COMMAND, &args);
     assert_eq!(warning.status.code(), Some(1), "{warning:?}");
@@ -53,7 +53,7 @@ fn repository_reminder_persists_only_until_its_exemption_is_removed() {
 
 #[test]
 fn invalid_and_conflicting_exemptions_cannot_silence_the_reminder() {
-    let fixture = Fixture::new("reject-invalid-and-conflicting-review-exemptions");
+    let fixture = Fixture::empty("reject-invalid-and-conflicting-review-exemptions");
     for args in [
         vec!["--exempt", RULE],
         vec!["--exempt", RULE, "--reason", "  "],
@@ -64,12 +64,12 @@ fn invalid_and_conflicting_exemptions_cannot_silence_the_reminder() {
     ] {
         let invalid = fixture.run(COMMAND, &args);
         assert_eq!(invalid.status.code(), Some(2), "{invalid:?}");
-        assert!(!fixture.0.join("boring.lock").exists());
+        assert!(!fixture.path().join("boring.lock").exists());
     }
 
     let args = ["--exempt", RULE, "--reason", REASON];
     assert!(fixture.run(COMMAND, &args).status.success());
-    let path = fixture.0.join("boring.lock");
+    let path = fixture.path().join("boring.lock");
     let original = fs::read(&path).unwrap();
     assert!(fixture.run(COMMAND, &args).status.success());
     let conflict = fixture.run(COMMAND, &["--exempt", RULE, "--reason", "Different"]);
@@ -89,8 +89,8 @@ fn invalid_and_conflicting_exemptions_cannot_silence_the_reminder() {
 
 #[test]
 fn commit_reminders_preserve_legacy_exemption_and_require_separate_reasons() {
-    let fixture = Fixture::new("migrate-legacy-reviewer-exemption-and-record-commit-rules");
-    let repository = fixture.0.clone();
+    let fixture = Fixture::empty("migrate-legacy-reviewer-exemption-and-record-commit-rules");
+    let repository = fixture.path().to_path_buf();
     fixture.write(
         "boring.lock",
         r#"{"rule":"REVIEWER_REQUIREMENTS","reason":"Reviewer policy recorded"}"#,
@@ -175,7 +175,7 @@ fn commit_reminders_preserve_legacy_exemption_and_require_separate_reasons() {
 
 #[test]
 fn changed_rule_requires_a_new_exemption_even_with_the_same_alias() {
-    let fixture = Fixture::new("reconfirm-exemption-after-rule-literal-changes");
+    let fixture = Fixture::empty("reconfirm-exemption-after-rule-literal-changes");
     let rule = "4";
     let old_fingerprint = "0".repeat(64);
     fixture.write(
@@ -185,7 +185,7 @@ fn changed_rule_requires_a_new_exemption_even_with_the_same_alias() {
         ])
         .to_string(),
     );
-    let before = fs::read(fixture.0.join("boring.lock")).unwrap();
+    let before = fs::read(fixture.path().join("boring.lock")).unwrap();
     let result = fixture.run(COMMAND, &["--rule", rule, "--format", "json"]);
     assert_eq!(result.status.code(), Some(1), "{result:?}");
     let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
@@ -196,14 +196,17 @@ fn changed_rule_requires_a_new_exemption_even_with_the_same_alias() {
             .unwrap()
             .contains("rule changed")
     );
-    assert_eq!(fs::read(fixture.0.join("boring.lock")).unwrap(), before);
+    assert_eq!(
+        fs::read(fixture.path().join("boring.lock")).unwrap(),
+        before
+    );
 
     let result = fixture.run(
         COMMAND,
         &["--exempt", rule, "--reason", "Updated hook contract"],
     );
     assert!(result.status.success(), "{result:?}");
-    let saved = fs::read(fixture.0.join("boring.lock")).unwrap();
+    let saved = fs::read(fixture.path().join("boring.lock")).unwrap();
     let records: Vec<Value> = serde_json::from_slice(&saved).unwrap();
     assert_eq!(records[0]["number"], 4);
     assert_ne!(records[0]["fingerprint"], old_fingerprint);

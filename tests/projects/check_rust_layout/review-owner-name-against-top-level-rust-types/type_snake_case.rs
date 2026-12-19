@@ -1,0 +1,1 @@
+struct Snake_Case;

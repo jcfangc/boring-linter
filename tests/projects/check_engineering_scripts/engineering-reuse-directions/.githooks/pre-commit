@@ -1,0 +1,2 @@
+python3 scripts/shared.py
+exec python3 scripts/hook.py

@@ -1,0 +1,3 @@
+#!/usr/bin/env -S -u BASH_ENV bash -e
+echo first
+echo second

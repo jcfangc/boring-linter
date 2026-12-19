@@ -6,21 +6,17 @@ use test_support_for_cli::Fixture;
 
 #[test]
 fn only_tracked_script_code_contributes_to_the_configurable_ratio() {
-    let fixture = Fixture::new("tracked-script-share");
-    fixture.write("build.sh", "#!/bin/sh\n# reason\n\necho one\necho two\n");
-    fixture.write("runner", "#!/usr/bin/env bash\necho three\n");
-    fixture.write("build.py", "print('one')\nprint('two')\n\n# reason\n");
-    fixture.write("deleted.sh", "echo deleted\n");
+    let fixture = Fixture::from_project("tracked-script-share");
     fixture.write("untracked.py", "pass\n".repeat(100));
     assert!(
         Command::new("git")
-            .current_dir(&fixture.0)
+            .current_dir(fixture.path())
             .args(["add", "--", "build.sh", "runner", "build.py", "deleted.sh"])
             .status()
             .unwrap()
             .success()
     );
-    std::fs::remove_file(fixture.0.join("deleted.sh")).unwrap();
+    std::fs::remove_file(fixture.path().join("deleted.sh")).unwrap();
 
     let warning = fixture.run("check", &["--rule", "30", "--format", "json"]);
     assert_eq!(warning.status.code(), Some(1), "{warning:?}");

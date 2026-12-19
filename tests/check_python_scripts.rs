@@ -6,11 +6,7 @@ use test_support_for_cli::Fixture;
 #[test]
 #[ignore = "requires Ruff in the selected tool environment"]
 fn accepts_explicit_annotations_in_engineering_script() {
-    let fixture = Fixture::new("accept-annotated-python-engineering-script");
-    fixture.write(
-        "build.py",
-        "def build(name: str, *args: str, **options: str) -> None:\n    pass\n",
-    );
+    let fixture = Fixture::from_project("accept-annotated-python-engineering-script");
     let output = run_ruff(&fixture);
     assert_eq!(output.status.code(), Some(0), "{:?}", output);
     assert_eq!(output.stdout, b"[]\n");
@@ -19,12 +15,7 @@ fn accepts_explicit_annotations_in_engineering_script() {
 #[test]
 #[ignore = "requires Ruff in the selected tool environment"]
 fn reports_missing_annotations_even_with_project_suppressions() {
-    let fixture = Fixture::new("report-script-annotations-with-project-suppressions");
-    fixture.write("ruff.toml", "[lint]\nignore = ['ANN']\n");
-    fixture.write(
-        "build.py",
-        "# ruff: noqa\ndef build(name, *args, **options):\n    pass\n",
-    );
+    let fixture = Fixture::from_project("report-script-annotations-with-project-suppressions");
     let output = run_ruff(&fixture);
     assert_eq!(output.status.code(), Some(1), "{:?}", output);
     let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
@@ -47,15 +38,7 @@ fn run_ruff(fixture: &Fixture) -> std::process::Output {
 #[test]
 #[ignore = "requires Ruff in the selected tool environment"]
 fn reports_missing_subprocess_check_with_aliased_import() {
-    let fixture = Fixture::new("report-missing-subprocess-check-with-aliased-import");
-    fixture.write(
-        "build.py",
-        r#"from subprocess import run as invoke
-
-invoke(["cargo", "build"], check=True)
-invoke(["cargo", "test"])
-"#,
-    );
+    let fixture = Fixture::from_project("report-missing-subprocess-check-with-aliased-import");
     let output = run_ruff(&fixture);
     assert_eq!(output.status.code(), Some(1), "{:?}", output);
     let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
@@ -68,18 +51,7 @@ invoke(["cargo", "test"])
 #[test]
 #[ignore = "requires Ruff in the selected tool environment"]
 fn reports_unmanaged_temporary_file_but_accepts_context_manager() {
-    let fixture = Fixture::new("report-unmanaged-temporary-file-with-managed-control");
-    fixture.write(
-        "build.py",
-        r#"from tempfile import TemporaryFile
-
-with TemporaryFile() as managed:
-    managed.write(b"managed")
-
-unmanaged = TemporaryFile()
-unmanaged.close()
-"#,
-    );
+    let fixture = Fixture::from_project("report-unmanaged-temporary-file-with-managed-control");
     let output = run_ruff(&fixture);
     assert_eq!(output.status.code(), Some(1), "{:?}", output);
     let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
@@ -92,9 +64,8 @@ unmanaged.close()
 #[test]
 #[ignore = "requires Ruff in the selected tool environment"]
 fn overlapping_script_paths_keep_single_invocation_diagnostics() {
-    let fixture = Fixture::new("coalesce-ruff-path-aliases-across-batches");
-    fixture.write("build.py", "def build(name):\n    return( name )\n");
-    std::fs::create_dir(fixture.0.join("nested")).unwrap();
+    let fixture = Fixture::from_project("coalesce-ruff-path-aliases-across-batches");
+    std::fs::create_dir(fixture.path().join("nested")).unwrap();
     let stem = "x".repeat(185);
     let other: Vec<_> = (0..96)
         .map(|index| format!("{index:02}-{stem}.py"))
@@ -107,7 +78,7 @@ fn overlapping_script_paths_keep_single_invocation_diagnostics() {
     let ruff = std::env::var("BORING_LINTER_TEST_RUFF").unwrap_or_else(|_| "ruff".into());
     let mut args = vec!["--ruff", &ruff, "--format", "json", "build.py"];
     args.extend(other.iter().map(String::as_str));
-    let absolute = fixture.0.join("build.py");
+    let absolute = fixture.path().join("build.py");
     args.extend([
         "./build.py",
         "nested/../build.py",
