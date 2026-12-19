@@ -239,6 +239,16 @@ boring exempt 67 --repository --reason '开发与 CI 创建临时库，使用独
 
 boring 只记录项目的判断，无法验证真实环境是否隔离。文件、目录和 `boring:reason` 注释不能豁免这条提醒。规则 67 的豁免不会消除 SQL 或测试配对诊断。[回归项目](tests/projects/check_database_isolation)
 
+### 共享代码职责与归属
+
+规则 74 在完整工作树检查时提醒一次，适用于所有项目。共享代码应根据实际职责命名，并放在使用者最近的公共祖先下。将该原则加入适用的 AGENTS.md，确认项目约定后记录仓库级理由。
+
+```sh
+boring exempt 74 --repository --reason 'AGENTS.md 已明确共享模块的职责命名、使用者最近公共祖先及归属原则。'
+```
+
+也可以单独运行 `boring check --rule 74`。该提醒记录人工确认，目录名称和职责归属由项目判断。[回归项目](tests/projects/check_rule_74)
+
 ### 静态 SQL 与 Rust 源文件配对
 
 规则 73 检查显式 SQLx 调用中可提取的静态 SQL。将其放在执行代码同目录、同文件名的 `.sql` 文件中，使用 `query_file!`、`query_file_as!` 或 `query_file_scalar!` 引用。完整工作树检查核对字面量文件引用的实际路径及 Git 发现的同名文件，同时检查数据库操作目录中缺少同名 Rust 实现的 SQL 文件。暂存或指定文件检查仍复核内联 SQL。动态 SQL 的理由由规则 66 检查。

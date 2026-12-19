@@ -48,7 +48,8 @@ fn materializations_require_a_final_condition_or_a_complete_refresh_contract() {
     let sql = project.read("ledger.sql");
     // Even a clean schema still needs the independent repository decision.
     let initial = check(&project, &[], 1);
-    assert_eq!(initial.len(), 1);
+    assert_eq!(initial.len(), 2);
+    assert_eq!(initial[1]["rule_number"], 74);
     assert_eq!(initial[0]["rule_number"], 67);
     assert!(check(&project, &["--rule", "59"], 0).is_empty());
     for broken in [
@@ -64,7 +65,8 @@ fn materializations_require_a_final_condition_or_a_complete_refresh_contract() {
         project.write("ledger.sql", broken);
         let rows = check(&project, &[], 1);
         assert_eq!(rows[0]["rule_number"], 67);
-        assert!(rows.len() > 1 && rows[1..].iter().all(|row| row["rule_number"] == 59));
+        assert_eq!(rows[1]["rule_number"], 74);
+        assert!(rows.len() > 2 && rows[2..].iter().all(|row| row["rule_number"] == 59));
     }
 }
 
@@ -121,10 +123,11 @@ fn inline_sqlx_checks_use_the_rust_literal_site_and_real_line_comments() {
 fn distinct_reasons_can_share_one_column_and_never_leak_to_the_next() {
     let project = Fixture::from_project("explain-state-and-nullability-independently");
     let rows = check(&project, &[], 1);
-    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_eq!(rows.len(), 3, "{rows:?}");
     assert_eq!(rows[0]["rule_number"], 67);
-    assert_eq!(rows[1]["line"], 8);
-    assert_eq!(rows[1]["rule_number"], 54);
+    assert_eq!(rows[1]["rule_number"], 74);
+    assert_eq!(rows[2]["line"], 8);
+    assert_eq!(rows[2]["rule_number"], 54);
 }
 
 #[test]
@@ -135,5 +138,5 @@ fn one_unsupported_statement_does_not_hide_other_reviews() {
         .iter()
         .map(|r| r["rule_number"].as_u64().unwrap())
         .collect();
-    assert_eq!(numbers, [67, 58, 60, 59], "{rows:?}");
+    assert_eq!(numbers, [67, 74, 58, 60, 59], "{rows:?}");
 }
