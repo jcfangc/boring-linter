@@ -1,4 +1,6 @@
 mod funcs_for_cargo_metadata;
+mod funcs_for_database_tests;
+pub use funcs_for_database_tests::{DATABASE_TEST_RULES, DatabaseTestReview, check_database_tests};
 mod funcs_for_crate_layout;
 
 pub use funcs_for_crate_layout::{DomainWrapper, domain_wrappers};

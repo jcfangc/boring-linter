@@ -48,12 +48,12 @@ boring-linter 只检查能从源码 AST 直接得到、且足以支撑诊断的�
 | 上游条款 | 待办 | 已完成或现有证据 | 我的决策 |
 | --- | --- | --- | --- |
 | 17 [基本原则](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L149) | 范围外 | 迁移重建、隔离和恢复能力需实际运行。 | 由项目的数据库和演练结果取证。 |
-| 18 [操作语义与目录](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L156) | 范围外 | 本地候选已移除相关入口。 | 操作路径与配对清单由数据库项目维护。 |
+| 18 [操作语义与目录](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L156) | 操作测试镜像 | 规则 61 核对操作与测试文件的相对路径和接入。 | 读写集合及操作语义由数据库项目复核。 |
 | 19 [SQL 与类型校验](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L180) | 验证静态 SQL 的编译期检查、动态 SQL 绑定及数据库约束 | **已发布** `check-sqlx-queries` 复核运行期 SQLx 调用里的字面量。编译验证由项目运行 SQLx 工具。[PR #18](https://github.com/jcfangc/boring-linter/pull/18) | 复用 SQLx 编译器。动态 SQL、安全绑定、业务不变量及约束由项目提供语义和数据库测试证据 |
 | 20 [SQLx 离线元数据](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L187) | 范围外 | 本地候选已移除相关入口。 | 由 SQLx 原生工具验收离线元数据和编译。 |
-| 21 [结构与迁移](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L201) | 范围外 | 本地候选已移除相关入口。 | 由迁移工具和目标数据库验收历史与升级。 |
+| 21 [结构与迁移](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L201) | 迁移测试声明 | 规则 62、63 分别核对逐文件测试和全量迁移测试。 | 实际重建、升级和幂等性由项目使用目标数据库验证。 |
 | 22 [操作语义与并发](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L209) | 范围外 | 原子性和隔离需要真实数据库行为。 | 由约束与并发回归验收。 |
-| 23 [测试与资源生命周期](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L218) | 范围外 | 本地候选已移除相关入口。 | 数据库项目负责运行分层测试并验收隔离与清理。 |
+| 23 [测试与资源生命周期](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L218) | 集成测试声明 | 规则 61–63 核对 Cargo 集成测试目标、模块接入和测试声明。[回归项目](tests/projects/check_database_tests) | 数据库项目负责运行分层测试并验收隔离与清理。 |
 | 24 [持续集成与发布门槛](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L228) | 范围外 | 本地候选移除了工作流和运行记录检查。 | GitHub Actions 执行发布依赖，以真实运行结果验收。 |
 | 25 [环境与验证目标](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L232) | 范围外 | 验证目的取决于环境和数据来源。 | 由环境和运行记录验收。 |
 | 26 [部署演练](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L236) | 范围外 | 部署演练需要真实迁移、候选产物和运行结果。 | 由部署平台记录和演练报告验收。 |

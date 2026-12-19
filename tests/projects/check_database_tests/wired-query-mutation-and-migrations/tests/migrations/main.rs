@@ -1,0 +1,3 @@
+mod tests_for_0001_create_apples;
+mod tests_for_0002_create_purchases;
+mod tests_for_all_migrations;

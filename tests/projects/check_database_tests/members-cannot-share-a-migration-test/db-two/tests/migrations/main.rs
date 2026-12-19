@@ -1,0 +1,1 @@
+mod tests_for_all_migrations;

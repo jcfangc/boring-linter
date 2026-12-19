@@ -174,7 +174,7 @@ enum Command {
     Rules(ListRulesArgs),
     /// Record a reason accepting a rule at a selected scope.
     Exempt(ExemptArgs),
-    /// Check Rust and Python sources in the current Git worktree.
+    /// Check Rust, Python, SQL and database test layout in the current Git worktree.
     Check {
         files: Vec<PathBuf>,
         /// Read changed source blobs from the Git index.

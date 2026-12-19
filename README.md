@@ -143,6 +143,38 @@ CREATE MATERIALIZED VIEW daily_sales AS SELECT sum(amount) FROM payments;
 声明和理由的真实性由审查员判断。历史迁移可以用 `boring exempt 53 --file migrations/001.sql --reason '已部署的迁移由历史版本冻结'` 记录例外。
 [常规项目](tests/projects/check_database) · [常规断言](tests/check_database.rs) · [对抗项目](tests/projects/check_database_adversarial) · [对抗断言](tests/check_database_adversarial.rs)
 
+### 数据库操作与迁移测试
+
+`boring check` 在工作树中按 crate 检查以下三种对应关系。每项单独报告和豁免。
+
+| 规则 | 被测对象 | 预期的集成测试文件 |
+|---|---|---|
+| 61 | `src/databases/query/apples/find_by_id.rs` | `tests/databases/query/apples/tests_for_find_by_id.rs` |
+| 61 | `src/databases/mutation/apples__purchases/buy_apple.rs` | `tests/databases/mutation/apples__purchases/tests_for_buy_apple.rs` |
+| 62 | `migrations/0002_add_price.sql` | `tests/migrations/tests_for_0002_add_price.rs` |
+| 63 | `migrations/` 目录 | `tests/migrations/tests_for_all_migrations.rs` |
+
+- 61 镜像 `query` 或 `mutation`、关系目录和操作名。也支持 crate 根下的 `databases/`。以操作的 Rust 文件为准，跳过 `mod.rs`。同名 SQL 与 Rust 共用测试。
+- 62 逐个核对 `migrations/` 直属的 SQL 文件，包括简单的加列迁移。保留版本号和前导零，去掉最后的扩展名，剩余的点替换为下划线。SQLx 的 `0002_add_price.up.sql` 与 `0002_add_price.down.sql` 分别对应 `tests_for_0002_add_price_up.rs` 和 `tests_for_0002_add_price_down.rs`。多个源文件映射到同一测试会收到警告。
+- 63 单独要求覆盖空库重建、历史版本升级和重复执行。全量测试和逐文件测试不能互相替代。操作或迁移被移动、改名、删除后，没有对应源文件的 `tests_for_*.rs` 也会收到提示。
+
+检查从 `cargo metadata --no-deps` 列出的集成测试入口出发，沿普通 `mod` 声明查找测试文件。
+例如在 `tests/migrations/main.rs` 声明 `mod tests_for_0002_add_price;` 和 `mod tests_for_all_migrations;`。
+测试文件自身应有带 `#[test]`、`#[sqlx::test]`、`#[tokio::test]` 或 `#[async_std::test]` 的函数。
+允许内联模块和 `#[cfg(test)]`，忽略注释、字符串和 `#[ignore]`。复杂条件编译、宏生成的模块和
+`#[path]` 重定向无法静态确认时保留提醒。该检查依赖工作树和 Cargo 目标信息，不参与 `--staged`。
+
+缺少测试或接入失败时，用操作或迁移的路径定位豁免。孤儿测试和规则 63 使用测试文件路径。
+
+```sh
+boring check --rule 61,62,63
+boring exempt 62 --file migrations/0002_add_price.sql --reason '旧数据升级由迁移回放项目中的价格断言覆盖'
+boring check --rule 62 migrations/0002_add_price.sql
+```
+
+静态检查只能确认路径、模块声明和测试标记。项目负责用隔离数据库验证实际行为、清理资源并在发布前运行回归。
+参见[可由 Cargo 发现的完整项目](tests/projects/check_database_tests/wired-query-mutation-and-migrations)和[回归断言](tests/check_database_tests.rs)。
+
 ### SQLx 源码查询
 
 `check-sqlx-queries [FILES]...` 对 Rust 源码中直接写出的 `sqlx::query`、

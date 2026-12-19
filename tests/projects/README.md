@@ -7,6 +7,7 @@
 | --- | --- | --- |
 | 给表的列改名后，旧声明失效 | [domain.SQL](check_database/sql-table-header-matches-current-column-set/domain.SQL) | [check_database.rs](../check_database.rs) |
 | 多个查询文件重复推导同一表达式 | [三个 SQL 文件](check_database_adversarial/compare-derived-values-across-query-files) | [check_database_adversarial.rs](../check_database_adversarial.rs) |
+| 每次迁移与全量升级分别配对 | [数据库测试项目](check_database_tests) | [check_database_tests.rs](../check_database_tests.rs) |
 | 检查 crate 分组和包名前缀 | [Cargo 工作区](check_rust_crate_structure/workspace-crate-role-prefixes) | [check_rust_crate_structure.rs](../check_rust_crate_structure.rs) |
 | 对照 CI 与提交钩子调用的脚本 | [工作流、钩子和脚本](check_engineering_scripts/engineering-reuse-directions) | [check_engineering_scripts.rs](../check_engineering_scripts.rs) |
 | 同一项目连续运行两次，第二次仍需显式豁免 | [嵌套分支](check_scoped_exemptions/isolate-repeated-project-runs/src/nested.rs) | [check_scoped_exemptions.rs](../check_scoped_exemptions.rs) |

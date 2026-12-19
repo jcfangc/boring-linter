@@ -28,6 +28,7 @@ pub(super) struct CargoDependency {
 pub(super) struct CargoTarget {
     pub(super) src_path: PathBuf,
     pub(super) kind: Vec<String>,
+    pub(super) test: bool,
 }
 
 pub(super) fn read_cargo_package(manifest: &Path) -> io::Result<CargoPackage> {

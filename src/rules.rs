@@ -117,6 +117,12 @@ pub(crate) fn by_code(code: &str) -> Option<&'static Rule> {
     RULES.iter().find(|rule| rule.code == code)
 }
 
+const DATABASE_TEST_DETECTOR: &[&str] = &[
+    include_str!("rust/funcs_for_database_tests.rs"),
+    include_str!("rust/funcs_for_database_tests/test_modules.rs"),
+    include_str!("rust/funcs_for_cargo_metadata.rs"),
+];
+
 const SQL_DETECTOR: &[&str] = &[
     include_str!("database.rs"),
     include_str!("database/columns.rs"),
@@ -665,6 +671,30 @@ pub(crate) const RULES: &[Rule] = &[
         requirements: "Check this statement with the target database. Explain unsupported syntax or correct the SQL. Use boring:reason[60] above the reported line.",
         policy: ExemptionPolicy::SourceScoped,
         detector: SQL_DETECTOR,
+    },
+    Rule {
+        number: 61,
+        code: "DATABASE_OPERATION_TEST",
+        title: "Database operation tests",
+        requirements: "Mirror each query or mutation in tests/databases/<kind>/<relations>/tests_for_<operation>.rs. Connect it to a Cargo test target and declare a test.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: DATABASE_TEST_DETECTOR,
+    },
+    Rule {
+        number: 62,
+        code: "DATABASE_MIGRATION_TEST",
+        title: "Individual migration tests",
+        requirements: "Provide a dedicated tests/migrations/tests_for_<version>_<name>.rs for each migration. Connect it to a Cargo test target and test its effect on existing data.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: DATABASE_TEST_DETECTOR,
+    },
+    Rule {
+        number: 63,
+        code: "DATABASE_MIGRATION_SUITE",
+        title: "Full migration tests",
+        requirements: "Connect tests/migrations/tests_for_all_migrations.rs to a Cargo test target. Test rebuilding, upgrading and rerunning migrations on an isolated database.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: DATABASE_TEST_DETECTOR,
     },
 ];
 

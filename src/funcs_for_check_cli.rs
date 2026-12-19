@@ -40,6 +40,14 @@ pub(crate) fn run_check(
     }
     let selectors = restrict.then_some(files.as_slice());
     for &number in rules {
+        if rust::DATABASE_TEST_RULES.contains(&number) {
+            if staged {
+                return Err(io::Error::other(format!(
+                    "Rule {number} needs Cargo test targets in the worktree. Run check without --staged."
+                )));
+            }
+            continue;
+        }
         if matches!(
             number,
             10 | 11 | 27 | 28 | 29 | SCRIPT_RATIO_NUMBER | 31..=49 | 52
@@ -148,6 +156,11 @@ pub(crate) fn run_check(
         if check_roles {
             numbers.push(45);
             ownership.extend(rust::check_workspace_roles(&worktree.root)?);
+        }
+        if rules.is_empty() || rules.iter().any(|n| rust::DATABASE_TEST_RULES.contains(n)) {
+            let review = rust::check_database_tests(&worktree, restrict, rules)?;
+            numbers.extend(review.enabled);
+            ownership.extend(review.findings);
         }
         diagnostics.extend(ownership.iter().map(|finding| Diagnostic {
             rule: finding.rule,
