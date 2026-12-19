@@ -40,10 +40,10 @@ pub(crate) fn run_check(
     }
     let selectors = restrict.then_some(files.as_slice());
     for &number in rules {
-        if rust::DATABASE_TEST_RULES.contains(&number) {
+        if rust::DATABASE_TEST_RULES.contains(&number) || number == 67 {
             if staged {
                 return Err(io::Error::other(format!(
-                    "Rule {number} needs Cargo test targets in the worktree. Run check without --staged."
+                    "Rule {number} needs the database project worktree. Run check without --staged."
                 )));
             }
             continue;
@@ -71,7 +71,7 @@ pub(crate) fn run_check(
             .iter()
             .map(|entry| entry.path.as_path())
             .collect();
-        let (diagnostics, has_sql) = scan_sources(&paths, rules, |position| {
+        let (diagnostics, database) = scan_sources(&paths, rules, |position| {
             String::from_utf8(index.read(&index.sources[position])?).map_err(io::Error::other)
         })?;
         render_staged(
@@ -79,7 +79,7 @@ pub(crate) fn run_check(
             diagnostics,
             &root,
             &index,
-            &applicable_rules(&paths, rules, has_sql),
+            &applicable_rules(&paths, rules, database.sql),
         )
     } else {
         let worktree = Worktree::discover(selectors)?;
@@ -99,7 +99,7 @@ pub(crate) fn run_check(
         let shared_rules: Vec<_> = (46..=48)
             .filter(|number| rules.contains(number) || rules.is_empty() && rust_project)
             .collect();
-        let (mut diagnostics, has_sql, native, ownership) = std::thread::scope(|scope| {
+        let (mut diagnostics, database, native, ownership) = std::thread::scope(|scope| {
             let ownership = (check_ownership || !shared_rules.is_empty()).then(|| {
                 scope.spawn(|| {
                     rust::check_owner_modules(
@@ -111,14 +111,14 @@ pub(crate) fn run_check(
                 })
             });
             let probe = scope.spawn(|| native_type_policy(&worktree.root, &paths, rules));
-            let (diagnostics, has_sql) = scan_sources(&paths, rules, |position| {
+            let (diagnostics, database) = scan_sources(&paths, rules, |position| {
                 let full_path = worktree.root.join(paths[position]);
                 validate_file(&full_path)?;
                 fs::read_to_string(full_path)
             })?;
             Ok::<_, io::Error>((
                 diagnostics,
-                has_sql,
+                database,
                 probe
                     .join()
                     .map_err(|_| io::Error::other("native policy worker panicked"))?,
@@ -131,7 +131,7 @@ pub(crate) fn run_check(
                     .transpose(),
             ))
         })?;
-        let mut numbers = applicable_rules(&paths, rules, has_sql);
+        let mut numbers = applicable_rules(&paths, rules, database.sql);
         for (number, finding) in native {
             numbers.push(number);
             diagnostics.extend(finding);
@@ -181,11 +181,16 @@ pub(crate) fn run_check(
         let review_test_placement = rules.contains(&44) || (rules.is_empty() && check_ownership);
         let review_rust_properties = rules.contains(&49) || (rules.is_empty() && rust_project);
         let review_rust_streaming = rules.contains(&52) || (rules.is_empty() && rust_project);
+        // A call-site reason never settles the project's testing and deployment responsibilities.
+        let review_database_isolation = rules.contains(&67)
+            || (rules.is_empty()
+                && (database.sql || database.sqlx || !database_tests.enabled.is_empty()));
         for (number, enabled) in [
             (28, review_properties),
             (44, review_test_placement),
             (49, review_rust_properties),
             (52, review_rust_streaming),
+            (67, review_database_isolation),
         ] {
             if !enabled {
                 continue;
@@ -554,9 +559,9 @@ fn scan_sources<'a>(
     paths: &[&'a Path],
     selected: &[u16],
     read: impl Fn(usize) -> io::Result<String> + Sync,
-) -> io::Result<(Vec<Diagnostic<'a>>, bool)> {
+) -> io::Result<(Vec<Diagnostic<'a>>, crate::database::DatabaseSources)> {
     let mut diagnostics = Vec::new();
-    let has_sql = std::thread::scope(|scope| {
+    let database = std::thread::scope(|scope| {
         let sql_worker =
             if selected.is_empty() || selected.iter().any(|n| crate::database::RULES.contains(n)) {
                 // SQL expressions can refer to a definition seen in an earlier file.
@@ -606,14 +611,14 @@ fn scan_sources<'a>(
             );
         }
         let Some(worker) = sql_worker else {
-            return Ok::<_, io::Error>(false);
+            return Ok::<_, io::Error>(crate::database::DatabaseSources::default());
         };
-        let (sql_findings, applicable) = worker
+        let (sql_findings, sources) = worker
             .join()
             .map_err(|_| io::Error::other("SQL worker panicked"))??;
         diagnostics.extend(sql_findings);
-        Ok(applicable)
+        Ok(sources)
     })?;
     diagnostics.sort_by(|a, b| (a.path, a.line, a.rule).cmp(&(b.path, b.line, b.rule)));
-    Ok((diagnostics, has_sql))
+    Ok((diagnostics, database))
 }

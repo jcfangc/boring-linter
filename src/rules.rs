@@ -734,6 +734,14 @@ pub(crate) const RULES: &[Rule] = &[
         policy: ExemptionPolicy::SourceScoped,
         detector: SQLX_DETECTOR,
     },
+    Rule {
+        number: 67,
+        code: "DATABASE_TEST_ISOLATION",
+        title: "Database tests belong to development and CI.",
+        requirements: "Development or CI must provision the test database, run tests and clean up on success or failure. Keep test data and credentials separate from development and production. Deploy may gate on results but must not run tests or manage their database. Record how the project enforces this with exempt 67 --repository --reason.",
+        policy: ExemptionPolicy::RepositoryOnly,
+        detector: &[],
+    },
 ];
 
 // Frozen conversion from published alias-based lock formats.

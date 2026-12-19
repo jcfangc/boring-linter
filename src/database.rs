@@ -16,17 +16,23 @@ use sqlparser::tokenizer::{Token, TokenWithSpan, Tokenizer, Whitespace};
 use document::Document;
 pub(crate) const RULES: std::ops::RangeInclusive<u16> = 53..=60;
 
+#[derive(Default)]
+pub(crate) struct DatabaseSources {
+    pub sql: bool,
+    pub sqlx: bool,
+}
+
 pub(crate) fn scan<'a>(
     paths: &[&'a Path],
     selected: &[u16],
     read: impl Fn(usize) -> io::Result<String>,
-) -> io::Result<(Vec<Diagnostic<'a>>, bool)> {
+) -> io::Result<(Vec<Diagnostic<'a>>, DatabaseSources)> {
     let mut review = Review {
         selected,
         seen: HashMap::new(),
         findings: Vec::new(),
     };
-    let mut applicable = false;
+    let mut sources = DatabaseSources::default();
     for (index, &path) in paths.iter().enumerate() {
         if !is_sql(path) && path.extension().is_none_or(|ext| ext != "rs") {
             continue;
@@ -34,22 +40,23 @@ pub(crate) fn scan<'a>(
         let source =
             read(index).map_err(|e| io::Error::other(format!("{}: {e}", path.display())))?;
         if is_sql(path) {
-            applicable = true;
+            sources.sql = true;
             review.sql(path, &source, None);
             continue;
         }
-        let literals = rust::sqlx_literals(&source)
+        let sqlx = rust::sqlx_sources(&source)
             .map_err(|e| io::Error::other(format!("{}: {e}", path.display())))?;
-        if !literals.is_empty() {
-            applicable = true;
+        sources.sqlx |= sqlx.used;
+        if !sqlx.literals.is_empty() {
+            sources.sql = true;
             let reasons =
                 LineReasons::new(&source, rust::line_comments(&source).map(|(line, _)| line));
-            for (line, sql) in literals {
+            for (line, sql) in sqlx.literals {
                 review.sql(path, &sql, Some((line, &reasons)));
             }
         }
     }
-    Ok((review.findings, applicable))
+    Ok((review.findings, sources))
 }
 
 struct Review<'a, 'cfg> {

@@ -91,13 +91,24 @@ pub fn review_static_runtime_queries<'a>(
 
 /// File paths are never SQL. Git discovery controls which .sql files are read.
 pub fn sqlx_literals(source: &str) -> syn::Result<Vec<(usize, String)>> {
-    Ok(Scan::parse(source)?.literals)
+    Ok(sqlx_sources(source)?.literals)
+}
+
+/// SQLx usage can be visible even without inline SQL, for example on a test attribute.
+#[derive(Default)]
+pub struct SqlxSources {
+    pub used: bool,
+    pub literals: Vec<(usize, String)>,
+}
+
+pub fn sqlx_sources(source: &str) -> syn::Result<SqlxSources> {
+    Ok(Scan::parse(source)?.sources)
 }
 
 #[derive(Default)]
 struct Scan {
     sites: Vec<Site>,
-    literals: Vec<(usize, String)>,
+    sources: SqlxSources,
 }
 
 impl Scan {
@@ -136,7 +147,7 @@ impl Scan {
                 (Review::Runtime, start)
             };
         if let Some(sql) = text {
-            self.literals.push((sql_line, sql));
+            self.sources.literals.push((sql_line, sql));
         }
         self.sites.push(Site {
             review,
@@ -186,7 +197,8 @@ impl Scan {
         if let Ok(expression) = mac.parse_body_with(parse)
             && let Some(sql) = macro_text(&expression)
         {
-            self.literals
+            self.sources
+                .literals
                 .push((unparenthesized(&expression).span().start().line, sql));
         }
     }
@@ -200,6 +212,29 @@ impl<'ast> Visit<'ast> for Scan {
 
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
         self.query_macro(mac);
+        visit::visit_macro(self, mac);
+    }
+
+    fn visit_path(&mut self, path: &'ast syn::Path) {
+        if path.segments.len() >= 2 && path.segments[0].ident.unraw() == "sqlx" {
+            self.sources.used = true;
+        }
+        visit::visit_path(self, path);
+    }
+
+    fn visit_item_use(&mut self, item: &'ast syn::ItemUse) {
+        self.sources.used |= imports_sqlx(&item.tree);
+        visit::visit_item_use(self, item);
+    }
+}
+
+fn imports_sqlx(tree: &syn::UseTree) -> bool {
+    match tree {
+        syn::UseTree::Path(root) => root.ident.unraw() == "sqlx",
+        syn::UseTree::Name(name) => name.ident.unraw() == "sqlx",
+        syn::UseTree::Rename(rename) => rename.ident.unraw() == "sqlx",
+        syn::UseTree::Group(group) => group.items.iter().any(imports_sqlx),
+        syn::UseTree::Glob(_) => false,
     }
 }
 

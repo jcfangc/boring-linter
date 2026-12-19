@@ -181,6 +181,20 @@ boring check --rule 62 migrations/0001_init.sql
 静态检查只能确认路径、模块声明和测试标记。项目负责用隔离数据库验证实际行为、清理资源并在发布前运行回归。
 参见[可由 Cargo 发现的完整项目](tests/projects/check_database_tests/wired-query-mutation-and-migrations)和[回归断言](tests/check_database_tests.rs)。
 
+### 数据库测试由开发与 CI 负责
+
+规则 67 提醒项目明确测试与部署的分工。开发或 CI 独立创建测试库、执行测试，并在成功和失败时清理资源。测试数据和凭证与开发库、生产库分开。Deploy 可以根据测试结果决定是否放行，不能承担测试执行或测试库管理。
+
+工作树中发现 `.sql` 文件、Rust 中显式的 `sqlx::` 路径或导入，或规则 61–63 识别到的操作、迁移或测试文件时，`boring check` 对选中范围最多提醒一次。也可显式运行 `boring check --rule 67`。该提醒不参与 `--staged`，不要求特定脚本名或容器工具。
+
+确认项目的实际分工后，通过仓库级豁免记录理由。例如在使用独立临时数据库的项目中可以写成
+
+```sh
+boring exempt 67 --repository --reason '开发与 CI 创建临时库，使用独立凭证和合成数据，运行完成后清理。Deploy 仅读取测试结果。'
+```
+
+boring 只记录项目的判断，无法验证真实环境是否隔离。文件、目录和 `boring:reason` 注释不能豁免这条提醒。规则 67 的豁免不会消除 SQL 或测试配对诊断。[回归项目](tests/projects/check_database_isolation)
+
 ### SQLx 源码查询
 
 优先使用 SQLx 受检宏 `query!`、`query_as!`、`query_scalar!` 和对应的
