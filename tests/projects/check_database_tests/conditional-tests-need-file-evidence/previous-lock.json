@@ -1,0 +1,20 @@
+[
+  {
+    "number": 62,
+    "scope": {"kind": "repository"},
+    "fingerprint": "ab8e5f9006578a6cd001ae232bdf1f2bbdc4388089699f7dcab69239809d5065",
+    "reason": "The upgrade job checks all migrations."
+  },
+  {
+    "number": 62,
+    "scope": {"kind": "directory", "path": "migrations"},
+    "fingerprint": "1bae9a70405464bfb0f71c4d8c60a93164956a739700d664f7b91d28a4af30a8",
+    "reason": "All migrations are checked by the upgrade job."
+  },
+  {
+    "number": 62,
+    "scope": {"kind": "file", "path": "migrations/0001_init.sql"},
+    "fingerprint": "7824f4070067c07ca59405dc57fb34877927d18383a7526a0421eff381eb257d",
+    "reason": "The upgrade job checks the initial migration."
+  }
+]

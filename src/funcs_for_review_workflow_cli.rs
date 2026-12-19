@@ -3,7 +3,7 @@ use std::io::{self, BufReader, Write};
 use std::path::{Path, PathBuf};
 
 use boring_linter::git_worktree::{StagedFiles, Worktree};
-use boring_linter::{Diagnostic, Severity};
+use boring_linter::{Diagnostic, Severity, rust};
 use clap::Args;
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
@@ -77,6 +77,14 @@ struct Exemption {
     scope: ExemptionScope,
     fingerprint: String,
     reason: String,
+}
+
+impl Exemption {
+    fn eligible(&self, database_tests: Option<&rust::DatabaseTestReview>) -> bool {
+        !rust::DATABASE_TEST_RULES.contains(&self.number)
+            || database_tests
+                .is_some_and(|review| review.allows_exemption(self.number, self.scope.parts().1))
+    }
 }
 
 #[derive(Deserialize)]
@@ -165,8 +173,10 @@ pub(crate) fn list_rules(args: ListRulesArgs) -> io::Result<bool> {
     struct ListedRule<'a> {
         #[serde(flatten)]
         rule: &'a Rule,
-        fingerprint: String,
+        fingerprint: Option<String>,
     }
+    let catalog =
+        !args.scope.repository && args.scope.directory.is_none() && args.scope.file.is_none();
     let scope = args.scope.into_scope();
     if !scope.validate(ExemptionPolicy::SourceScoped) {
         return Err(io::Error::other(
@@ -175,10 +185,12 @@ pub(crate) fn list_rules(args: ListRulesArgs) -> io::Result<bool> {
     }
     let rules: Vec<_> = RULES
         .iter()
-        .filter(|rule| scope.validate(rule.policy))
+        .filter(|rule| catalog || scope.validate(rule.policy))
         .map(|rule| ListedRule {
             rule,
-            fingerprint: rule.fingerprint(&scope),
+            fingerprint: scope
+                .validate(rule.policy)
+                .then(|| rule.fingerprint(&scope)),
         })
         .collect();
     let mut output = io::stdout().lock();
@@ -196,6 +208,11 @@ pub(crate) fn list_rules(args: ListRulesArgs) -> io::Result<bool> {
                     item.rule.title,
                     item.rule.policy.label(),
                     item.fingerprint
+                        .as_deref()
+                        .unwrap_or(match item.rule.policy {
+                            ExemptionPolicy::FileOnly => "use --file",
+                            _ => "-",
+                        })
                 )?;
                 writeln!(output, "    {}", item.rule.requirements)?;
             }
@@ -211,7 +228,7 @@ pub(crate) fn render_source(
     root: Option<&Path>,
 ) -> io::Result<bool> {
     let records = root.map(read_exemptions).transpose()?.unwrap_or_default();
-    render_findings(format, findings, base, root, &records, &[])
+    render_findings(format, findings, base, root, &records, &[], None)
 }
 
 pub(crate) fn render_worktree_check(
@@ -219,9 +236,18 @@ pub(crate) fn render_worktree_check(
     findings: Vec<Diagnostic<'_>>,
     root: &Path,
     numbers: &[u16],
+    database_tests: &rust::DatabaseTestReview,
 ) -> io::Result<bool> {
     let records = read_exemptions(root)?;
-    render_findings(format, findings, root, Some(root), &records, numbers)
+    render_findings(
+        format,
+        findings,
+        root,
+        Some(root),
+        &records,
+        numbers,
+        Some(database_tests),
+    )
 }
 
 pub(crate) fn render_staged(
@@ -237,7 +263,7 @@ pub(crate) fn render_staged(
         .map(parse_exemptions)
         .transpose()?
         .unwrap_or_default();
-    render_findings(format, findings, root, Some(root), &records, numbers)
+    render_findings(format, findings, root, Some(root), &records, numbers, None)
 }
 
 fn render_findings(
@@ -247,6 +273,7 @@ fn render_findings(
     root: Option<&Path>,
     records: &[Exemption],
     numbers: &[u16],
+    database_tests: Option<&rust::DatabaseTestReview>,
 ) -> io::Result<bool> {
     // Hash each lock entry once, independent of the number of diagnostics.
     let active: Vec<_> = records
@@ -255,6 +282,7 @@ fn render_findings(
             by_number(entry.number).is_some_and(|rule| {
                 entry.scope.validate(rule.policy)
                     && entry.fingerprint == rule.fingerprint(&entry.scope)
+                    && entry.eligible(database_tests)
             })
         })
         .collect();
@@ -387,6 +415,14 @@ fn record_exemption(
     expected: Option<&str>,
 ) -> io::Result<Vec<Exemption>> {
     if !scope.validate(rule.policy) {
+        if rule.policy == ExemptionPolicy::Unavailable {
+            return Err(io::Error::other("This rule does not allow exemptions."));
+        }
+        if rule.policy == ExemptionPolicy::FileOnly {
+            return Err(io::Error::other(
+                "This rule requires --file with a normalized repository-relative path.",
+            ));
+        }
         return Err(io::Error::other(
             "This rule requires a repository exemption, or the scope path is not normalized.",
         ));
@@ -404,6 +440,15 @@ fn record_exemption(
         reason: reason.trim().into(),
     };
     validate(&record)?;
+    if rust::DATABASE_TEST_RULES.contains(&rule.number) {
+        let worktree = Worktree::discover_at(root.to_owned(), None)?;
+        let review = rust::check_database_tests(&worktree, false, &[rule.number])?;
+        if !record.eligible(Some(&review)) {
+            return Err(io::Error::other(
+                "Only an existing test with unverified wiring can be exempted. Use the file path reported by check.",
+            ));
+        }
+    }
     // Serialize writers in Git metadata before replacing the repository lock atomically.
     let guard = OpenOptions::new()
         .write(true)

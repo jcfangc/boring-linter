@@ -174,6 +174,11 @@ fn finding(number: u16, path: &Path, cause: String) -> OwnerModuleFinding {
     }
 }
 
+enum TestProblem {
+    Required(&'static str),
+    UnverifiedWiring,
+}
+
 fn check_pair(
     tree: &Worktree,
     entries: &[PathBuf],
@@ -181,31 +186,59 @@ fn check_pair(
     number: u16,
     test: &Path,
     pair: &Pair,
-) -> io::Result<Option<String>> {
-    let problem = if pair.owners.is_empty() {
-        return Ok(Some(
-            "Orphan database test. No matching operation or migration remains.".into(),
-        ));
+) -> io::Result<Option<TestProblem>> {
+    let message = if pair.owners.is_empty() {
+        "Orphan database test. No matching operation or migration remains for"
     } else if number == MIGRATION && test.ends_with(ALL_MIGRATIONS) {
-        Some("The suite name is reserved and cannot serve as an individual test")
+        "The suite name is reserved and cannot serve as an individual test"
     } else if pair.owners.len() > 1 {
-        Some("Multiple sources claim the same test file")
+        "Multiple sources claim the same test file"
     } else if !pair.present {
-        Some("Missing database integration test")
+        "Missing database integration test"
     } else {
         let modules = match modules {
             Some(modules) => modules,
             None => modules.insert(TestModules::collect(tree, entries)?),
         };
-        modules.problem(test)
+        return Ok(modules.problem(test));
     };
-    Ok(problem.map(|message| format!("{message} {}.", test.display())))
+    Ok(Some(TestProblem::Required(message)))
 }
 
 #[derive(Default)]
 pub struct DatabaseTestReview {
     pub enabled: BTreeSet<u16>,
     pub findings: Vec<OwnerModuleFinding>,
+    unverified: BTreeMap<u16, BTreeSet<PathBuf>>,
+}
+
+impl DatabaseTestReview {
+    fn report(&mut self, number: u16, owner: &Path, test: &Path, problem: &TestProblem) {
+        let cause = match problem {
+            TestProblem::Required(message) => {
+                format!("{message} {}. Cannot be exempted.", test.display())
+            }
+            TestProblem::UnverifiedWiring => {
+                self.unverified
+                    .entry(number)
+                    .or_default()
+                    .insert(owner.to_owned());
+                format!(
+                    "Cannot verify conditional test wiring for {}. After confirming Cargo discovers the test, use exempt {number} --file {} --reason <reason>.",
+                    test.display(),
+                    owner.display()
+                )
+            }
+        };
+        self.findings.push(finding(number, owner, cause));
+    }
+
+    // Both writing and applying a lock entry require fresh evidence for this exact diagnostic.
+    pub fn allows_exemption(&self, number: u16, path: &Path) -> bool {
+        self.unverified
+            .get(&number)
+            .is_some_and(|paths| paths.contains(path))
+    }
 }
 
 fn check_package(
@@ -233,10 +266,11 @@ fn check_package(
             continue;
         }
         review.enabled.insert(number);
-        if let Some(cause) = check_pair(tree, entries, &mut modules, number, &test, &pair)? {
-            review
-                .findings
-                .extend(owners.map(|owner| finding(number, owner, cause.clone())));
+        let Some(problem) = check_pair(tree, entries, &mut modules, number, &test, &pair)? else {
+            continue;
+        };
+        for owner in owners {
+            review.report(number, owner, &test, &problem);
         }
     }
     Ok(())

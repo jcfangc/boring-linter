@@ -157,20 +157,27 @@ pub(crate) fn run_check(
             numbers.push(45);
             ownership.extend(rust::check_workspace_roles(&worktree.root)?);
         }
-        if rules.is_empty() || rules.iter().any(|n| rust::DATABASE_TEST_RULES.contains(n)) {
-            let review = rust::check_database_tests(&worktree, restrict, rules)?;
-            numbers.extend(review.enabled);
-            ownership.extend(review.findings);
-        }
-        diagnostics.extend(ownership.iter().map(|finding| Diagnostic {
-            rule: finding.rule,
-            path: &finding.path,
-            line: finding.line,
-            severity: Severity::Review,
-            cause: finding.cause.clone(),
-            remedy: crate::rules::by_code(finding.rule).unwrap().requirements,
-            exemption_reason: None,
-        }));
+        let database_tests =
+            if rules.is_empty() || rules.iter().any(|n| rust::DATABASE_TEST_RULES.contains(n)) {
+                rust::check_database_tests(&worktree, restrict, rules)?
+            } else {
+                rust::DatabaseTestReview::default()
+            };
+        numbers.extend(&database_tests.enabled);
+        diagnostics.extend(
+            ownership
+                .iter()
+                .chain(&database_tests.findings)
+                .map(|finding| Diagnostic {
+                    rule: finding.rule,
+                    path: &finding.path,
+                    line: finding.line,
+                    severity: Severity::Review,
+                    cause: finding.cause.clone(),
+                    remedy: crate::rules::by_code(finding.rule).unwrap().requirements,
+                    exemption_reason: None,
+                }),
+        );
         let review_test_placement = rules.contains(&44) || (rules.is_empty() && check_ownership);
         let review_rust_properties = rules.contains(&49) || (rules.is_empty() && rust_project);
         let review_rust_streaming = rules.contains(&52) || (rules.is_empty() && rust_project);
@@ -283,7 +290,13 @@ pub(crate) fn run_check(
         }
         numbers.sort_unstable();
         diagnostics.sort_by(|a, b| (a.path, a.line, a.rule).cmp(&(b.path, b.line, b.rule)));
-        render_worktree_check(format, diagnostics, &worktree.root, &numbers)
+        render_worktree_check(
+            format,
+            diagnostics,
+            &worktree.root,
+            &numbers,
+            &database_tests,
+        )
     }
 }
 
@@ -415,6 +428,11 @@ const CHECKS: &[Check] = &[
         python: None,
     },
     Check {
+        rules: &[64],
+        rust: Some(rust::check_module_paths),
+        python: None,
+    },
+    Check {
         rules: &[16],
         rust: Some(|path, source| {
             rust::review_static_runtime_queries(path, source).map_err(io::Error::other)
@@ -517,7 +535,7 @@ fn applicable_rules(paths: &[&Path], selected: &[u16], has_sql: bool) -> Vec<u16
             }
             let applies = match rule.number {
                 7 | 9 | 18 | 23 => has_python,
-                5 | 8 | 16 | 17 | 22 | 50 | 51 => has_rust,
+                5 | 8 | 16 | 17 | 22 | 50 | 51 | 64 => has_rust,
                 12..=14 => has_owner,
                 _ => has_python || has_rust,
             };

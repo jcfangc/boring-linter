@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ExemptionPolicy {
     RepositoryOnly,
+    FileOnly,
     Unavailable,
     SourceScoped,
 }
@@ -15,6 +16,7 @@ impl ExemptionPolicy {
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::RepositoryOnly => "repository_only",
+            Self::FileOnly => "file_only",
             Self::Unavailable => "unavailable",
             Self::SourceScoped => "source_scoped",
         }
@@ -44,10 +46,14 @@ impl ExemptionScope {
     }
 
     pub(crate) fn validate(&self, policy: ExemptionPolicy) -> bool {
-        let (_, path) = self.parts();
-        policy != ExemptionPolicy::Unavailable
-            && (matches!(self, Self::Repository)
-                || (policy == ExemptionPolicy::SourceScoped && is_repo_path(path)))
+        match policy {
+            ExemptionPolicy::Unavailable => false,
+            ExemptionPolicy::RepositoryOnly => matches!(self, Self::Repository),
+            ExemptionPolicy::FileOnly => matches!(self, Self::File(path) if is_repo_path(path)),
+            ExemptionPolicy::SourceScoped => {
+                matches!(self, Self::Repository) || is_repo_path(self.parts().1)
+            }
+        }
     }
 
     pub(crate) fn rank(&self, path: &Path) -> Option<(u8, usize)> {
@@ -676,25 +682,33 @@ pub(crate) const RULES: &[Rule] = &[
         number: 61,
         code: "DATABASE_OPERATION_TEST",
         title: "Database operation tests",
-        requirements: "Mirror each query or mutation in tests/databases/<kind>/<relations>/tests_for_<operation>.rs. Connect it to a Cargo test target and declare a test.",
-        policy: ExemptionPolicy::SourceScoped,
+        requirements: "Mirror each query or mutation in tests/databases/<kind>/<relations>/tests_for_<operation>.rs. Connect it to a Cargo test target and declare a test. Only uncertain test wiring permits a file exemption.",
+        policy: ExemptionPolicy::FileOnly,
         detector: DATABASE_TEST_DETECTOR,
     },
     Rule {
         number: 62,
         code: "DATABASE_MIGRATION_TEST",
         title: "Individual migration tests",
-        requirements: "Provide a dedicated tests/migrations/tests_for_<version>_<name>.rs for each migration. Connect it to a Cargo test target and test its effect on existing data.",
-        policy: ExemptionPolicy::SourceScoped,
+        requirements: "Provide a dedicated tests/migrations/tests_for_<version>_<name>.rs for each migration. Connect it to a Cargo test target and test its effect on existing data. Only uncertain test wiring permits a file exemption.",
+        policy: ExemptionPolicy::FileOnly,
         detector: DATABASE_TEST_DETECTOR,
     },
     Rule {
         number: 63,
         code: "DATABASE_MIGRATION_SUITE",
         title: "Full migration tests",
-        requirements: "Connect tests/migrations/tests_for_all_migrations.rs to a Cargo test target. Test rebuilding, upgrading and rerunning migrations on an isolated database.",
-        policy: ExemptionPolicy::SourceScoped,
+        requirements: "Connect tests/migrations/tests_for_all_migrations.rs to a Cargo test target. Test rebuilding, upgrading and rerunning migrations on an isolated database. Only uncertain test wiring permits a file exemption.",
+        policy: ExemptionPolicy::FileOnly,
         detector: DATABASE_TEST_DETECTOR,
+    },
+    Rule {
+        number: 64,
+        code: boring_linter::rust::MODULE_PATH_RULE,
+        title: "Rust module path overrides",
+        requirements: boring_linter::rust::MODULE_PATH_REQUIREMENT,
+        policy: ExemptionPolicy::Unavailable,
+        detector: &[include_str!("rust/funcs_for_module_paths.rs")],
     },
 ];
 

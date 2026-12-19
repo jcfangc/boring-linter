@@ -26,6 +26,8 @@ V0 编码和扫描范围按 [issue #2 的决定](https://github.com/jcfangc/bori
 ### 规则与豁免
 
 `boring-linter rules` 显示当前规则编号、要求、范围政策和指纹。编号固定，命令用编号选规则。
+默认列表包含不可豁免的规则。指定 `--repository`、`--directory` 或 `--file` 后只列出支持该范围的规则。
+规则 61–63 需要指定 `--file` 才能获得指纹。在 JSON 列表中，没有适用指纹时该字段为 `null`。
 
 ```sh
 boring-linter check-review-workflow --rule 4
@@ -36,7 +38,7 @@ boring-linter exempt 6 --file src/adapter.rs --reason '保留外部接口适配�
 
 规则 1、3、4 是仓库级提醒。规则 1 提醒明确 reviewer 流程，规则 3 提醒 AI 在提交前发起独立审查，规则 4 提醒 AI 适配项目的 `commit-msg` 钩子。直接运行 `check-review-workflow` 默认检查规则 1。
 
-源码规则支持仓库、目录和文件范围，作用于该范围内该规则的全部诊断。路径相对于仓库根目录，目录按路径组件匹配。多个范围都命中时，使用文件、最近父目录、仓库这个顺序。命中后仍显示 `EXEMPT` 和理由。`check --staged` 从 Git 索引同时读取源码与 `boring.lock`，因此需要把接受的豁免一起暂存。
+标记为 `source_scoped` 的规则支持仓库、目录和文件范围，作用于该范围内该规则的全部诊断。路径相对于仓库根目录，目录按路径组件匹配。多个范围都命中时，使用文件、最近父目录、仓库这个顺序。命中后仍显示 `EXEMPT` 和理由。`check --staged` 从 Git 索引同时读取源码与 `boring.lock`，因此需要把接受的豁免一起暂存。
 
 仓库根目录的 `boring.lock` 每条记录保存编号、范围、理由和 SHA-256 指纹。指纹绑定规则文字、内置判定源码、允许的范围和实际豁免范围。规则编号和理由不参与哈希。规则或范围变化时旧豁免失效。给 `rules` 和 `exempt` 传相同的范围选项，可以用列表里的指纹作为 `exempt --fingerprint` 参数，确认写入时仍是同一份要求。升级前的 v0.2.x 锁文件可读，下一次写入时转换为数字编号。旧命令中的英文参数需改为编号。
 
@@ -145,7 +147,7 @@ CREATE MATERIALIZED VIEW daily_sales AS SELECT sum(amount) FROM payments;
 
 ### 数据库操作与迁移测试
 
-`boring check` 在工作树中按 crate 检查以下三种对应关系。每项单独报告和豁免。
+`boring check` 在工作树中按 crate 检查以下三种对应关系。每项单独报告。
 
 | 规则 | 被测对象 | 预期的集成测试文件 |
 |---|---|---|
@@ -161,15 +163,19 @@ CREATE MATERIALIZED VIEW daily_sales AS SELECT sum(amount) FROM payments;
 检查从 `cargo metadata --no-deps` 列出的集成测试入口出发，沿普通 `mod` 声明查找测试文件。
 例如在 `tests/migrations/main.rs` 声明 `mod tests_for_0002_add_price;` 和 `mod tests_for_all_migrations;`。
 测试文件自身应有带 `#[test]`、`#[sqlx::test]`、`#[tokio::test]` 或 `#[async_std::test]` 的函数。
-允许内联模块和 `#[cfg(test)]`，忽略注释、字符串和 `#[ignore]`。复杂条件编译、宏生成的模块和
-`#[path]` 重定向无法静态确认时保留提醒。该检查依赖工作树和 Cargo 目标信息，不参与 `--staged`。
+允许内联模块和 `#[cfg(test)]`。外部模块按 `query.rs` 和 `query/` 查找，不跟踪 `query/mod.rs`、`#[path]` 重定向或宏展开。该检查依赖工作树和 Cargo 目标信息，不参与 `--staged`。
 
-缺少测试或接入失败时，用操作或迁移的路径定位豁免。孤儿测试和规则 63 使用测试文件路径。
+- 缺少测试文件、测试没有唯一对应的源文件、找不到 Cargo 模块链、缺少测试声明或测试被明确禁用时，必须修复。注释、字符串和 `#[ignore]` 不计为测试。
+- 文件、模块链和测试声明都存在，但接入取决于 feature 或目标平台时，可在确认 Cargo 能发现测试后按文件说明理由。规则 61、62 使用诊断中的操作或迁移路径，规则 63 使用全量测试文件路径。
+- 规则 61–63 拒绝目录和仓库豁免。每次检查都会重新核对文件和声明。删除测试、移除模块接入或加上 `#[ignore]` 后，已有豁免不再生效。
+
+例如[条件编译回归项目](tests/projects/check_database_tests/conditional-tests-need-file-evidence)的初始迁移测试使用 `#[cfg(feature = "upgrades")]`。
 
 ```sh
 boring check --rule 61,62,63
-boring exempt 62 --file migrations/0002_add_price.sql --reason '旧数据升级由迁移回放项目中的价格断言覆盖'
-boring check --rule 62 migrations/0002_add_price.sql
+cargo test --test migrations --features upgrades -- --list
+boring exempt 62 --file migrations/0001_init.sql --reason '已用 upgrades 特性确认 Cargo 能发现 tests_for_0001_init 中的主键测试'
+boring check --rule 62 migrations/0001_init.sql
 ```
 
 静态检查只能确认路径、模块声明和测试标记。项目负责用隔离数据库验证实际行为、清理资源并在发布前运行回归。
@@ -248,6 +254,12 @@ Rust 的具名 `const`、`static`、关联常量和枚举判别值无提示。�
 调整。外部协议边界和业务枚举可能采用相同写法，是否需要具名类型由审查判断。
 
 ### Rust 模块归属
+
+规则 64 检查 Rust 模块上的 `#[path = "..."]`，包括嵌套在 `cfg_attr` 中的重定向。
+在 `tests/databases/main.rs` 中写 `mod query;`，在同级的 `query.rs` 中写 `mod apples;`，
+再把子模块放在 `query/apples.rs`。生产代码和测试使用同一套约定。
+该规则检查源码中写出的模块属性，不展开宏，不检查 Cargo 依赖路径。默认启用，支持
+`boring check --rule 64` 和 `--staged`，不可豁免。[回归项目](tests/projects/check_module_paths)
 
 `boring check` 对仓库根目录有 `Cargo.toml` 的项目运行规则 27，也可显式运行
 `boring check --rule 27`。需要 Rust 工具链的 `rust-analyzer` 组件。检查用 Cargo

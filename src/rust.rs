@@ -9,6 +9,9 @@ mod funcs_for_sqlx_queries;
 
 pub use funcs_for_sqlx_queries::{review_static_runtime_queries, sqlx_literals};
 
+mod funcs_for_module_paths;
+pub use funcs_for_module_paths::{MODULE_PATH_REQUIREMENT, MODULE_PATH_RULE, check_module_paths};
+
 mod funcs_for_layout;
 pub use funcs_for_layout::{check_type_layout, is_type_owner};
 
