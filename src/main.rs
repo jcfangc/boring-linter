@@ -28,8 +28,11 @@ use funcs_for_python_types_cli::run_python_types;
 
 mod database;
 mod funcs_for_check_cli;
+mod funcs_for_native_type_policy;
+mod funcs_for_pytest;
 mod funcs_for_review_workflow_cli;
 mod funcs_for_script_ratio;
+mod funcs_for_source_scan;
 mod rules;
 use funcs_for_review_workflow_cli::{
     ExemptArgs, ListRulesArgs, ReviewWorkflowArgs, list_rules, run_exempt, run_review_workflow,

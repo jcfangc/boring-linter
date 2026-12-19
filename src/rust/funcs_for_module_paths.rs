@@ -11,8 +11,7 @@ use syn::{Meta, Token};
 use crate::{Diagnostic, Severity};
 
 pub const MODULE_PATH_RULE: &str = "RUST_MODULE_PATH";
-pub const MODULE_PATH_REQUIREMENT: &str =
-    "Remove the path attribute. Use mod name; with name.rs and place child modules under name/.";
+pub const MODULE_PATH_REQUIREMENT: &str = crate::rule_requirements::requirements(64);
 
 pub fn check_module_paths<'a>(path: &'a Path, source: &str) -> io::Result<Vec<Diagnostic<'a>>> {
     if !source.contains("path") {

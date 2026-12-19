@@ -34,12 +34,15 @@ mod funcs_for_literals;
 pub use funcs_for_literals::review_literals;
 
 mod funcs_for_source_reasons;
-pub use funcs_for_source_reasons::{line_comments, review_source};
+pub use funcs_for_source_reasons::review_source;
+
+mod funcs_for_line_comments;
+pub use funcs_for_line_comments::line_comments;
 
 mod funcs_for_analyzer;
 mod funcs_for_owner_modules;
 pub use funcs_for_owner_modules::{
-    OWNER_MODULE_DIAGNOSTIC, OwnerModuleFinding, can_check_owner_modules, check_owner_modules,
+    OWNER_MODULE_DIAGNOSTIC, OwnerModuleFinding, check_owner_modules,
 };
 
 mod funcs_for_shared_items;
@@ -50,6 +53,11 @@ mod funcs_for_mutable_scopes;
 pub use funcs_for_mutable_scopes::review_mutable_scopes;
 
 mod funcs_for_thin_wrappers;
-pub use funcs_for_thin_wrappers::{
-    FORWARDING_REQUIREMENT, WRAPPER_REQUIREMENT, review_thin_wrappers,
-};
+pub use funcs_for_thin_wrappers::review_thin_wrappers;
+mod funcs_for_forwarding;
+pub use funcs_for_forwarding::FORWARDING_REQUIREMENT;
+mod funcs_for_single_field_structs;
+pub use funcs_for_single_field_structs::WRAPPER_REQUIREMENT;
+
+mod funcs_for_cargo_project;
+pub use funcs_for_cargo_project::can_check_owner_modules;

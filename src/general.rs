@@ -9,4 +9,7 @@ mod type_line_reasons;
 pub use type_line_reasons::LineReasons;
 
 pub(crate) mod funcs_for_source_reasons;
-pub use funcs_for_source_reasons::{SourceReview, reason_number};
+pub use funcs_for_source_reasons::SourceReview;
+
+mod funcs_for_reason_number;
+pub use funcs_for_reason_number::reason_number;

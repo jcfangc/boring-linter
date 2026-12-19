@@ -1,0 +1,16 @@
+//! Ruff ANN002 for engineering scripts.
+
+pub(super) const RULE: super::Rule = rule! {
+    number: 35,
+    code: "RUFF_SCRIPT_ANN002",
+    title: "Ruff ANN002 for engineering scripts",
+    requirements: "Enable Ruff ANN002 for the selected engineering script.",
+    policy: SourceScoped,
+    sources: [
+        "src/funcs_for_check_cli.rs",
+        "src/funcs_for_ruff.rs",
+        "src/funcs_for_script_probes.rs",
+        "src/funcs_for_script_reuse.rs",
+    ],
+    source_check: None,
+};

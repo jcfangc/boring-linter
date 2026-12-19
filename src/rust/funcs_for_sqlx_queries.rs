@@ -9,9 +9,9 @@ use syn::{Expr, Lit, LitStr, Token};
 
 use crate::{Diagnostic, Severity, general::LineReasons};
 
-pub const STATIC_QUERY_REQUIREMENT: &str = "Prefer a checked SQLx query! or query_file! family macro. Explain why this static SQL needs a runtime call with boring:reason[16].";
-pub const UNCHECKED_QUERY_REQUIREMENT: &str = "Use the checked SQLx macro or explain why reduced type checking is required with boring:reason[65].";
-pub const RUNTIME_QUERY_REQUIREMENT: &str = "Prefer a checked SQLx query macro. Explain why SQL must be built or supplied at runtime with boring:reason[66].";
+pub const STATIC_QUERY_REQUIREMENT: &str = crate::rule_requirements::requirements(16);
+pub const UNCHECKED_QUERY_REQUIREMENT: &str = crate::rule_requirements::requirements(65);
+pub const RUNTIME_QUERY_REQUIREMENT: &str = crate::rule_requirements::requirements(66);
 
 enum Review {
     Static,

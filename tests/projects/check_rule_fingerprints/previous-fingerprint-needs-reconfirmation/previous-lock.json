@@ -1,0 +1,11 @@
+[
+  {
+    "number": 6,
+    "scope": {
+      "kind": "file",
+      "path": "adapter.rs"
+    },
+    "fingerprint": "429fb4d2c22e78f99595a4a854e1ec012de8b1a066247623a455199195af684b",
+    "reason": "Preserve the nested dispatch gates from the upstream protocol."
+  }
+]

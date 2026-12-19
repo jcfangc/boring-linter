@@ -88,14 +88,24 @@ fn invalid_and_conflicting_exemptions_cannot_silence_the_reminder() {
 }
 
 #[test]
-fn commit_reminders_preserve_legacy_exemption_and_require_separate_reasons() {
+fn commit_reminders_reconfirm_legacy_exemption_and_require_separate_reasons() {
     let fixture = Fixture::empty("migrate-legacy-reviewer-exemption-and-record-commit-rules");
     let repository = fixture.path().to_path_buf();
     fixture.write(
         "boring.lock",
         r#"{"rule":"REVIEWER_REQUIREMENTS","reason":"Reviewer policy recorded"}"#,
     );
-    assert!(fixture.run(COMMAND, &[]).status.success());
+    let previous = fs::read(repository.join("boring.lock")).unwrap();
+    let stale = fixture.run(COMMAND, &["--format", "json"]);
+    assert_eq!(stale.status.code(), Some(1), "{stale:?}");
+    let rows: Vec<Value> = serde_json::from_slice(&stale.stdout).unwrap();
+    assert!(rows[0]["cause"].as_str().unwrap().contains("rule changed"));
+    assert_eq!(fs::read(repository.join("boring.lock")).unwrap(), previous);
+    let recorded = fixture.run(
+        COMMAND,
+        &["--exempt", RULE, "--reason", "Reviewer policy recorded"],
+    );
+    assert!(recorded.status.success(), "{recorded:?}");
 
     let review = "3";
     let message = "4";

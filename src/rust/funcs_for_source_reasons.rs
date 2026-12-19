@@ -5,6 +5,7 @@ use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{Expr, Type};
 
+use super::line_comments;
 use crate::Diagnostic;
 use crate::general::funcs_for_source_reasons::{
     BORROW_PARAMETER, LOOP_BRANCH, MATERIALIZATION, SourceReview, TUPLE, apply_reasons, finding,
@@ -27,21 +28,6 @@ pub fn review_source<'a>(
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
     apply_reasons(source, line_comments(source), &mut scan.findings);
     Ok(scan.findings)
-}
-
-pub fn line_comments(source: &str) -> impl Iterator<Item = (usize, &str)> {
-    let mut offset = 0;
-    let mut line = 1;
-    rustc_lexer::tokenize(source).filter_map(move |token| {
-        let start = offset;
-        let start_line = line;
-        offset += token.len;
-        let text = &source[start..offset];
-        line += text.bytes().filter(|&b| b == b'\n').count();
-        // The lexer keeps the CR in a line comment, while str::lines drops it.
-        matches!(token.kind, rustc_lexer::TokenKind::LineComment)
-            .then(|| (start_line, text.strip_suffix('\r').unwrap_or(text)))
-    })
 }
 
 struct Scan<'a> {
