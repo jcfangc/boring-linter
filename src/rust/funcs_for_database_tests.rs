@@ -7,7 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::OwnerModuleFinding;
-use super::funcs_for_cargo_metadata::workspace_packages;
+use super::funcs_for_cargo_metadata::{CargoPackage, workspace_packages};
 use crate::git_worktree::{Worktree, is_sql};
 use test_modules::TestModules;
 
@@ -123,7 +123,9 @@ fn selected_pair(
         return true;
     }
     match number {
-        OPERATION => paths.contains(&owner.with_extension("sql")),
+        OPERATION => paths.iter().any(|p| {
+            is_sql(p) && p.parent() == owner.parent() && p.file_stem() == owner.file_stem()
+        }),
         SUITE => {
             let migrations = base.join("migrations");
             paths
@@ -134,8 +136,9 @@ fn selected_pair(
     }
 }
 
-fn test_targets(root: &Path) -> io::Result<BTreeMap<PathBuf, Vec<PathBuf>>> {
-    let mut packages = BTreeMap::from([(PathBuf::new(), Vec::new())]);
+fn test_packages(root: &Path) -> io::Result<BTreeMap<PathBuf, Option<CargoPackage>>> {
+    // Keep the root in scope even when its Cargo target or manifest is missing.
+    let mut packages = BTreeMap::from([(PathBuf::new(), None)]);
     let manifest = root.join("Cargo.toml");
     if !manifest.is_file() {
         return Ok(packages);
@@ -148,13 +151,7 @@ fn test_targets(root: &Path) -> io::Result<BTreeMap<PathBuf, Vec<PathBuf>>> {
         else {
             continue;
         };
-        let entries = package
-            .targets
-            .into_iter()
-            .filter(|target| target.test && target.kind.iter().any(|kind| kind == "test"))
-            .filter_map(|target| target.src_path.strip_prefix(root).ok().map(Path::to_owned))
-            .collect();
-        packages.insert(base.to_owned(), entries);
+        packages.insert(base.to_owned(), Some(package));
     }
     Ok(packages)
 }
@@ -181,7 +178,7 @@ enum TestProblem {
 
 fn check_pair(
     tree: &Worktree,
-    entries: &[PathBuf],
+    package: Option<&CargoPackage>,
     modules: &mut Option<TestModules>,
     number: u16,
     test: &Path,
@@ -198,7 +195,7 @@ fn check_pair(
     } else {
         let modules = match modules {
             Some(modules) => modules,
-            None => modules.insert(TestModules::collect(tree, entries)?),
+            None => modules.insert(TestModules::collect(tree, package)?),
         };
         return Ok(modules.problem(test));
     };
@@ -244,7 +241,7 @@ impl DatabaseTestReview {
 fn check_package(
     tree: &Worktree,
     base: &Path,
-    entries: &[PathBuf],
+    package: Option<&CargoPackage>,
     selected: Option<&BTreeSet<PathBuf>>,
     rules: &[u16],
     review: &mut DatabaseTestReview,
@@ -266,7 +263,7 @@ fn check_package(
             continue;
         }
         review.enabled.insert(number);
-        let Some(problem) = check_pair(tree, entries, &mut modules, number, &test, &pair)? else {
+        let Some(problem) = check_pair(tree, package, &mut modules, number, &test, &pair)? else {
             continue;
         };
         for owner in owners {
@@ -288,16 +285,26 @@ pub fn check_database_tests(
         path.iter()
             .any(|part| part == "migrations" || part == "databases")
     });
-    if !relevant && (restricted || !root.join("migrations").is_dir()) {
+    // A member can have a migrations directory before it contains any scanned source files.
+    let inspect_suites = !restricted && (rules.is_empty() || rules.contains(&SUITE));
+    if !relevant && !inspect_suites {
         return Ok(review);
     }
+    let packages = match test_packages(root) {
+        // An optional workspace probe must not require Cargo in unrelated repositories.
+        Err(_) if !relevant && !root.join("migrations").is_dir() => return Ok(review),
+        result => result?,
+    };
     let complete = restricted
         .then(|| Worktree::discover_at(root.clone(), None))
         .transpose()?;
     let tree = complete.as_ref().unwrap_or(selected);
     let paths = restricted.then_some(&selected.sources);
-    for (base, entries) in test_targets(root)? {
-        check_package(tree, &base, &entries, paths, rules, &mut review)?;
+    for (base, package) in packages {
+        if !relevant && !root.join(&base).join("migrations").is_dir() {
+            continue;
+        }
+        check_package(tree, &base, package.as_ref(), paths, rules, &mut review)?;
     }
     Ok(review)
 }

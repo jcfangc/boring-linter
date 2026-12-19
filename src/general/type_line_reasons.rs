@@ -12,6 +12,7 @@ impl LineReasons {
     }
 
     pub fn new(source: &str, comments: impl Iterator<Item = usize>) -> Self {
+        let source = source.strip_prefix('\u{feff}').unwrap_or(source);
         let lines: Vec<_> = source.lines().collect();
         let mut reasons = Self::default();
         collect(&lines, comments, &mut reasons);

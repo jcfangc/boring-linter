@@ -38,6 +38,7 @@ fn each_database_signal_activates_one_repository_reminder() {
         "list.sql",
         "runtime.rs",
         "imports.rs",
+        "extern.rs",
         "file_macro.rs",
         "test.rs",
         "src/databases/query/apples/find.rs",

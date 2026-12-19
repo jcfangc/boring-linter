@@ -38,7 +38,7 @@ boring-linter exempt 6 --file src/adapter.rs --reason '保留外部接口适配�
 
 规则 1、3、4 是仓库级提醒。规则 1 提醒明确 reviewer 流程，规则 3 提醒 AI 在提交前发起独立审查，规则 4 提醒 AI 适配项目的 `commit-msg` 钩子。直接运行 `check-review-workflow` 默认检查规则 1。
 
-标记为 `source_scoped` 的规则支持仓库、目录和文件范围，作用于该范围内该规则的全部诊断。路径相对于仓库根目录，目录按路径组件匹配。多个范围都命中时，使用文件、最近父目录、仓库这个顺序。命中后仍显示 `EXEMPT` 和理由。`check --staged` 从 Git 索引同时读取源码与 `boring.lock`，因此需要把接受的豁免一起暂存。
+标记为 `source_scoped` 的规则支持仓库、目录和文件范围，作用于该范围内该规则的全部诊断。路径相对于仓库根目录，目录按路径组件匹配。多个范围都命中时，使用文件、最近父目录、仓库这个顺序。命中后仍显示 `EXEMPT` 和理由。`check --staged` 从 Git 索引同时读取源码与 `boring.lock`，因此需要把接受的豁免一起暂存。`git add -N boring.lock` 尚未暂存锁内容，真正暂存的空锁会报解析错误。
 
 仓库根目录的 `boring.lock` 每条记录保存编号、范围、理由和 SHA-256 指纹。指纹绑定规则文字、内置判定源码、允许的范围和实际豁免范围。规则编号和理由不参与哈希。规则或范围变化时旧豁免失效。给 `rules` 和 `exempt` 传相同的范围选项，可以用列表里的指纹作为 `exempt --fingerprint` 参数，确认写入时仍是同一份要求。升级前的 v0.2.x 锁文件可读，下一次写入时转换为数字编号。旧命令中的英文参数需改为编号。
 
@@ -123,7 +123,7 @@ CREATE TABLE payments (
 | 55 | `CREATE TABLE` 中缺少显式主键。 |
 | 56 | `references` 中的每个列名应出现在同一建表语句的列级或表级外键中。按复合外键的本地成员核对。 |
 | 57 | 本次所选文件中重复出现的 `CASE`、`EXISTS`、SELECT 的 `JOIN ON` 表达式，从第二处开始提示并给出首处位置。比较语法树格式化结果，保留字面量差异。 |
-| 58 | 显式 SQL 事务开始、行锁查询，或同一 SQL 输入中相邻的查询和同名关系的 UPDATE/DELETE。复核是否可以使用原子条件写入。同名只是一条语法线索。 |
+| 58 | 显式 SQL 事务开始、行锁查询，或同一 SQL 输入中相邻的查询和同名关系的 UPDATE/DELETE。带 `WITH` 的语句按主操作区分查询与写入。复核是否可以使用原子条件写入。同名只是一条语法线索。 |
 | 59 | 声明为派生的列、`STORED` 生成列和物化视图需要解释。用文件头声明终态条件，或说明必要性、维护、失效和重建。 |
 | 60 | SQL 解析器未覆盖某条语句。用目标数据库验证，修正 SQL 或说明例外。后续能独立分词的语句继续检查。 |
 
@@ -158,9 +158,10 @@ CREATE MATERIALIZED VIEW daily_sales AS SELECT sum(amount) FROM payments;
 
 - 61 镜像 `query` 或 `mutation`、关系目录和操作名。也支持 crate 根下的 `databases/`。以操作的 Rust 文件为准，跳过 `mod.rs`。同名 SQL 与 Rust 共用测试。
 - 62 逐个核对 `migrations/` 直属的 SQL 文件，包括简单的加列迁移。保留版本号和前导零，去掉最后的扩展名，剩余的点替换为下划线。SQLx 的 `0002_add_price.up.sql` 与 `0002_add_price.down.sql` 分别对应 `tests_for_0002_add_price_up.rs` 和 `tests_for_0002_add_price_down.rs`。多个源文件映射到同一测试会收到警告。
-- 63 单独要求覆盖空库重建、历史版本升级和重复执行。全量测试和逐文件测试不能互相替代。操作或迁移被移动、改名、删除后，没有对应源文件的 `tests_for_*.rs` 也会收到提示。
+- 63 逐个检查工作区成员。只要 crate 下有 `migrations/` 目录，即使尚无 SQL 文件，也要求全量测试覆盖空库重建、历史版本升级和重复执行。全量测试和逐文件测试不能互相替代。操作或迁移被移动、改名、删除后，没有对应源文件的 `tests_for_*.rs` 也会收到提示。
 
 检查从 `cargo metadata --no-deps` 列出的集成测试入口出发，沿普通 `mod` 声明查找测试文件。
+另从 crate 的 `Cargo.toml` 读取 `[[test]]`。[设置 `harness = false` 的入口](tests/projects/check_database_tests/custom-harness-skips-default-tests)自行运行测试，不能证明默认测试框架会执行文件中的 `#[test]`。
 例如在 `tests/migrations/main.rs` 声明 `mod tests_for_0002_add_price;` 和 `mod tests_for_all_migrations;`。
 测试文件自身应有带 `#[test]`、`#[sqlx::test]`、`#[tokio::test]` 或 `#[async_std::test]` 的函数。
 允许内联模块和 `#[cfg(test)]`。外部模块按 `query.rs` 和 `query/` 查找，不跟踪 `query/mod.rs`、`#[path]` 重定向或宏展开。该检查依赖工作树和 Cargo 目标信息，不参与 `--staged`。
@@ -169,6 +170,7 @@ CREATE MATERIALIZED VIEW daily_sales AS SELECT sum(amount) FROM payments;
 - 文件、模块链和测试声明都存在，但接入取决于 feature 或目标平台时，可在确认 Cargo 能发现测试后按文件说明理由。规则 61、62 使用诊断中的操作或迁移路径，规则 63 使用全量测试文件路径。
 - 规则 61–63 拒绝目录和仓库豁免。每次检查都会重新核对文件和声明。删除测试、移除模块接入或加上 `#[ignore]` 后，已有豁免不再生效。
 
+目标的 `required-features` 和源码里的 `cfg`、`cfg_attr` 都可能让测试[有条件地生效](tests/projects/check_database_tests/cargo-target-and-attribute-conditions)。`#[cfg_attr(not(test), ignore)]` 在测试构建中不会忽略该测试，`#[cfg_attr(test, ignore)]` 会。
 例如[条件编译回归项目](tests/projects/check_database_tests/conditional-tests-need-file-evidence)的初始迁移测试使用 `#[cfg(feature = "upgrades")]`。
 
 ```sh

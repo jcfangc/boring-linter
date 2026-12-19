@@ -1,0 +1,9 @@
+[package]
+name = "custom-tests"
+edition = "2024"
+autotests = false
+
+[[test]]
+name = "account_queries"
+path = "tests/databases/main.rs"
+harness = false

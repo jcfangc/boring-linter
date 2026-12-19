@@ -24,17 +24,23 @@ fn sites(project: &Fixture, rules: &str, expected: &[(u64, &str)]) {
     assert_eq!(actual, expected, "{rows:#?}");
 }
 
-#[test]
-fn complete_mirror_is_discovered_by_cargo_and_by_the_linter() {
-    let project = Fixture::from_project("wired-query-mutation-and-migrations");
+fn listed_tests(project: &Fixture, options: &[&str]) -> String {
     let output = Command::new("cargo")
         .current_dir(project.path())
         .env("CARGO_TARGET_DIR", project.path().join("target"))
-        .args(["test", "--offline", "--tests", "--", "--list"])
+        .args(["test", "--offline", "--tests"])
+        .args(options)
+        .args(["--", "--list"])
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
-    let listed = String::from_utf8(output.stdout).unwrap();
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn complete_mirror_is_discovered_by_cargo_and_by_the_linter() {
+    let project = Fixture::from_project("wired-query-mutation-and-migrations");
+    let listed = listed_tests(&project, &[]);
     assert_eq!(listed.matches(": test").count(), 5, "{listed}");
     sites(&project, "61,62,63", &[]);
     let summary = project.run("check", &["--rule", "61,62,63"]);
@@ -88,6 +94,7 @@ fn every_file_including_the_reverse_migration_needs_a_separate_test() {
 }
 
 const CONDITIONAL: &str = "conditional-tests-need-file-evidence";
+const TARGET_CONDITIONS: &str = "cargo-target-and-attribute-conditions";
 const OPERATION: &str = "src/databases/query/apples/find.rs";
 const INITIAL: &str = "migrations/0001_init.sql";
 const WEIGHT: &str = "migrations/0002_weight.sql";
@@ -150,22 +157,7 @@ fn missing_or_ambiguous_tests_and_orphans_cannot_be_exempted() {
 #[test]
 fn file_exemptions_only_cover_the_selected_unverified_connection() {
     let project = Fixture::from_project(CONDITIONAL);
-    let output = Command::new("cargo")
-        .current_dir(project.path())
-        .env("CARGO_TARGET_DIR", project.path().join("target"))
-        .args([
-            "test",
-            "--offline",
-            "--tests",
-            "--features",
-            "upgrades",
-            "--",
-            "--list",
-        ])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    let listed = String::from_utf8(output.stdout).unwrap();
+    let listed = listed_tests(&project, &["--features", "upgrades"]);
     assert_eq!(listed.matches(": test").count(), 4, "{listed}");
 
     let rows = check(&project, &["--rule", "61,62,63"], 1);
@@ -279,6 +271,125 @@ fn cargo_target_must_be_enabled() {
 }
 
 #[test]
+fn cargo_required_features_make_the_entire_migration_target_conditional() {
+    let project = Fixture::from_project(TARGET_CONDITIONS);
+    let default = listed_tests(&project, &[]);
+    let enabled = listed_tests(&project, &["--features", "upgrades"]);
+    for test in ["apples_have_a_key", "schema_includes_prices"] {
+        assert!(!default.contains(test), "{default}");
+        assert!(enabled.contains(test), "{enabled}");
+    }
+
+    sites(&project, "62,63", &[(62, INITIAL), (63, SUITE)]);
+    exempt(&project, "62", INITIAL);
+    exempt(&project, "63", SUITE);
+    let rows = check(&project, &["--rule", "62,63"], 0);
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|row| row["severity"] == "exempt"));
+
+    project.write(SUITE, format!("#[ignore]\n{}", project.read(SUITE)));
+    let rows = check(&project, &["--rule", "63"], 1);
+    assert!(
+        rows[0]["cause"]
+            .as_str()
+            .unwrap()
+            .contains("Cannot be exempted")
+    );
+    reject(&project, &["63", "--file", SUITE]);
+}
+
+#[test]
+fn constant_cfg_and_lint_attributes_preserve_the_active_operation_test() {
+    let project = Fixture::from_project(TARGET_CONDITIONS);
+    let listed = listed_tests(&project, &[]);
+    assert!(listed.contains("lookup_binds_the_id: test"), "{listed}");
+    sites(&project, "61", &[]);
+
+    let path = "tests/databases/query/apples/tests_for_find.rs";
+    let source = project.read(path);
+    for guard in [
+        "#[cfg(false)]",
+        "#[cfg_attr(true, ignore)]",
+        "#[cfg_attr(test, cfg(false))]",
+        "#[cfg_attr(test, allow(dead_code), cfg_attr(test, ignore))]",
+    ] {
+        project.write(
+            path,
+            source.replace("#[test]", &format!("{guard}\n#[test]")),
+        );
+        sites(&project, "61", &[(61, OPERATION)]);
+        reject(&project, &["61", "--file", OPERATION]);
+    }
+}
+
+#[test]
+fn custom_test_binaries_do_not_prove_builtin_test_discovery() {
+    let project = Fixture::from_project("custom-harness-skips-default-tests");
+    let operation = "src/databases/query/accounts/find.rs";
+    let name = "rejects_an_invalid_account_id: test";
+    assert!(!listed_tests(&project, &[]).contains(name));
+    sites(&project, "61", &[(61, operation)]);
+    reject(&project, &["61", "--file", operation]);
+
+    let manifest = project.read("Cargo.toml");
+    project.write(
+        "Cargo.toml",
+        manifest.replace("harness = false", "harness = true"),
+    );
+    assert!(listed_tests(&project, &[]).contains(name));
+    sites(&project, "61", &[]);
+}
+
+#[test]
+fn conditional_test_attributes_distinguish_an_unknown_guard_from_a_disabled_test() {
+    let project = Fixture::from_project(TARGET_CONDITIONS);
+    let path = "tests/databases/query/apples/tests_for_find.rs";
+    let source = project.read(path);
+    let guard = r#"#[cfg_attr(not(feature = "upgrades"), cfg(false))]"#;
+    project.write(
+        path,
+        source.replace("#[test]", &format!("{guard}\n#[test]")),
+    );
+    let name = "lookup_binds_the_id: test";
+    assert!(!listed_tests(&project, &[]).contains(name));
+    assert!(listed_tests(&project, &["--features", "upgrades"]).contains(name));
+    sites(&project, "61", &[(61, OPERATION)]);
+    exempt(&project, "61", OPERATION);
+    let rows = check(&project, &["--rule", "61"], 0);
+    assert_eq!(rows[0]["severity"], "exempt");
+
+    let guard = r#"#[cfg_attr(not(feature = "upgrades"), ignore)]"#;
+    project.write(
+        path,
+        source.replace("#[test]", &format!("{guard}\n#[test]")),
+    );
+    assert_eq!(
+        check(&project, &["--rule", "61"], 0)[0]["severity"],
+        "exempt"
+    );
+    project.write(
+        path,
+        source.replace("#[test]", "#[cfg_attr(test, ignore)]\n#[test]"),
+    );
+    reject(&project, &["61", "--file", OPERATION]);
+}
+
+#[test]
+fn selecting_an_uppercase_sql_file_also_checks_the_matching_operation() {
+    let project = Fixture::from_project(TARGET_CONDITIONS);
+    fs::remove_file(
+        project
+            .path()
+            .join("tests/databases/query/apples/tests_for_find.rs"),
+    )
+    .unwrap();
+    let sql = "src/databases/query/apples/find.SQL";
+    let selected = check(&project, &["--rule", "61", sql], 1);
+    assert_eq!(selected, check(&project, &["--rule", "61", OPERATION], 1));
+    assert_eq!(selected[0]["path"], OPERATION);
+}
+
+#[test]
 fn staged_selection_never_substitutes_worktree_module_evidence() {
     let project = Fixture::from_project("disabled-cargo-discovery");
     let result = project.run("check", &["--staged", "--rule", "62", "--format", "json"]);
@@ -298,6 +409,29 @@ fn same_version_in_another_package_is_not_a_match() {
             (62, "db-two/migrations/0001_init.sql"),
         ],
     );
+}
+
+#[test]
+fn a_member_migration_directory_requires_a_suite_before_the_first_sql_file() {
+    let project = Fixture::from_project("member-migration-directory-without-sql");
+    sites(
+        &project,
+        "61,62,63",
+        &[(63, "orchard/tests/migrations/tests_for_all_migrations.rs")],
+    );
+    let rows = check(&project, &["--rule", "63", "orchard/src/lib.rs"], 0);
+    assert!(rows.is_empty());
+    sites(&project, "61,62", &[]);
+
+    fs::rename(
+        project.path().join("orchard/migrations"),
+        project.path().join("orchard/docs"),
+    )
+    .unwrap();
+    sites(&project, "63", &[]);
+    // A checkout without database evidence should still work when a member is unavailable.
+    project.write("Cargo.toml", "[workspace]\nmembers = [\"missing\"]\n");
+    sites(&project, "63", &[]);
 }
 
 #[test]

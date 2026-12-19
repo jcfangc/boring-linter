@@ -23,6 +23,8 @@ pub fn review_source<'a>(
         findings: Vec::new(),
     };
     scan.visit_file(&parsed);
+    // Match syn's treatment of the file header when checking comment indentation.
+    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
     apply_reasons(source, line_comments(source), &mut scan.findings);
     Ok(scan.findings)
 }
@@ -36,7 +38,9 @@ pub fn line_comments(source: &str) -> impl Iterator<Item = (usize, &str)> {
         offset += token.len;
         let text = &source[start..offset];
         line += text.bytes().filter(|&b| b == b'\n').count();
-        matches!(token.kind, rustc_lexer::TokenKind::LineComment).then_some((start_line, text))
+        // The lexer keeps the CR in a line comment, while str::lines drops it.
+        matches!(token.kind, rustc_lexer::TokenKind::LineComment)
+            .then(|| (start_line, text.strip_suffix('\r').unwrap_or(text)))
     })
 }
 

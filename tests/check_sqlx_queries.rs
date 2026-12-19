@@ -196,3 +196,17 @@ fn default_check_reports_each_query_policy_and_keeps_exemptions_independent() {
         assert_eq!(row["severity"] == "exempt", row["rule_number"] == 66);
     }
 }
+
+#[test]
+fn qualified_builder_constructors_require_an_explicit_sqlx_owner() {
+    let project = Fixture::from_project("qualified-query-builder-constructors");
+    assert_sites(
+        &project,
+        &["--rule", "16,60,65,66"],
+        &[
+            (66, "queries.rs", 2),
+            (66, "queries.rs", 3),
+            (66, "queries.rs", 9),
+        ],
+    );
+}

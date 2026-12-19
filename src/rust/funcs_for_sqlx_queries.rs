@@ -127,10 +127,7 @@ impl Scan {
         let Some(argument) = call.args.first().map(unparenthesized) else {
             return;
         };
-        if function.qself.is_some() {
-            return;
-        }
-        let Some((name, api)) = sqlx_function(&function.path) else {
+        let Some((name, api)) = sqlx_function(function) else {
             return;
         };
         let start = call.span().start().line;
@@ -222,6 +219,11 @@ impl<'ast> Visit<'ast> for Scan {
         visit::visit_path(self, path);
     }
 
+    fn visit_item_extern_crate(&mut self, item: &'ast syn::ItemExternCrate) {
+        self.sources.used |= item.ident.unraw() == "sqlx";
+        visit::visit_item_extern_crate(self, item);
+    }
+
     fn visit_item_use(&mut self, item: &'ast syn::ItemUse) {
         self.sources.used |= imports_sqlx(&item.tree);
         visit::visit_item_use(self, item);
@@ -245,8 +247,24 @@ enum RuntimeApi {
 }
 
 // Only match explicit paths. A bare query() can belong to a different library.
-fn sqlx_function(path: &syn::Path) -> Option<(String, RuntimeApi)> {
-    let mut parts = path.segments.iter();
+fn sqlx_function(function: &syn::ExprPath) -> Option<(String, RuntimeApi)> {
+    // <sqlx::QueryBuilder<DB>>::new names the same constructor. An explicit
+    // trait qualification selects the trait's method and needs type resolution.
+    let (path, method) = match &function.qself {
+        None => (&function.path, None),
+        Some(owner) if owner.as_token.is_none() && function.path.segments.len() == 1 => {
+            let syn::Type::Path(ty) = super::funcs_for_named_results::unparenthesized(&owner.ty)
+            else {
+                return None;
+            };
+            if ty.qself.is_some() || ty.path.segments.len() != 2 {
+                return None;
+            }
+            (&ty.path, function.path.segments.first())
+        }
+        _ => return None,
+    };
+    let mut parts = path.segments.iter().chain(method);
     if parts.next()?.ident.unraw() != "sqlx" {
         return None;
     }

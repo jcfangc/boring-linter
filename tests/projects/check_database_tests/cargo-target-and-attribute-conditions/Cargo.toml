@@ -1,0 +1,12 @@
+[package]
+name = "orchard"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+upgrades = []
+
+[[test]]
+name = "migrations"
+path = "tests/migrations/main.rs"
+required-features = ["upgrades"]
