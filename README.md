@@ -239,6 +239,12 @@ boring exempt 67 --repository --reason '开发与 CI 创建临时库，使用独
 
 boring 只记录项目的判断，无法验证真实环境是否隔离。文件、目录和 `boring:reason` 注释不能豁免这条提醒。规则 67 的豁免不会消除 SQL 或测试配对诊断。[回归项目](tests/projects/check_database_isolation)
 
+### 静态 SQL 与 Rust 源文件配对
+
+规则 73 检查显式 SQLx 调用中可提取的静态 SQL。将其放在执行代码同目录、同文件名的 `.sql` 文件中，使用 `query_file!`、`query_file_as!` 或 `query_file_scalar!` 引用。完整工作树检查核对字面量文件引用的实际路径及 Git 发现的同名文件，同时检查数据库操作目录中缺少同名 Rust 实现的 SQL 文件。暂存或指定文件检查仍复核内联 SQL。动态 SQL 的理由由规则 66 检查。
+
+特殊情况可以使用 `boring:reason[73]` 或范围豁免说明。缺少 Rust 实现的 SQL 文件可以按文件豁免。[回归项目](tests/projects/check_rule_73)
+
 ### SQLx 项目的 Cargo 测试入口
 
 规则 72 从仓库根 `Cargo.toml` 对应的 `cargo metadata --no-deps` 核对 workspace 成员实际声明的 `sqlx` 依赖，包括重命名、可选依赖和从 workspace 继承的依赖。完整工作树检查或显式选择规则 72 时，匹配的仓库提醒一次。仅有 SQL 文件或未被成员继承的 workspace 依赖声明不会触发该规则。

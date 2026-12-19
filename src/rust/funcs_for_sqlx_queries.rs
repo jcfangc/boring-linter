@@ -102,7 +102,7 @@ pub struct SqlxSources {
     // The static scanner cannot see the SQL in a runtime-built expression.
     pub opaque: bool,
     // Resolve file-backed queries against their declared base directory.
-    pub external: Vec<SqlxFileReference>,
+    pub external: Vec<(usize, SqlxFileReference)>,
 }
 
 pub enum SqlxFileReference {
@@ -160,7 +160,7 @@ impl Scan {
         {
             self.sources
                 .external
-                .push(SqlxFileReference::SourceRelative(path));
+                .push((sql_line, SqlxFileReference::SourceRelative(path)));
         } else {
             self.sources.opaque = true;
         }
@@ -213,9 +213,10 @@ impl Scan {
         let expression = unparenthesized(&expression);
         if file {
             if let Some(path) = literal(expression) {
-                self.sources
-                    .external
-                    .push(SqlxFileReference::CrateRelative(path));
+                self.sources.external.push((
+                    expression.span().start().line,
+                    SqlxFileReference::CrateRelative(path),
+                ));
                 return;
             }
         } else if let Some(sql) = macro_text(expression) {

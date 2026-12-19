@@ -71,6 +71,20 @@ pub(super) fn references_companion(
 }
 
 fn crate_base<'a>(root: &Path, source: &'a Path) -> Option<&'a Path> {
+    if operation_kind(source).is_none() {
+        let base = source.ancestors().skip(1).find(|parent| {
+            root.join(parent)
+                .join("Cargo.toml")
+                .symlink_metadata()
+                .is_ok()
+        })?;
+        return root
+            .join(base)
+            .join("Cargo.toml")
+            .symlink_metadata()
+            .is_ok_and(|meta| meta.is_file())
+            .then_some(base);
+    }
     let operation_root = source.ancestors().nth(4)?;
     let base = if operation_root.file_name().is_some_and(|name| name == "src") {
         operation_root.parent()?
