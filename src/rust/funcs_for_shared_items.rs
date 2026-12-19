@@ -72,8 +72,8 @@ impl<'ast> Visit<'ast> for SourceItems {
         self.ignored_ranges.push(item.self_ty.span());
         if let Some((_, path, _)) = &item.trait_
             && let Some(segment) = path.segments.last()
-            && segment.ident.to_string().ends_with("Error")
-            && let syn::Type::Path(target) = &*item.self_ty
+            && let syn::Type::Path(target) =
+                super::funcs_for_named_results::unparenthesized(&item.self_ty)
             && let Some(target) = target.path.segments.last()
         {
             let names: Vec<_> = path
@@ -295,7 +295,7 @@ fn shared_definition<'a>(
         if let Some(module) = source.module_at(position) {
             users.insert(module);
         } else {
-            users.extend(alias_users(source, position, &definition, analyzer)?);
+            users.extend(alias_users(files, source, position, &definition, analyzer)?);
         }
     }
     Ok((users.len() >= 2).then(|| {
@@ -305,6 +305,7 @@ fn shared_definition<'a>(
 }
 
 fn alias_users(
+    files: &BTreeMap<String, SourceModules<'_>>,
     file: &SourceModules<'_>,
     position: Position,
     definition: &Definition,
@@ -315,17 +316,24 @@ fn alias_users(
         if !contains(&file.contents, *original, position) {
             continue;
         }
-        let Some(spans) = file.items.identifiers.get(&rename.to_string()) else {
-            continue;
-        };
-        for span in spans {
+        let alias = file.definition(rename);
+        let name = rename.to_string();
+        for (file, span) in files.values().flat_map(|source| {
+            source
+                .items
+                .identifiers
+                .get(&name)
+                .into_iter()
+                .flatten()
+                .map(move |span| (source, span))
+        }) {
             let Some(module) = file.module_at(source_position(&file.contents, span.start())) else {
                 continue;
             };
             let definitions = file.resolve(analyzer, span.start(), "textDocument/definition")?;
             if definitions
                 .iter()
-                .any(|resolved| resolved == definition || resolved == &file.definition(rename))
+                .any(|resolved| resolved == definition || resolved == &alias)
             {
                 users.insert(module);
             }
@@ -339,8 +347,17 @@ fn manual_error_definitions(
     analyzer: &mut Analyzer,
 ) -> io::Result<BTreeSet<Definition>> {
     let mut errors = BTreeSet::new();
+    let renamed: BTreeSet<_> = files
+        .values()
+        .flat_map(|file| &file.items.renames)
+        .map(|(_, alias)| alias.to_string())
+        .collect();
     for file in files.values() {
         for (trait_name, self_type, absolute_error) in &file.items.manual_errors {
+            let spelling = trait_name.to_string();
+            if !spelling.ends_with("Error") && !renamed.contains(&spelling) {
+                continue;
+            }
             let definitions = file.resolve(
                 analyzer,
                 trait_name.span().start(),

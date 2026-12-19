@@ -24,6 +24,8 @@ pub(crate) struct PythonScriptArgs {
 pub(crate) fn run_python_scripts(args: PythonScriptArgs) -> io::Result<bool> {
     for path in &args.files {
         validate_file(path)?;
+        std::fs::read_to_string(path)
+            .map_err(|error| io::Error::other(format!("{path:?}: {error}")))?;
         if path.extension().is_none_or(|extension| extension != "py") {
             return Err(io::Error::other(format!(
                 "Expected a Python source file: {path:?}"

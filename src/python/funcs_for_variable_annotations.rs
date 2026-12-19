@@ -46,6 +46,14 @@ impl Scan<'_> {
 }
 
 impl Visitor for Scan<'_> {
+    // RustPython's default match-case visitor skips the body. A case does not
+    // introduce a new scope, so its assignments share the enclosing bindings.
+    fn visit_match_case(&mut self, node: ast::MatchCase) {
+        for statement in node.body {
+            self.visit_stmt(statement);
+        }
+    }
+
     fn visit_stmt_assign(&mut self, node: ast::StmtAssign) {
         if let [Expr::Name(name)] = node.targets.as_slice()
             && self.bindings.insert(name.id.to_string())

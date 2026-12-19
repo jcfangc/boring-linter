@@ -191,7 +191,9 @@ pub(crate) fn run_check(
             }
             diagnostics.extend(finding);
         }
-        let reuse = if rules.contains(&32) || rules.contains(&33) || rules.is_empty() && !restrict {
+        let discover_scripts = !restrict
+            && (rules.is_empty() || rules.iter().any(|rule| matches!(rule, 31 | 34..=43)));
+        let reuse = if discover_scripts || rules.contains(&32) || rules.contains(&33) {
             Some(script_calls(&worktree.root)?)
         } else {
             None

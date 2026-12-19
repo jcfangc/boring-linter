@@ -311,6 +311,38 @@ impl Visitor for Scan<'_> {
         }
     }
 
+    fn visit_excepthandler_except_handler(&mut self, node: ast::ExceptHandlerExceptHandler) {
+        if let Some(ty) = node.type_ {
+            self.visit_expr(*ty);
+        }
+        if let Some(name) = node.name {
+            self.bind(name.as_str(), None);
+        }
+        for statement in node.body {
+            self.visit_stmt(statement);
+        }
+    }
+
+    fn visit_pattern_match_as(&mut self, node: ast::PatternMatchAs) {
+        if let Some(name) = &node.name {
+            self.bind(name.as_str(), None);
+        }
+        self.generic_visit_pattern_match_as(node);
+    }
+
+    fn visit_pattern_match_star(&mut self, node: ast::PatternMatchStar) {
+        if let Some(name) = node.name {
+            self.bind(name.as_str(), None);
+        }
+    }
+
+    fn visit_pattern_match_mapping(&mut self, node: ast::PatternMatchMapping) {
+        if let Some(name) = &node.rest {
+            self.bind(name.as_str(), None);
+        }
+        self.generic_visit_pattern_match_mapping(node);
+    }
+
     fn visit_match_case(&mut self, node: ast::MatchCase) {
         self.visit_pattern(node.pattern);
         if let Some(guard) = node.guard {

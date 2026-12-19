@@ -405,7 +405,10 @@ pub(crate) const RULES: &[Rule] = &[
         title: "Shell share of tracked scripts",
         requirements: "Keep Shell within the configured share of tracked Shell and Python code lines.",
         policy: ExemptionPolicy::Unavailable,
-        detector: &[include_str!("funcs_for_script_ratio.rs")],
+        detector: &[
+            include_str!("funcs_for_script_ratio.rs"),
+            include_str!("funcs_for_script_reuse.rs"),
+        ],
     },
     Rule {
         number: 31,

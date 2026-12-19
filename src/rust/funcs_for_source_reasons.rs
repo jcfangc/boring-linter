@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use syn::ext::IdentExt;
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{Expr, Type};
@@ -22,18 +23,21 @@ pub fn review_source<'a>(
         findings: Vec::new(),
     };
     scan.visit_file(&parsed);
+    apply_reasons(source, line_comments(source), &mut scan.findings);
+    Ok(scan.findings)
+}
+
+pub fn line_comments(source: &str) -> impl Iterator<Item = (usize, &str)> {
     let mut offset = 0;
     let mut line = 1;
-    let comments = rustc_lexer::tokenize(source).filter_map(|token| {
+    rustc_lexer::tokenize(source).filter_map(move |token| {
         let start = offset;
         let start_line = line;
         offset += token.len;
         let text = &source[start..offset];
         line += text.bytes().filter(|&b| b == b'\n').count();
         matches!(token.kind, rustc_lexer::TokenKind::LineComment).then_some((start_line, text))
-    });
-    apply_reasons(source, comments, &mut scan.findings);
-    Ok(scan.findings)
+    })
 }
 
 struct Scan<'a> {
@@ -75,7 +79,35 @@ impl<'ast> Visit<'ast> for Scan<'_> {
     fn visit_item_impl(&mut self, item: &'ast syn::ItemImpl) {
         if self.mode != SourceReview::BorrowParameters || item.trait_.is_none() {
             visit::visit_item_impl(self, item);
+            return;
         }
+        // The trait owns the method signature. Functions inside its body own theirs.
+        for member in &item.items {
+            match member {
+                syn::ImplItem::Fn(method) => self.visit_block(&method.block),
+                _ => self.visit_impl_item(member),
+            }
+        }
+    }
+
+    fn visit_local(&mut self, local: &'ast syn::Local) {
+        if self.mode == SourceReview::Loops
+            && self.in_loop
+            && local
+                .init
+                .as_ref()
+                .is_some_and(|init| init.diverge.is_some())
+        {
+            self.report(local, LOOP_BRANCH);
+        }
+        visit::visit_local(self, local);
+    }
+
+    fn visit_stmt_macro(&mut self, stmt: &'ast syn::StmtMacro) {
+        if self.mode == SourceReview::Loops && vec_macro(&stmt.mac) {
+            self.report(stmt, MATERIALIZATION);
+        }
+        visit::visit_stmt_macro(self, stmt);
     }
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
@@ -151,44 +183,77 @@ const STANDARD_CONTAINERS: &[&str] = &[
     "LinkedList",
 ];
 
+fn vec_macro(mac: &syn::Macro) -> bool {
+    standard_path_or_unqualified(&mac.path, 1)
+        && mac
+            .path
+            .segments
+            .last()
+            .is_some_and(|s| s.ident.unraw() == "vec")
+}
+
 fn is_materialization_candidate(expr: &Expr) -> bool {
     match expr {
         Expr::MethodCall(node) => matches!(
-            node.method.to_string().as_str(),
+            node.method.unraw().to_string().as_str(),
             "collect" | "to_vec" | "partition" | "unzip"
         ),
-        Expr::Macro(node) => {
-            let path = &node.mac.path;
-            standard_path_or_unqualified(path, 1)
-                && path
-                    .segments
-                    .last()
-                    .is_some_and(|segment| segment.ident == "vec")
-        }
+        Expr::Macro(node) => vec_macro(&node.mac),
         Expr::Call(node) => {
-            let Expr::Path(function) = node.func.as_ref() else {
-                return false;
-            };
-            let path = &function.path;
-            if !standard_path_or_unqualified(path, 2) {
-                return false;
+            let mut callee = node.func.as_ref();
+            while let Expr::Paren(inner) = callee {
+                callee = &inner.expr;
             }
-            let mut parts = path.segments.iter().rev();
-            let (Some(method), Some(owner)) = (parts.next(), parts.next()) else {
-                return false;
-            };
-            let method = method.ident.to_string();
-            if owner.ident == "Iterator" {
-                return matches!(method.as_str(), "collect" | "partition" | "unzip");
-            }
-            STANDARD_CONTAINERS.contains(&owner.ident.to_string().as_str())
-                && matches!(
-                    method.as_str(),
-                    "new" | "with_capacity" | "from" | "from_iter" | "default"
-                )
+            matches!(callee, Expr::Path(path) if materializing_call(path))
         }
         _ => false,
     }
+}
+
+fn materializing_call(function: &syn::ExprPath) -> bool {
+    let path = &function.path;
+    let mut parts = path.segments.iter().rev();
+    let Some(method) = parts.next() else {
+        return false;
+    };
+    let method = method.ident.unraw().to_string();
+    let owner = parts.next();
+    if owner.is_some_and(|part| part.ident.unraw() == "Iterator")
+        && standard_path_or_unqualified(path, 2)
+    {
+        return matches!(method.as_str(), "collect" | "partition" | "unzip");
+    }
+    if function.qself.is_none()
+        && owner.is_some_and(|part| part.ident.unraw() == "FromIterator")
+        && standard_path_or_unqualified(path, 2)
+        && method == "from_iter"
+    {
+        return true;
+    }
+    let container = if let Some(qualified) = &function.qself {
+        if qualified.position > 0 && !standard_path_or_unqualified(path, 2) {
+            return false;
+        }
+        match super::funcs_for_named_results::unparenthesized(&qualified.ty) {
+            Type::Slice(_) => return method == "to_vec",
+            Type::Path(ty) if standard_path_or_unqualified(&ty.path, 1) => ty.path.segments.last(),
+            _ => None,
+        }
+    } else {
+        owner.filter(|_| standard_path_or_unqualified(path, 2))
+    };
+    container
+        .is_some_and(|part| STANDARD_CONTAINERS.contains(&part.ident.unraw().to_string().as_str()))
+        && matches!(
+            method.as_str(),
+            "new"
+                | "with_capacity"
+                | "with_hasher"
+                | "with_capacity_and_hasher"
+                | "from"
+                | "from_iter"
+                | "default"
+        )
 }
 
 // An unqualified standard spelling is review evidence. Explicit qualified
@@ -196,7 +261,10 @@ fn is_materialization_candidate(expr: &Expr) -> bool {
 fn standard_path_or_unqualified(path: &syn::Path, unqualified_segments: usize) -> bool {
     path.segments.len() == unqualified_segments
         || path.segments.first().is_some_and(|segment| {
-            matches!(segment.ident.to_string().as_str(), "std" | "alloc" | "core")
+            matches!(
+                segment.ident.unraw().to_string().as_str(),
+                "std" | "alloc" | "core"
+            )
         })
 }
 
@@ -206,9 +274,20 @@ fn takes_ownership(ty: &Type) -> bool {
         Type::Tuple(tuple) => tuple.elems.iter().any(takes_ownership),
         Type::Paren(paren) => takes_ownership(&paren.elem),
         Type::Group(group) => takes_ownership(&group.elem),
-        Type::Path(path) if path.qself.is_none() => path.path.get_ident().is_none_or(|name| {
+        Type::Path(path) if path.qself.is_none() => {
+            let mut parts = path.path.segments.iter();
+            let name = match (parts.next(), parts.next(), parts.next(), parts.next()) {
+                (Some(name), None, None, None) => name,
+                (Some(root), Some(module), Some(name), None)
+                    if (root.ident.unraw() == "std" || root.ident.unraw() == "core")
+                        && module.ident.unraw() == "primitive" =>
+                {
+                    name
+                }
+                _ => return true,
+            };
             !matches!(
-                name.to_string().as_str(),
+                name.ident.unraw().to_string().as_str(),
                 "bool"
                     | "char"
                     | "u8"
@@ -226,7 +305,7 @@ fn takes_ownership(ty: &Type) -> bool {
                     | "f32"
                     | "f64"
             )
-        }),
+        }
         _ => true,
     }
 }

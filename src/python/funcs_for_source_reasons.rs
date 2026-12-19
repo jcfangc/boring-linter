@@ -94,12 +94,30 @@ impl Scan<'_, '_> {
     }
 }
 
+fn constructor(expr: &Expr) -> Option<&str> {
+    let Expr::Call(call) = expr else { return None };
+    match call.func.as_ref() {
+        Expr::Name(name) => Some(name.id.as_str()),
+        Expr::Attribute(attr) => {
+            let Expr::Name(module) = attr.value.as_ref() else {
+                return None;
+            };
+            match (module.id.as_str(), attr.attr.as_str()) {
+                ("collections", "deque") => Some("deque"),
+                ("builtins", name) if name != "deque" => Some(name),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 impl Visitor for Scan<'_, '_> {
     fn visit_expr(&mut self, expr: Expr) {
         match self.mode {
             SourceReview::BorrowParameters => {}
             SourceReview::Tuples => {
-                if matches!(expr, Expr::Tuple(_)) {
+                if matches!(expr, Expr::Tuple(_)) || constructor(&expr) == Some("tuple") {
                     self.report(&expr, TUPLE);
                 }
             }
@@ -112,8 +130,10 @@ impl Visitor for Scan<'_, '_> {
                     Expr::List(node) => node.ctx == ast::ExprContext::Load,
                     Expr::Dict(_) | Expr::Set(_) => true,
                     Expr::Tuple(node) => node.ctx == ast::ExprContext::Load,
-                    Expr::Call(node) => matches!(node.func.as_ref(), Expr::Name(name)
-                        if matches!(name.id.as_str(), "list" | "tuple" | "set" | "dict" | "sorted" | "deque")),
+                    Expr::Call(_) => matches!(
+                        constructor(&expr),
+                        Some("list" | "tuple" | "set" | "dict" | "sorted" | "deque")
+                    ),
                     _ => false,
                 };
                 if materializes {

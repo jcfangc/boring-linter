@@ -86,6 +86,8 @@ pub(crate) fn probe_script_policy<'a>(
         .current_dir(root)
         .args([
             "check",
+            "--no-fix",
+            "--no-fix-only",
             "--no-cache",
             "--force-exclude",
             "--output-format",
