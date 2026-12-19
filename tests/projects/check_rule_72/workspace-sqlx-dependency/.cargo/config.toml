@@ -1,2 +1,2 @@
 [target.'cfg(unix)']
-runner = ["python3", "scripts/cargo_runner.py"]
+runner = ["sh", "scripts/cargo_runner.sh"]
