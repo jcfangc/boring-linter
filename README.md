@@ -1,6 +1,6 @@
 # boring-linter
 
-将 [AGENTS.md](https://github.com/jcfangc/agents-md/blob/main/AGENTS.md) 中可判定的条款变成可在本地和 CI 运行的 Rust CLI 检查。V0 对应上游 blob `40b9136c9ee7d967c87096faecf4301265e5280f`。规则覆盖和仍需人工判断的内容见 [ROADMAP.md](ROADMAP.md)。
+boring-linter 是可在本地和 CI 运行的 Rust CLI，用于执行项目已确定的代码与工程规范。现行规则以本仓库经过维护者确认的规则声明、说明和回归用例为准，诊断以可观察的事实为依据。[AGENTS.md](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md) 的原始条款是项目的历史参考。规则开发计划见 [ROADMAP.md](ROADMAP.md)。
 
 ```sh
 boring-linter --version

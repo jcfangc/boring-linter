@@ -1,6 +1,6 @@
-# AGENTS.md 待办、完成情况与决策
+# 历史条款、完成情况与决策
 
-以 [上游 AGENTS.md](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md) 的 Git blob `40b9136c9ee7d967c87096faecf4301265e5280f` 为准。下面按原文顺序核对全部 32 个二级小节。每条链接跳转到固定快照里的原文。
+本清单追溯 [历史 AGENTS.md](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md) 的 Git blob `40b9136c9ee7d967c87096faecf4301265e5280f`，按原文顺序保留 32 个二级小节及后续讨论决定。每条链接跳转到固定快照里的原文。现行规范以 boring-linter 维护者已确认的 [规则声明](src/rules)、README 和回归用例为准，包括在原始条款基础上独立制定的规则。
 
 本文记录 [v0.3.2](https://github.com/jcfangc/boring-linter/releases/tag/v0.3.2) 的覆盖范围和已讨论的边界。源码诊断以可观察的语法事实为依据。[发布验收](https://github.com/jcfangc/boring-linter/actions/runs/49282993384)
 
