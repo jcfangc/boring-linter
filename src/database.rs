@@ -6,6 +6,7 @@ mod operation_path;
 mod queries;
 mod relation_signature;
 mod sql_effect;
+mod sql_pairing;
 
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -31,6 +32,7 @@ pub(crate) const RULES: &[u16] = &[
     60,
     OPERATION_KIND_RULE,
     RELATION_SIGNATURE_RULE,
+    sql_pairing::RULE,
 ];
 
 #[derive(Default)]
@@ -38,12 +40,14 @@ pub(crate) struct DatabaseSources {
     pub sql: bool,
     pub sqlx: bool,
     pub operation_sql: bool,
+    pub sql_pairing: bool,
 }
 
 impl DatabaseSources {
     pub(crate) fn applicable(&self, number: u16) -> Option<bool> {
         match number {
             OPERATION_KIND_RULE | RELATION_SIGNATURE_RULE => Some(self.operation_sql),
+            sql_pairing::RULE => Some(self.sql_pairing),
             number if RULES.contains(&number) => Some(self.sql),
             _ => None,
         }
@@ -71,8 +75,18 @@ pub(crate) fn scan<'a>(
     };
     let mut sources = DatabaseSources::default();
     let relation_check = selected.is_empty() || selected.contains(&RELATION_SIGNATURE_RULE);
-    let companions: HashSet<&Path> = if relation_check && full_scope {
+    let pairing_check = selected.is_empty() || selected.contains(&sql_pairing::RULE);
+    let companions: HashSet<&Path> = if (relation_check || pairing_check) && full_scope {
         paths.iter().copied().filter(|path| is_sql(path)).collect()
+    } else {
+        HashSet::new()
+    };
+    let rust_paths: HashSet<&Path> = if pairing_check && full_scope {
+        paths
+            .iter()
+            .copied()
+            .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
+            .collect()
     } else {
         HashSet::new()
     };
@@ -85,17 +99,36 @@ pub(crate) fn scan<'a>(
         if is_sql(path) {
             sources.sql = true;
             sources.operation_sql |= operation_path::is_operation(path);
+            if pairing_check
+                && full_scope
+                && matches!(
+                    operation_path::operation_kind(path),
+                    Some(
+                        operation_path::OperationKind::Query
+                            | operation_path::OperationKind::Mutation
+                    )
+                )
+            {
+                sources.sql_pairing = true;
+                if !rust_paths.contains(path.with_extension("rs").as_path()) {
+                    review.orphan_sql(path);
+                }
+            }
             review.sql(path, &source, None);
             continue;
         }
         let sqlx = rust::sqlx_sources(&source)
             .map_err(|e| io::Error::other(format!("{}: {e}", path.display())))?;
         sources.sqlx |= sqlx.used;
+        sources.sql_pairing |= !sqlx.literals.is_empty() || !sqlx.external.is_empty();
+        if pairing_check {
+            review.sql_pairing(path, &source, &sqlx, full_root, &companions);
+        }
         if relation_check
             && let Some(root) = full_root
             && operation_path::is_operation(path)
             && (sqlx.opaque
-                || sqlx.external.iter().any(|reference| {
+                || sqlx.external.iter().any(|(_, reference)| {
                     !operation_path::references_companion(root, path, reference, &companions)
                 }))
         {
