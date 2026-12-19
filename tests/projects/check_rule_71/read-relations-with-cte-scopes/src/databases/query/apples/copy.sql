@@ -1,0 +1,2 @@
+COPY apples TO STDOUT;
+COPY (SELECT * FROM apples) TO STDOUT;

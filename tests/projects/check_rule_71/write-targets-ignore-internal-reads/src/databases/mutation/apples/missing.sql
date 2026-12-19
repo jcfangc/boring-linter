@@ -1,0 +1,1 @@
+WITH gone AS (DELETE FROM apples RETURNING id) INSERT INTO history SELECT id FROM gone;

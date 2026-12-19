@@ -99,6 +99,15 @@ pub fn sqlx_literals(source: &str) -> syn::Result<Vec<(usize, String)>> {
 pub struct SqlxSources {
     pub used: bool,
     pub literals: Vec<(usize, String)>,
+    // The static scanner cannot see the SQL in a runtime-built expression.
+    pub opaque: bool,
+    // Resolve file-backed queries against their declared base directory.
+    pub external: Vec<SqlxFileReference>,
+}
+
+pub enum SqlxFileReference {
+    SourceRelative(String),
+    CrateRelative(String),
 }
 
 pub fn sqlx_sources(source: &str) -> syn::Result<SqlxSources> {
@@ -137,14 +146,23 @@ impl Scan {
             RuntimeApi::Query | RuntimeApi::Raw => runtime_text(argument),
         };
         let sql_line = argument.span().start().line;
+        let included = included_file(argument);
         let (review, line) =
-            if matches!(api, RuntimeApi::Query) && (text.is_some() || included_file(argument)) {
+            if matches!(api, RuntimeApi::Query) && (text.is_some() || included.is_some()) {
                 (Review::Static, sql_line)
             } else {
                 (Review::Runtime, start)
             };
         if let Some(sql) = text {
             self.sources.literals.push((sql_line, sql));
+        } else if let Some(path) = included
+            && !matches!(api, RuntimeApi::Builder)
+        {
+            self.sources
+                .external
+                .push(SqlxFileReference::SourceRelative(path));
+        } else {
+            self.sources.opaque = true;
         }
         self.sites.push(Site {
             review,
@@ -178,12 +196,9 @@ impl Scan {
                 line,
             });
         }
-        if file {
-            return;
-        }
-        // query_as! has one leading result type. Bind arguments are not SQL.
+        // Typed query macros have one leading result type. Bind arguments are not SQL.
         let parse = |input: syn::parse::ParseStream<'_>| {
-            if checked == "query_as" {
+            if matches!(checked, "query_as" | "query_file_as") {
                 input.parse::<syn::Type>()?;
                 input.parse::<Token![,]>()?;
             }
@@ -191,13 +206,25 @@ impl Scan {
             input.parse::<proc_macro2::TokenStream>()?;
             Ok(expression)
         };
-        if let Ok(expression) = mac.parse_body_with(parse)
-            && let Some(sql) = macro_text(&expression)
-        {
+        let Ok(expression) = mac.parse_body_with(parse) else {
+            self.sources.opaque = true;
+            return;
+        };
+        let expression = unparenthesized(&expression);
+        if file {
+            if let Some(path) = literal(expression) {
+                self.sources
+                    .external
+                    .push(SqlxFileReference::CrateRelative(path));
+                return;
+            }
+        } else if let Some(sql) = macro_text(expression) {
             self.sources
                 .literals
-                .push((unparenthesized(&expression).span().start().line, sql));
+                .push((expression.span().start().line, sql));
+            return;
         }
+        self.sources.opaque = true;
     }
 }
 
@@ -300,11 +327,11 @@ fn builtin<'a>(expression: &'a Expr, expected: &str) -> Option<&'a syn::Macro> {
     (name == expected && parts.next().is_none()).then_some(&expr.mac)
 }
 
-fn included_file(expression: &Expr) -> bool {
-    builtin(expression, "include_str").is_some_and(|mac| {
-        mac.parse_body_with(Punctuated::<LitStr, Token![,]>::parse_terminated)
-            .is_ok_and(|args| args.len() == 1)
-    })
+fn included_file(expression: &Expr) -> Option<String> {
+    let args = builtin(expression, "include_str")?
+        .parse_body_with(Punctuated::<LitStr, Token![,]>::parse_terminated)
+        .ok()?;
+    (args.len() == 1).then(|| args[0].value())
 }
 
 fn runtime_text(expression: &Expr) -> Option<String> {

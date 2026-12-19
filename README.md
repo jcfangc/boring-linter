@@ -167,6 +167,26 @@ UPDATE apples SET seen = true WHERE id = $1 RETURNING id;
 
 `boring check --rule 70` 可单独检查。[回归项目](tests/projects/check_rule_70)
 
+### 数据库关系目录
+
+规则 71 核对 `databases/<kind>/<relations>/<operation>` 下可见的 SQL 关系集合。
+
+| 类别 | AST 检查对象 |
+| --- | --- |
+| query | 直接读取的关系名，含连接、子查询、CTE 定义、TABLE 以及 COPY TO 的查询 |
+| mutation | 显式写入的关系目标，含 INSERT、UPDATE、DELETE、MERGE、TRUNCATE、COPY FROM、SELECT INTO、写入型 CTE 及明确的表/视图结构变更 |
+
+忽略 SQL 表别名、按词法作用域解析的 CTE 别名。mutation 的 FROM、USING、INSERT SELECT 等读取项不计入写集合，CASCADE 引发的隐式修改也不计入。
+保留显式 schema 限定（`inventory.apples`），按 SQL 标识符值比较，未加引号的 ASCII 字母折叠为小写，引号内大小写保留。
+将集合去重，按字典序排序后用 `__` 连接。例如在同一操作中显式更新 `apples`、写入 `purchases`，对应 `databases/mutation/apples__purchases/`。
+标识符自身含 `__`、点号或路径分隔符而无法无歧义地用该结构表达时，提示显式说明或调整命名。
+
+完整工作树检查合并同目录、同文件名的 Rust 内联 SQL 和 SQL 文件。已知的动态 SQL、无法确认文件引用指向同名 SQL 的外部查询、无法分类的 AST 或解析失败会使关系集合不完整，此时核对已观察到的关系是否被目录覆盖。
+显式文件选择和 `--staged` 同样只核对已观察到的关系及可以确定的目录排序、去重，避免遗漏同一操作的其他文件时误报多余关系。如果分隔符与名称边缘的下划线相邻，则全量检查与完整生成的目录名比较，部分扫描只报告明确缺失的名称。
+关系实际解析至哪个默认 schema、函数调用内部的访问、触发器和级联行为由数据库或项目验证。
+
+可用 `boring:reason[71]` 或范围豁免说明有意例外。`boring check --rule 71` 可单独检查。[回归项目](tests/projects/check_rule_71)
+
 ### 数据库操作与迁移测试
 
 `boring check` 在工作树中按 crate 检查以下三种对应关系。每项单独报告。

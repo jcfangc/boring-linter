@@ -51,7 +51,7 @@ pub(crate) fn applicable_rules(
 pub(crate) fn scan_sources<'a>(
     paths: &[&'a Path],
     selected: &[u16],
-    full_scope: bool,
+    full_root: Option<&Path>,
     read: impl Fn(usize) -> io::Result<String> + Sync,
 ) -> io::Result<(Vec<Diagnostic<'a>>, crate::database::DatabaseSources)> {
     let mut diagnostics = Vec::new();
@@ -63,7 +63,7 @@ pub(crate) fn scan_sources<'a>(
                     std::thread::Builder::new()
                         .stack_size(16 * 1024 * 1024)
                         .spawn_scoped(scope, || {
-                            crate::database::scan(paths, selected, full_scope, &read)
+                            crate::database::scan(paths, selected, full_root, &read)
                         })?,
                 )
             } else {

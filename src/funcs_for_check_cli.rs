@@ -72,7 +72,7 @@ pub(crate) fn run_check(
             .iter()
             .map(|entry| entry.path.as_path())
             .collect();
-        let (diagnostics, database) = scan_sources(&paths, rules, false, |position| {
+        let (diagnostics, database) = scan_sources(&paths, rules, None, |position| {
             String::from_utf8(index.read(&index.sources[position])?).map_err(io::Error::other)
         })?;
         render_staged(
@@ -112,11 +112,16 @@ pub(crate) fn run_check(
                 })
             });
             let probe = scope.spawn(|| native_type_policy(&worktree.root, &paths, rules));
-            let (diagnostics, database) = scan_sources(&paths, rules, !restrict, |position| {
-                let full_path = worktree.root.join(paths[position]);
-                validate_file(&full_path)?;
-                fs::read_to_string(full_path)
-            })?;
+            let (diagnostics, database) = scan_sources(
+                &paths,
+                rules,
+                (!restrict).then_some(worktree.root.as_path()),
+                |position| {
+                    let full_path = worktree.root.join(paths[position]);
+                    validate_file(&full_path)?;
+                    fs::read_to_string(full_path)
+                },
+            )?;
             Ok::<_, io::Error>((
                 diagnostics,
                 database,

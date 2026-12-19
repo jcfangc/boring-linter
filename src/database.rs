@@ -2,7 +2,10 @@
 mod columns;
 mod document;
 mod operation_kind;
+mod operation_path;
 mod queries;
+mod relation_signature;
+mod sql_effect;
 
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -16,7 +19,19 @@ use sqlparser::tokenizer::{Token, TokenWithSpan, Tokenizer, Whitespace};
 
 use document::Document;
 const OPERATION_KIND_RULE: u16 = operation_kind::RULE;
-pub(crate) const RULES: &[u16] = &[53, 54, 55, 56, 57, 58, 59, 60, OPERATION_KIND_RULE];
+const RELATION_SIGNATURE_RULE: u16 = relation_signature::RULE;
+pub(crate) const RULES: &[u16] = &[
+    53,
+    54,
+    55,
+    56,
+    57,
+    58,
+    59,
+    60,
+    OPERATION_KIND_RULE,
+    RELATION_SIGNATURE_RULE,
+];
 
 #[derive(Default)]
 pub(crate) struct DatabaseSources {
@@ -28,7 +43,7 @@ pub(crate) struct DatabaseSources {
 impl DatabaseSources {
     pub(crate) fn applicable(&self, number: u16) -> Option<bool> {
         match number {
-            OPERATION_KIND_RULE => Some(self.operation_sql),
+            OPERATION_KIND_RULE | RELATION_SIGNATURE_RULE => Some(self.operation_sql),
             number if RULES.contains(&number) => Some(self.sql),
             _ => None,
         }
@@ -38,9 +53,10 @@ impl DatabaseSources {
 pub(crate) fn scan<'a>(
     paths: &[&'a Path],
     selected: &[u16],
-    full_scope: bool,
+    full_root: Option<&Path>,
     read: impl Fn(usize) -> io::Result<String>,
 ) -> io::Result<(Vec<Diagnostic<'a>>, DatabaseSources)> {
+    let full_scope = full_root.is_some();
     let mut review = Review {
         selected,
         seen: HashMap::new(),
@@ -48,8 +64,18 @@ pub(crate) fn scan<'a>(
         operation_kinds: operation_kind::OperationKinds::new(
             full_scope && (selected.is_empty() || selected.contains(&operation_kind::RULE)),
         ),
+        relation_signatures: relation_signature::RelationSignatures::new(
+            selected.is_empty() || selected.contains(&RELATION_SIGNATURE_RULE),
+            full_scope,
+        ),
     };
     let mut sources = DatabaseSources::default();
+    let relation_check = selected.is_empty() || selected.contains(&RELATION_SIGNATURE_RULE);
+    let companions: HashSet<&Path> = if relation_check && full_scope {
+        paths.iter().copied().filter(|path| is_sql(path)).collect()
+    } else {
+        HashSet::new()
+    };
     for (index, &path) in paths.iter().enumerate() {
         if !is_sql(path) && path.extension().is_none_or(|ext| ext != "rs") {
             continue;
@@ -58,16 +84,26 @@ pub(crate) fn scan<'a>(
             read(index).map_err(|e| io::Error::other(format!("{}: {e}", path.display())))?;
         if is_sql(path) {
             sources.sql = true;
-            sources.operation_sql |= operation_kind::is_operation(path);
+            sources.operation_sql |= operation_path::is_operation(path);
             review.sql(path, &source, None);
             continue;
         }
         let sqlx = rust::sqlx_sources(&source)
             .map_err(|e| io::Error::other(format!("{}: {e}", path.display())))?;
         sources.sqlx |= sqlx.used;
+        if relation_check
+            && let Some(root) = full_root
+            && operation_path::is_operation(path)
+            && (sqlx.opaque
+                || sqlx.external.iter().any(|reference| {
+                    !operation_path::references_companion(root, path, reference, &companions)
+                }))
+        {
+            review.relation_signatures.unknown(path);
+        }
         if !sqlx.literals.is_empty() {
             sources.sql = true;
-            sources.operation_sql |= operation_kind::is_operation(path);
+            sources.operation_sql |= operation_path::is_operation(path);
             let reasons =
                 LineReasons::new(&source, rust::line_comments(&source).map(|(line, _)| line));
             for (line, sql) in sqlx.literals {
@@ -76,6 +112,7 @@ pub(crate) fn scan<'a>(
         }
     }
     review.finish_operation_kinds();
+    review.finish_relation_signatures();
     Ok((review.findings, sources))
 }
 
@@ -84,6 +121,7 @@ struct Review<'a, 'cfg> {
     seen: HashMap<(&'static str, String), (&'a Path, usize)>,
     findings: Vec<Diagnostic<'a>>,
     operation_kinds: operation_kind::OperationKinds<'a>,
+    relation_signatures: relation_signature::RelationSignatures<'a>,
 }
 
 struct Site<'a, 's> {
@@ -153,6 +191,7 @@ impl<'a> Review<'a, '_> {
         }
         if let Some(error) = error {
             self.operation_kinds.unknown(path);
+            self.relation_signatures.unknown(path);
             self.report(
                 &site,
                 error.location.line as usize,
@@ -180,6 +219,7 @@ impl<'a> Review<'a, '_> {
             Ok(stmt) if parser.peek_token().token == Token::EOF => stmt,
             Ok(_) => {
                 self.operation_kinds.unknown(site.path);
+                self.relation_signatures.unknown(site.path);
                 return self.report(
                     site,
                     line,
@@ -189,6 +229,7 @@ impl<'a> Review<'a, '_> {
             }
             Err(e) => {
                 self.operation_kinds.unknown(site.path);
+                self.relation_signatures.unknown(site.path);
                 return self.report(
                     site,
                     line,
@@ -198,6 +239,7 @@ impl<'a> Review<'a, '_> {
             }
         };
         self.operation_statement(site, line, &statement);
+        self.relation_signatures.observe(site, line, &statement);
         match &statement {
             Statement::CreateTable(table) => self.create_table(site, line, table, document),
             Statement::AlterTable(table) => self.alter_table(site, table, document),
