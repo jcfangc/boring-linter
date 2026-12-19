@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use syn::ext::IdentExt;
 use syn::visit::{self, Visit};
 use syn::{GenericArgument, PathArguments, ReturnType, Signature, Type};
 
@@ -78,7 +79,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
     }
 }
 
-fn unparenthesized(mut ty: &Type) -> &Type {
+pub(super) fn unparenthesized(mut ty: &Type) -> &Type {
     while let Type::Paren(inner) = ty {
         ty = &inner.elem;
     }
@@ -94,11 +95,11 @@ fn result_payload(ty: &Type) -> Option<&Type> {
     }
     let segments: Vec<_> = path.path.segments.iter().collect();
     let result = match segments.as_slice() {
-        [result] if result.ident == "Result" => result,
+        [result] if result.ident.unraw() == "Result" => result,
         [library, module, result]
-            if (library.ident == "std" || library.ident == "core")
-                && module.ident == "result"
-                && result.ident == "Result" =>
+            if (library.ident.unraw() == "std" || library.ident.unraw() == "core")
+                && module.ident.unraw() == "result"
+                && result.ident.unraw() == "Result" =>
         {
             result
         }

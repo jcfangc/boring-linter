@@ -2,8 +2,9 @@ use std::io;
 use std::path::Path;
 
 use heck::ToSnakeCase;
-use syn::Item;
 use syn::ext::IdentExt;
+use syn::punctuated::Punctuated;
+use syn::{Attribute, Item, Token};
 
 use crate::{Diagnostic, Severity};
 
@@ -73,7 +74,7 @@ fn check_inline_modules<'a>(owner: &'a Path, file: &syn::File, findings: &mut Ve
         if module
             .attrs
             .iter()
-            .any(|attr| attr.path().is_ident("cfg_attr"))
+            .any(|attr| attribute_named(attr, "cfg_attr"))
         {
             continue;
         }
@@ -81,7 +82,7 @@ fn check_inline_modules<'a>(owner: &'a Path, file: &syn::File, findings: &mut Ve
         let is_test = has_simple_test_cfg(module)
             && (name.starts_with("tests_for_") || items.iter().any(is_direct_rust_test));
         let is_impl = name.starts_with("impls_for_")
-            && !module.attrs.iter().any(|attr| attr.path().is_ident("cfg"));
+            && !module.attrs.iter().any(|attr| attribute_named(attr, "cfg"));
         let (rule, kind, remedy) = match (is_test, is_impl) {
             (true, _) => (
                 "RUST_TEST_MODULE",
@@ -114,16 +115,27 @@ fn is_direct_rust_test(item: &Item) -> bool {
     function
         .attrs
         .iter()
-        .any(|attr| attr.path().is_ident("test") && matches!(attr.meta, syn::Meta::Path(_)))
+        .any(|attr| attribute_named(attr, "test") && matches!(attr.meta, syn::Meta::Path(_)))
+}
+
+fn attribute_named(attr: &Attribute, expected: &str) -> bool {
+    attr.path()
+        .get_ident()
+        .is_some_and(|name| name.unraw() == expected)
 }
 
 fn has_simple_test_cfg(module: &syn::ItemMod) -> bool {
     let mut conditions = module
         .attrs
         .iter()
-        .filter(|attr| attr.path().is_ident("cfg"));
-    matches!(conditions.next(), Some(attr) if attr.parse_args::<syn::Ident>().is_ok_and(|name| name == "test"))
-        && conditions.next().is_none()
+        .filter(|attr| attribute_named(attr, "cfg"));
+    let Some(condition) = conditions.next() else {
+        return false;
+    };
+    conditions.next().is_none()
+        && condition
+            .parse_args_with(Punctuated::<syn::Ident, Token![,]>::parse_terminated)
+            .is_ok_and(|names| names.len() == 1 && names[0].unraw() == "test")
 }
 
 fn matches_owner_name(name: &syn::Ident, expected: &str) -> bool {

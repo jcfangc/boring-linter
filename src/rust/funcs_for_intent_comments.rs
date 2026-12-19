@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use proc_macro2::{Span, TokenStream, TokenTree};
+use syn::ext::IdentExt;
 use syn::parse::{ParseStream, Parser};
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
@@ -107,14 +108,7 @@ impl IntentScan<'_> {
             let attrs = input.call(syn::Attribute::parse_outer)?;
             input.parse::<syn::Visibility>()?;
             let tokens: TokenStream = input.parse()?;
-            let Some(TokenTree::Ident(word)) = tokens.into_iter().next() else {
-                return Ok(false);
-            };
-            let word = word.to_string();
-            // A pub token does not establish effective export visibility.
-            Ok(!has_docs(&attrs)
-                && self.boundaries.keywords.contains(&word)
-                && syn::parse_str::<syn::Ident>(&word).is_err())
+            Ok(!has_docs(&attrs) && starts_with_keyword(tokens, &self.boundaries.keywords))
         };
         parser.parse_str(text).unwrap_or(false)
     }
@@ -204,6 +198,25 @@ impl<'ast> Visit<'ast> for IntentScan<'_> {
     }
 }
 
+fn starts_with_keyword(tokens: TokenStream, keywords: &[String]) -> bool {
+    // Qualifiers can precede the declaration keyword, e.g. unsafe trait or extern "C" fn.
+    let mut tokens = tokens.into_iter().peekable();
+    while let Some(TokenTree::Ident(word)) = tokens.next() {
+        let word = word.to_string();
+        if keywords.contains(&word) && syn::parse_str::<syn::Ident>(&word).is_err() {
+            return true;
+        }
+        match word.as_str() {
+            "unsafe" | "async" | "const" | "auto" | "default" => {}
+            "extern" => {
+                tokens.next_if(|token| matches!(token, TokenTree::Literal(_)));
+            }
+            _ => break,
+        }
+    }
+    false
+}
+
 fn has_docs(attrs: &[syn::Attribute]) -> bool {
     attrs.iter().any(|attr| {
         let syn::Meta::NameValue(meta) = &attr.meta else {
@@ -216,7 +229,10 @@ fn has_docs(attrs: &[syn::Attribute]) -> bool {
         else {
             return false;
         };
-        attr.path().is_ident("doc") && has_intent_text(&text.value())
+        attr.path()
+            .get_ident()
+            .is_some_and(|name| name.unraw() == "doc")
+            && has_intent_text(&text.value())
     })
 }
 

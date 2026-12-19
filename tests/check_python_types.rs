@@ -6,15 +6,7 @@ use test_support_for_cli::Fixture;
 #[test]
 #[ignore = "requires Ruff in the selected tool environment"]
 fn reviews_any_import_alias() {
-    let fixture = Fixture::new("review-python-any-alias-and-type-suppression");
-    fixture.write(
-        "boundary.py",
-        concat!(
-            "from typing import Any as Dynamic\n",
-            "def load(value: Dynamic) -> object:  # type: ignore\n",
-            "    return value\n",
-        ),
-    );
+    let fixture = Fixture::from_project("review-python-any-alias-and-type-suppression");
     let ruff = std::env::var("BORING_LINTER_TEST_RUFF").unwrap_or_else(|_| "ruff".into());
     let output = fixture.run(
         "check-python-types",
@@ -31,11 +23,7 @@ fn reviews_any_import_alias() {
 #[test]
 #[ignore = "requires Ruff in the selected tool environment"]
 fn accepts_user_type_called_any() {
-    let fixture = Fixture::new("accept-python-user-type-called-any");
-    fixture.write(
-        "boundary.py",
-        "class Any: pass\ndef load(value: Any) -> Any:\n    return value\n",
-    );
+    let fixture = Fixture::from_project("accept-python-user-type-called-any");
     let ruff = std::env::var("BORING_LINTER_TEST_RUFF").unwrap_or_else(|_| "ruff".into());
     let output = fixture.run(
         "check-python-types",
@@ -50,7 +38,7 @@ fn accepts_user_type_called_any() {
 fn ruff_batches_long_path_lists_and_never_outputs_partial_findings() {
     use std::os::unix::fs::PermissionsExt;
 
-    let fixture = Fixture::new("review-ruff-batches-long-paths-with-atomic-json");
+    let fixture = Fixture::from_project("review-ruff-batches-long-paths-with-atomic-json");
     let stem = "a".repeat(185);
     let files: Vec<_> = (0..96)
         .map(|index| format!("{index:02}-{stem}.py"))
@@ -58,33 +46,7 @@ fn ruff_batches_long_path_lists_and_never_outputs_partial_findings() {
     for file in &files {
         fixture.write(file, "pass\n");
     }
-    fixture.write(
-        "ruff",
-        r#"#!/bin/sh
-while [ "$1" != "--" ]; do shift; done
-shift
-[ "$#" -le 40 ] || { echo 'too many paths in batch' >&2; exit 2; }
-printf '['
-separator=
-for file do
-    if [ -f fail ]; then
-        case "${file##*/}" in
-            95-*) echo 'last batch failed' >&2; exit 2 ;;
-        esac
-    fi
-    case "${file##*/}" in
-        00-*|50-*|95-*)
-            printf '%s{"filename":"%s","location":{"row":1},"code":"ANN401","message":"test"}' "$separator" "$file"
-            separator=,
-            ;;
-    esac
-done
-printf ']'
-[ -z "$separator" ] && exit 0
-exit 1
-"#,
-    );
-    let ruff = fixture.0.join("ruff");
+    let ruff = fixture.path().join("ruff");
     std::fs::set_permissions(&ruff, std::fs::Permissions::from_mode(0o755)).unwrap();
     let args = ["--ruff", ruff.to_str().unwrap(), "--format", "json"];
     let result = fixture.run("check-python-types", &args);
@@ -106,7 +68,7 @@ exit 1
 #[test]
 #[ignore = "requires Ruff in the selected tool environment"]
 fn real_ruff_preserves_diagnostics_across_batches() {
-    let fixture = Fixture::new("compare-batched-and-individual-ruff-diagnostics");
+    let fixture = Fixture::empty("compare-batched-and-individual-ruff-diagnostics");
     let stem = "x".repeat(185);
     let files: Vec<_> = (0..96)
         .map(|index| format!("{index:02}-{stem}.py"))
@@ -140,11 +102,7 @@ fn real_ruff_preserves_diagnostics_across_batches() {
 #[test]
 #[ignore = "requires Ruff in the selected tool environment"]
 fn unified_check_detects_disabled_and_suppressed_ann401() {
-    let fixture = Fixture::new("any-native-ruff-policy");
-    fixture.write(
-        "boundary.py",
-        "def boundary(value: str) -> str: return value\n",
-    );
+    let fixture = Fixture::from_project("any-native-ruff-policy");
     let ruff = std::env::var("BORING_LINTER_TEST_RUFF").unwrap_or_else(|_| "ruff".into());
     for (config, status) in [
         ("[lint]\nselect = [\"F\"]\n", 1),
@@ -156,7 +114,7 @@ fn unified_check_detects_disabled_and_suppressed_ann401() {
     ] {
         fixture.write("ruff.toml", config);
         let output = test_support_for_cli::cli()
-            .current_dir(&fixture.0)
+            .current_dir(fixture.path())
             .env("BORING_LINTER_CHECK_RUFF", &ruff)
             .args(["check", "--rule", "11", "--format", "json"])
             .output()

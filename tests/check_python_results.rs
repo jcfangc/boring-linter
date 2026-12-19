@@ -5,17 +5,8 @@ use test_support_for_cli::Fixture;
 
 #[test]
 fn reviews_sync_and_async_fixed_tuple_annotations() {
-    let fixture = Fixture::new("review-python-fixed-tuple-return-annotations");
-    fixture.write(
-        "results.py",
-        concat!(
-            "import typing\r\n",
-            "def direct() -> tuple[int, str]: ...\r\n",
-            "async def fetch() -> (\r\n",
-            "    typing.Tuple[int, bool]\r\n",
-            "): ...\r\n",
-        ),
-    );
+    let fixture = Fixture::from_project("review-python-fixed-tuple-return-annotations");
+    fixture.use_crlf("results.py");
     let output = fixture.run("check-python-results", &["--format", "json"]);
     assert_eq!(output.status.code(), Some(1), "{:?}", output);
     let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
@@ -31,21 +22,7 @@ fn reviews_sync_and_async_fixed_tuple_annotations() {
 
 #[test]
 fn accepts_variadic_tuples_and_named_types() {
-    let fixture = Fixture::new("accept-variable-length-and-named-python-results");
-    fixture.write(
-        "results.py",
-        concat!(
-            "import typing\n",
-            "class Result(typing.NamedTuple):\n",
-            "    count: int\n",
-            "    label: str\n",
-            "def named() -> Result: ...\n",
-            "def variadic() -> tuple[int, ...]: ...\n",
-            "def unpacked() -> tuple[int, typing.Unpack[tuple[str, ...]]]: ...\n",
-            "def one() -> tuple[int]: ...\n",
-            "def quoted() -> 'tuple[int, str]': ...\n",
-        ),
-    );
+    let fixture = Fixture::from_project("accept-variable-length-and-named-python-results");
     let output = fixture.run("check-python-results", &["--format", "json"]);
     assert_eq!(output.status.code(), Some(0), "{:?}", output);
     assert_eq!(output.stdout, b"[]\n");
@@ -53,23 +30,7 @@ fn accepts_variadic_tuples_and_named_types() {
 
 #[test]
 fn reviews_class_methods_without_treating_nested_functions_as_api() {
-    let fixture = Fixture::new("review-python-class-method-result-signatures");
-    fixture.write(
-        "results.py",
-        concat!(
-            "import typing\n",
-            "class Report:\n",
-            "    @classmethod\n",
-            "    def fetch(cls) -> tuple[int, str]: ...\n",
-            "    @staticmethod\n",
-            "    async def load() -> typing.Tuple[int, bool]: ...\n",
-            "    def variadic(self) -> tuple[int, ...]: ...\n",
-            "    class Nested:\n",
-            "        def read(self) -> tuple[int, bool]: ...\n",
-            "    def wrapper(self) -> None:\n",
-            "        def local() -> tuple[int, str]: ...\n",
-        ),
-    );
+    let fixture = Fixture::from_project("review-python-class-method-result-signatures");
     let output = fixture.run("check-python-results", &["--format", "json"]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();

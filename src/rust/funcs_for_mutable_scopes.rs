@@ -58,9 +58,9 @@ impl ScopeReview<'_, '_> {
         // A trailing reason belongs to the final brace on its line.
         if let Some(&offset) = self.comments.get(&line)
             && offset >= range.end
-            && self.source[range.end..offset]
-                .chars()
-                .all(|character| character.is_whitespace() || matches!(character, ';' | ','))
+            && self.source[range.end..offset].chars().all(|character| {
+                character.is_whitespace() || matches!(character, ';' | ',' | ')' | ']')
+            })
         {
             return true;
         }

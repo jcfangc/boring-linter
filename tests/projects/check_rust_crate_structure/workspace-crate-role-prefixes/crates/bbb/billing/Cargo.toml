@@ -1,0 +1,5 @@
+[package]
+name = "billing-bbb"
+version = "0.0.0"
+[lib]
+path = "lib.rs"

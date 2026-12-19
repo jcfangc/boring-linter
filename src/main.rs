@@ -26,6 +26,7 @@ mod funcs_for_script_reuse;
 use funcs_for_python_scripts_cli::{PythonScriptArgs, run_python_scripts};
 use funcs_for_python_types_cli::run_python_types;
 
+mod database;
 mod funcs_for_check_cli;
 mod funcs_for_review_workflow_cli;
 mod funcs_for_script_ratio;

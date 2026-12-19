@@ -79,10 +79,11 @@ pub(crate) fn apply_reasons<'a>(
     });
 }
 
-pub(crate) fn reason_number(comment: &str) -> Option<&str> {
+pub fn reason_number(comment: &str) -> Option<&str> {
     let (number, reason) = comment
         .strip_prefix("//")
         .or_else(|| comment.strip_prefix('#'))
+        .or_else(|| comment.strip_prefix("--"))
         .unwrap_or("")
         .trim_start()
         .strip_prefix("boring:reason[")?

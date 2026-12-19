@@ -1,0 +1,6 @@
+[package]
+name = "shared-fixture"
+version = "0.0.0"
+edition = "2024"
+[dependencies]
+errors_derive = { package = "thiserror", path = "derive" }

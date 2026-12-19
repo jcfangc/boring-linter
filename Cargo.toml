@@ -1,6 +1,6 @@
 [package]
 name = "boring-linter"
-version = "0.4.8"
+version = "0.4.9"
 edition = "2024"
 
 [dependencies]
@@ -17,6 +17,7 @@ rustpython-ast = { version = "0.4.0", default-features = false, features = ["vis
 rustc_lexer = "0.1"
 serde_yaml_ng = "0.10.0"
 shell-words = "1.1.0"
+sqlparser = { version = "0.64", default-features = false, features = ["std", "visitor"] }
 
 [lints.clippy]
 disallowed_types = "warn"

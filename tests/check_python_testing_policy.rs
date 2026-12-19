@@ -5,12 +5,7 @@ use test_support_for_cli::Fixture;
 
 #[test]
 fn property_test_decision_is_repository_scoped_and_persists() {
-    let fixture = Fixture::new("python-property-test-decision");
-    fixture.write(
-        "pyproject.toml",
-        "[project]\nname = \"sample\"\nversion = \"0.0.0\"\n",
-    );
-    fixture.write("sample.py", "def identity(value): return value\n");
+    let fixture = Fixture::from_project("python-property-test-decision");
     let check = || {
         let output = fixture.run("check", &["--rule", "28", "--format", "json"]);
         let diagnostics: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
@@ -41,15 +36,14 @@ fn property_test_decision_is_repository_scoped_and_persists() {
 #[test]
 fn pytest_execution_failure_keeps_runner_output() {
     use std::os::unix::fs::PermissionsExt;
-    let fixture = Fixture::new("pytest-delegation");
-    let python = fixture.0.join("python3");
-    fixture.write("python3", "#!/bin/sh\n[ \"$*\" = '-m pytest' ] || exit 7\nprintf '%s\\n' 'ModuleNotFoundError: hypothesis' >&2\nexit 2\n");
+    let fixture = Fixture::from_project("pytest-delegation");
+    let python = fixture.path().join("python3");
     std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let paths = std::iter::once(fixture.0.clone())
+    let paths = std::iter::once(fixture.path().to_path_buf())
         .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap()))
         .collect::<Vec<_>>();
     let output = test_support_for_cli::cli()
-        .current_dir(&fixture.0)
+        .current_dir(fixture.path())
         .env("PATH", std::env::join_paths(paths).unwrap())
         .args(["check", "--rule", "29"])
         .output()

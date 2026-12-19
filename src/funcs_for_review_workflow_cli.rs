@@ -282,9 +282,7 @@ fn apply_exemption<'a>(
     let Ok(relative) = path.strip_prefix(root) else {
         return finding;
     };
-    if !(is_repo_path(relative)
-        || (rule.policy == ExemptionPolicy::RepositoryOnly && finding.path == Path::new(".")))
-    {
+    if !(is_repo_path(relative) || (base == root && finding.path == Path::new("."))) {
         return finding;
     }
     let exemption = active

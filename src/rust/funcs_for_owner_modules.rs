@@ -224,7 +224,8 @@ impl CrateModules {
                 module.names.insert(snake_name);
             }
             if let Item::Impl(item) = item
-                && let Type::Path(target) = &*item.self_ty
+                && let Type::Path(target) =
+                    super::funcs_for_named_results::unparenthesized(&item.self_ty)
                 && let Some(segment) = target.path.segments.last()
             {
                 let start = segment.ident.span().start();

@@ -1,0 +1,12 @@
+on: push
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          python3 -- first.py
+          python3 -u second.py
+          python3.11 third.py
+          env python3 fourth.py
+          python3 -c 'pass' data.py
+          python3 -m py_compile data.py

@@ -1,0 +1,4 @@
+#!/bin/sh
+[ "$*" = '-m pytest' ] || exit 7
+printf '%s\n' 'ModuleNotFoundError: hypothesis' >&2
+exit 2

@@ -1,0 +1,22 @@
+#!/bin/sh
+while [ "$1" != "--" ]; do shift; done
+shift
+[ "$#" -le 40 ] || { echo 'too many paths in batch' >&2; exit 2; }
+printf '['
+separator=
+for file do
+    if [ -f fail ]; then
+        case "${file##*/}" in
+            95-*) echo 'last batch failed' >&2; exit 2 ;;
+        esac
+    fi
+    case "${file##*/}" in
+        00-*|50-*|95-*)
+            printf '%s{"filename":"%s","location":{"row":1},"code":"ANN401","message":"test"}' "$separator" "$file"
+            separator=,
+            ;;
+    esac
+done
+printf ']'
+[ -z "$separator" ] && exit 0
+exit 1

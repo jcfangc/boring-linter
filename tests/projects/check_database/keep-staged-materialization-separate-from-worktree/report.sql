@@ -1,0 +1,1 @@
+CREATE MATERIALIZED VIEW daily AS SELECT sum(amount) FROM ledger;

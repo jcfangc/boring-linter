@@ -175,6 +175,8 @@ def verify_ruff(root: Path, ruff: str, any_only: bool = False) -> None:
         [
             ruff,
             "check",
+            "--no-fix",
+            "--no-fix-only",
             "--output-format",
             "json",
             "--exit-zero",

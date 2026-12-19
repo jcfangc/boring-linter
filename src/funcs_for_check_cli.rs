@@ -47,7 +47,9 @@ pub(crate) fn run_check(
         {
             continue;
         }
-        if !CHECKS.iter().any(|check| check.rules.contains(&number)) {
+        if !crate::database::RULES.contains(&number)
+            && !CHECKS.iter().any(|check| check.rules.contains(&number))
+        {
             return Err(io::Error::other(format!(
                 "Rule {number} is not a built-in source check"
             )));
@@ -61,7 +63,7 @@ pub(crate) fn run_check(
             .iter()
             .map(|entry| entry.path.as_path())
             .collect();
-        let diagnostics = scan_sources(&paths, rules, |position| {
+        let (diagnostics, has_sql) = scan_sources(&paths, rules, |position| {
             String::from_utf8(index.read(&index.sources[position])?).map_err(io::Error::other)
         })?;
         render_staged(
@@ -69,7 +71,7 @@ pub(crate) fn run_check(
             diagnostics,
             &root,
             &index,
-            &applicable_rules(&paths, rules),
+            &applicable_rules(&paths, rules, has_sql),
         )
     } else {
         let worktree = Worktree::discover(selectors)?;
@@ -89,7 +91,7 @@ pub(crate) fn run_check(
         let shared_rules: Vec<_> = (46..=48)
             .filter(|number| rules.contains(number) || rules.is_empty() && rust_project)
             .collect();
-        let (mut diagnostics, native, ownership) = std::thread::scope(|scope| {
+        let (mut diagnostics, has_sql, native, ownership) = std::thread::scope(|scope| {
             let ownership = (check_ownership || !shared_rules.is_empty()).then(|| {
                 scope.spawn(|| {
                     rust::check_owner_modules(
@@ -101,13 +103,14 @@ pub(crate) fn run_check(
                 })
             });
             let probe = scope.spawn(|| native_type_policy(&worktree.root, &paths, rules));
-            let diagnostics = scan_sources(&paths, rules, |position| {
+            let (diagnostics, has_sql) = scan_sources(&paths, rules, |position| {
                 let full_path = worktree.root.join(paths[position]);
                 validate_file(&full_path)?;
                 fs::read_to_string(full_path)
             })?;
             Ok::<_, io::Error>((
                 diagnostics,
+                has_sql,
                 probe
                     .join()
                     .map_err(|_| io::Error::other("native policy worker panicked"))?,
@@ -120,7 +123,7 @@ pub(crate) fn run_check(
                     .transpose(),
             ))
         })?;
-        let mut numbers = applicable_rules(&paths, rules);
+        let mut numbers = applicable_rules(&paths, rules, has_sql);
         for (number, finding) in native {
             numbers.push(number);
             diagnostics.extend(finding);
@@ -191,7 +194,9 @@ pub(crate) fn run_check(
             }
             diagnostics.extend(finding);
         }
-        let reuse = if rules.contains(&32) || rules.contains(&33) || rules.is_empty() && !restrict {
+        let discover_scripts = !restrict
+            && (rules.is_empty() || rules.iter().any(|rule| matches!(rule, 31 | 34..=43)));
+        let reuse = if discover_scripts || rules.contains(&32) || rules.contains(&33) {
             Some(script_calls(&worktree.root)?)
         } else {
             None
@@ -483,7 +488,7 @@ fn enabled(check: &Check, selected: &[u16]) -> bool {
     }
 }
 
-fn applicable_rules(paths: &[&Path], selected: &[u16]) -> Vec<u16> {
+fn applicable_rules(paths: &[&Path], selected: &[u16], has_sql: bool) -> Vec<u16> {
     let has_python = paths
         .iter()
         .any(|path| path.extension().is_some_and(|ext| ext == "py"));
@@ -494,6 +499,9 @@ fn applicable_rules(paths: &[&Path], selected: &[u16]) -> Vec<u16> {
     crate::rules::RULES
         .iter()
         .filter(|rule| {
+            if crate::database::RULES.contains(&rule.number) {
+                return has_sql && (selected.is_empty() || selected.contains(&rule.number));
+            }
             let applies = match rule.number {
                 7 | 9 | 18 | 23 => has_python,
                 5 | 8 | 16 | 17 | 22 | 50 | 51 => has_rust,
@@ -515,15 +523,29 @@ fn scan_sources<'a>(
     paths: &[&'a Path],
     selected: &[u16],
     read: impl Fn(usize) -> io::Result<String> + Sync,
-) -> io::Result<Vec<Diagnostic<'a>>> {
+) -> io::Result<(Vec<Diagnostic<'a>>, bool)> {
     let mut diagnostics = Vec::new();
-    std::thread::scope(|scope| {
+    let has_sql = std::thread::scope(|scope| {
+        let sql_worker =
+            if selected.is_empty() || selected.iter().any(|n| crate::database::RULES.contains(n)) {
+                // SQL expressions can refer to a definition seen in an earlier file.
+                Some(
+                    std::thread::Builder::new()
+                        .stack_size(16 * 1024 * 1024)
+                        .spawn_scoped(scope, || crate::database::scan(paths, selected, &read))?,
+                )
+            } else {
+                None
+            };
         let mut workers = Vec::new();
         for check in CHECKS.iter().filter(|check| enabled(check, selected)) {
             let read = &read;
             workers.push(scope.spawn(move || -> io::Result<_> {
                 let mut findings = Vec::new();
                 for (position, &path) in paths.iter().enumerate() {
+                    if boring_linter::git_worktree::is_sql(path) {
+                        continue;
+                    }
                     let scan = if path.extension().is_some_and(|ext| ext == "py") {
                         check.python
                     } else {
@@ -552,8 +574,15 @@ fn scan_sources<'a>(
                     .map_err(|_| io::Error::other("source check worker panicked"))??,
             );
         }
-        Ok::<(), io::Error>(())
+        let Some(worker) = sql_worker else {
+            return Ok::<_, io::Error>(false);
+        };
+        let (sql_findings, applicable) = worker
+            .join()
+            .map_err(|_| io::Error::other("SQL worker panicked"))??;
+        diagnostics.extend(sql_findings);
+        Ok(applicable)
     })?;
     diagnostics.sort_by(|a, b| (a.path, a.line, a.rule).cmp(&(b.path, b.line, b.rule)));
-    Ok(diagnostics)
+    Ok((diagnostics, has_sql))
 }

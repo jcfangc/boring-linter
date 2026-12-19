@@ -5,23 +5,41 @@ use std::fs;
 use serde_json::Value;
 use test_support_for_cli::{Fixture, cli};
 
-const NESTED: &str = "fn run() { if a { if b { if c {} } } }\n";
+#[test]
+fn reopening_a_project_starts_with_its_original_source_and_no_exemptions() {
+    let open = || Fixture::from_project("isolate-repeated-project-runs");
+    let first = open();
+    let path = first.path().to_path_buf();
+    let original = first.read("src/nested.rs");
+    assert_eq!(first.run_nesting_check(&[]).status.code(), Some(1));
+    let exemption = first.run(
+        "exempt",
+        &[
+            "6",
+            "--file",
+            "src/nested.rs",
+            "--reason",
+            "Exercise nested branches in a fixture.",
+        ],
+    );
+    assert!(exemption.status.success(), "{exemption:?}");
+    assert!(first.run_nesting_check(&[]).status.success());
+    first.write("src/nested.rs", "fn run() {}\n");
+
+    let second = open();
+    assert_ne!(second.path(), path);
+    assert_eq!(second.read("src/nested.rs"), original);
+    assert!(!second.path().join("boring.lock").exists());
+    assert_eq!(second.run_nesting_check(&[]).status.code(), Some(1));
+    drop(first);
+    assert!(!path.exists());
+    assert!(second.path().exists());
+}
 
 #[test]
 fn scoped_exemptions_choose_the_most_specific_match() {
-    let fixture = Fixture::new("scoped-exemptions-prioritize-file-and-nearest-directory");
-    let directory = fixture.0.clone();
-    for folder in ["src/deep", "src_backup"] {
-        fs::create_dir_all(directory.join(folder)).unwrap();
-    }
-    for path in [
-        "outside.rs",
-        "src/file.rs",
-        "src/deep/lib.rs",
-        "src_backup/lib.rs",
-    ] {
-        fixture.write(path, NESTED);
-    }
+    let fixture = Fixture::from_project("scoped-exemptions-prioritize-file-and-nearest-directory");
+    let directory = fixture.path().to_path_buf();
     for (flag, path, reason) in [
         ("--directory", "src", "Generated sources"),
         ("--directory", "src/deep", "Imported source"),
@@ -63,9 +81,7 @@ fn scoped_exemptions_choose_the_most_specific_match() {
 
 #[test]
 fn fingerprints_bind_scope_and_repository_rules_reject_file_exemptions() {
-    let fixture = Fixture::new("fingerprint-invalidates-broadened-exemption");
-    fixture.write("a.rs", NESTED);
-    fixture.write("b.rs", NESTED);
+    let fixture = Fixture::from_project("fingerprint-invalidates-broadened-exemption");
     let catalog = fixture.run("rules", &["--file", "a.rs", "--format", "json"]);
     let rules: Vec<Value> = serde_json::from_slice(&catalog.stdout).unwrap();
     assert!(!rules.iter().any(|rule| rule["number"] == 1));
@@ -90,7 +106,7 @@ fn fingerprints_bind_scope_and_repository_rules_reject_file_exemptions() {
             Some(2),
             "{args:?}"
         );
-        assert!(!fixture.0.join("boring.lock").exists());
+        assert!(!fixture.path().join("boring.lock").exists());
     }
     assert!(
         fixture
@@ -109,7 +125,7 @@ fn fingerprints_bind_scope_and_repository_rules_reject_file_exemptions() {
             .status
             .success()
     );
-    let saved = fs::read(fixture.0.join("boring.lock")).unwrap();
+    let saved = fs::read(fixture.path().join("boring.lock")).unwrap();
     let mut records: Vec<Value> = serde_json::from_slice(&saved).unwrap();
     assert_eq!(records[0]["fingerprint"], fingerprint);
     records[0]["scope"] = serde_json::json!({"kind": "repository"});
@@ -126,7 +142,7 @@ fn fingerprints_bind_scope_and_repository_rules_reject_file_exemptions() {
 
 #[test]
 fn a_file_scope_cannot_suppress_or_shadow_a_repository_reminder() {
-    let fixture = Fixture::new("repository-reminder-rejects-and-ignores-tampered-file-scope");
+    let fixture = Fixture::empty("repository-reminder-rejects-and-ignores-tampered-file-scope");
     let args = [
         "1",
         "--repository",
@@ -134,7 +150,7 @@ fn a_file_scope_cannot_suppress_or_shadow_a_repository_reminder() {
         "Review requirements documented",
     ];
     assert!(fixture.run("exempt", &args).status.success());
-    let saved = fs::read(fixture.0.join("boring.lock")).unwrap();
+    let saved = fs::read(fixture.path().join("boring.lock")).unwrap();
     let mut records: Vec<Value> = serde_json::from_slice(&saved).unwrap();
     records[0]["scope"] = serde_json::json!({"kind": "file", "path": "a.rs"});
     fixture.write("boring.lock", serde_json::to_vec(&records).unwrap());
@@ -156,12 +172,11 @@ fn a_file_scope_cannot_suppress_or_shadow_a_repository_reminder() {
 
 #[test]
 fn staged_check_uses_the_index_version_of_the_exemption() {
-    let fixture = Fixture::new("stage-lock-with-source-and-ignore-unstaged-lock-changes");
-    fixture.write("src.rs", NESTED);
+    let fixture = Fixture::from_project("stage-lock-with-source-and-ignore-unstaged-lock-changes");
     let git_add = |path| {
         assert!(
             std::process::Command::new("git")
-                .current_dir(&fixture.0)
+                .current_dir(fixture.path())
                 .args(["add", path])
                 .status()
                 .unwrap()
@@ -192,9 +207,9 @@ fn staged_check_uses_the_index_version_of_the_exemption() {
     assert_eq!(fixture.run_nesting_check(&[]).status.code(), Some(2));
 
     // A directory pathspec can return one descendant, but it is not the lock blob.
-    let lock = fixture.0.join("boring.lock");
+    let lock = fixture.path().join("boring.lock");
     let valid_lock = std::process::Command::new("git")
-        .current_dir(&fixture.0)
+        .current_dir(fixture.path())
         .args(["show", ":boring.lock"])
         .output()
         .unwrap();

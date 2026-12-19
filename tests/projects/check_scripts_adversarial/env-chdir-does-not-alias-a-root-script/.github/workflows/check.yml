@@ -1,0 +1,8 @@
+on: push
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          env --chdir=tools python3 check.py
+          env -Ctools python3 check.py

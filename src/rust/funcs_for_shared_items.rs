@@ -27,7 +27,7 @@ pub(super) struct ModuleRange<'a> {
 struct SourceItems {
     constants: Vec<syn::Ident>,
     types: Vec<(syn::Ident, Vec<syn::Path>)>,
-    manual_errors: Vec<(syn::Ident, syn::Ident, bool)>,
+    manual_errors: Vec<(syn::Path, syn::Ident)>,
     renames: Vec<(Span, syn::Ident)>,
     identifiers: BTreeMap<String, Vec<Span>>,
     ignored_ranges: Vec<Span>,
@@ -71,20 +71,12 @@ impl<'ast> Visit<'ast> for SourceItems {
     fn visit_item_impl(&mut self, item: &'ast syn::ItemImpl) {
         self.ignored_ranges.push(item.self_ty.span());
         if let Some((_, path, _)) = &item.trait_
-            && let Some(segment) = path.segments.last()
-            && segment.ident.to_string().ends_with("Error")
-            && let syn::Type::Path(target) = &*item.self_ty
+            && let syn::Type::Path(target) =
+                super::funcs_for_named_results::unparenthesized(&item.self_ty)
             && let Some(target) = target.path.segments.last()
         {
-            let names: Vec<_> = path
-                .segments
-                .iter()
-                .map(|segment| segment.ident.to_string())
-                .collect();
-            let absolute_error = path.leading_colon.is_some()
-                && matches!(names.as_slice(), [root, module, name] if (root == "std" || root == "core") && module == "error" && name == "Error");
             self.manual_errors
-                .push((segment.ident.clone(), target.ident.clone(), absolute_error));
+                .push((path.clone(), target.ident.clone()));
         }
         syn::visit::visit_item_impl(self, item);
     }
@@ -295,7 +287,7 @@ fn shared_definition<'a>(
         if let Some(module) = source.module_at(position) {
             users.insert(module);
         } else {
-            users.extend(alias_users(source, position, &definition, analyzer)?);
+            users.extend(alias_users(files, source, position, &definition, analyzer)?);
         }
     }
     Ok((users.len() >= 2).then(|| {
@@ -305,6 +297,7 @@ fn shared_definition<'a>(
 }
 
 fn alias_users(
+    files: &BTreeMap<String, SourceModules<'_>>,
     file: &SourceModules<'_>,
     position: Position,
     definition: &Definition,
@@ -315,17 +308,24 @@ fn alias_users(
         if !contains(&file.contents, *original, position) {
             continue;
         }
-        let Some(spans) = file.items.identifiers.get(&rename.to_string()) else {
-            continue;
-        };
-        for span in spans {
+        let alias = file.definition(rename);
+        let name = rename.to_string();
+        for (file, span) in files.values().flat_map(|source| {
+            source
+                .items
+                .identifiers
+                .get(&name)
+                .into_iter()
+                .flatten()
+                .map(move |span| (source, span))
+        }) {
             let Some(module) = file.module_at(source_position(&file.contents, span.start())) else {
                 continue;
             };
             let definitions = file.resolve(analyzer, span.start(), "textDocument/definition")?;
             if definitions
                 .iter()
-                .any(|resolved| resolved == definition || resolved == &file.definition(rename))
+                .any(|resolved| resolved == definition || resolved == &alias)
             {
                 users.insert(module);
             }
@@ -334,23 +334,96 @@ fn alias_users(
     Ok(users)
 }
 
+fn standard_error_source(definition: &Definition) -> bool {
+    definition.uri.ends_with("/library/core/src/error.rs")
+        || definition.uri.ends_with("/library/std/src/error.rs")
+}
+
+// Keep the module token so the analyzer can distinguish a local error module.
+fn error_import<'a>(
+    tree: &'a syn::UseTree,
+    alias: &syn::Ident,
+    parent: Option<&'a syn::Ident>,
+) -> Option<&'a syn::Ident> {
+    match tree {
+        syn::UseTree::Path(path) => error_import(&path.tree, alias, Some(&path.ident)),
+        syn::UseTree::Group(group) => group
+            .items
+            .iter()
+            .find_map(|child| error_import(child, alias, parent)),
+        syn::UseTree::Name(item) if item.ident == "Error" && alias == "Error" => parent,
+        syn::UseTree::Rename(item) if item.ident == "Error" && item.rename == *alias => parent,
+        _ => None,
+    }
+}
+
+// Offline Cargo metadata can omit the edge from std::error::Error to core.
+// If the trait lookup failed, require evidence for its containing module.
+fn unresolved_error_path(
+    file: &SourceModules<'_>,
+    path: &syn::Path,
+    analyzer: &mut Analyzer,
+) -> io::Result<bool> {
+    let mut segments = path.segments.iter().rev();
+    let Some(name) = segments.next().map(|segment| &segment.ident) else {
+        return Ok(false);
+    };
+    let module = if let Some(parent) = segments.next() {
+        if name != "Error" || parent.ident != "error" {
+            return Ok(false);
+        }
+        if path.leading_colon.is_some()
+            && path.segments.len() == 3
+            && segments
+                .next()
+                .is_some_and(|root| root.ident == "std" || root.ident == "core")
+        {
+            return Ok(true);
+        }
+        &parent.ident
+    } else {
+        let owner = file.owning_module_at(source_position(&file.contents, name.span().start()));
+        let Some(parent) = file.items.imports.iter().find_map(|import| {
+            let position = source_position(&file.contents, import.span().start());
+            if owner.is_some() && owner == file.owning_module_at(position) {
+                return error_import(&import.tree, name, None);
+            }
+            None
+        }) else {
+            return Ok(false);
+        };
+        parent
+    };
+    let definitions = file.resolve(analyzer, module.span().start(), "textDocument/definition")?;
+    Ok(definitions.iter().any(standard_error_source))
+}
+
 fn manual_error_definitions(
     files: &BTreeMap<String, SourceModules<'_>>,
     analyzer: &mut Analyzer,
 ) -> io::Result<BTreeSet<Definition>> {
     let mut errors = BTreeSet::new();
+    let renamed: BTreeSet<_> = files
+        .values()
+        .flat_map(|file| &file.items.renames)
+        .map(|(_, alias)| alias.to_string())
+        .collect();
     for file in files.values() {
-        for (trait_name, self_type, absolute_error) in &file.items.manual_errors {
+        for (path, self_type) in &file.items.manual_errors {
+            let Some(trait_name) = path.segments.last().map(|segment| &segment.ident) else {
+                continue;
+            };
+            let spelling = trait_name.to_string();
+            if !spelling.ends_with("Error") && !renamed.contains(&spelling) {
+                continue;
+            }
             let definitions = file.resolve(
                 analyzer,
                 trait_name.span().start(),
                 "textDocument/definition",
             )?;
-            if (*absolute_error && definitions.is_empty())
-                || definitions.iter().any(|definition| {
-                    definition.uri.ends_with("/library/core/src/error.rs")
-                        || definition.uri.ends_with("/library/std/src/error.rs")
-                })
+            if definitions.iter().any(standard_error_source)
+                || (definitions.is_empty() && unresolved_error_path(file, path, analyzer)?)
             {
                 let mut definitions = file.resolve(
                     analyzer,

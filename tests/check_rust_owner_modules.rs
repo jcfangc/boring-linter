@@ -6,82 +6,11 @@ use test_support_for_cli::Fixture;
 #[test]
 #[ignore = "requires the rust-analyzer toolchain component"]
 fn resolves_module_owners_and_type_aliases() {
-    let fixture = Fixture::new("rust analyzer ownership regression");
-    fixture.write(
-        "Cargo.toml",
-        "[package]\nname = \"owner_fixture\"\nversion = \"0.0.0\"\nedition = \"2024\"\n[lib]\npath = \"lib.rs\"\n",
-    );
-    fixture.write(
-        "lib.rs",
-        r#"
-pub mod orders {
-    pub struct Account;
-    pub mod parse {
-        mod tests_for_parse;
-        mod test_support_for_validate {}
-        mod funcs_for_normalization { #![doc = "theme: parsing"] }
-    }
-    pub mod validate {}
-    mod funcs_for_normalization;
-    mod tests_for_unknown {}
-    mod impls_for_account {
-        use super::Account as Renamed;
-        impl Renamed { pub fn value() {} }
-    }
-}
-mod misplaced {
-    use crate::orders::Account as Renamed;
-    impl Renamed { pub fn misplaced() {} }
-}
-mod type_not_a_type {
-    fn not_a_type() {}
-}
-mod second { mod parse {} }
-mod third { mod parse { mod funcs_for_parse { #![doc = "Keep parsing helpers together."] } } }
-mod tests_for_parse {}
-mod test_support_for_parse__validate {}
-mod tests {}
-mod group {
-    pub struct First;
-    pub struct Second;
-    mod impls_for_first {
-        impl super::Second { pub fn different_owner() {} }
-    }
-}
-mod funcs_for_empty { #![doc = "theme: empty\nTODO"] }
-mod funcs_for_parse__validate {}
-mod funcs_for_scope { #![doc = "theme: scope\nscope: crate\nExplanation."] }
-mod themed {
-    pub struct Account;
-    mod impls_for_validation {
-        //! theme: validation
-        //! Check the account invariants before storing it.
-        impl super::Account { pub fn validate() {} }
-    }
-    mod impls_for_storage {
-        //! theme: storage
-        //! TODO
-        impl super::Account { pub fn store() {} }
-    }
-    mod impls_for_remote {
-        //! theme: remote
-        //! Implement remote checks alongside one another.
-        impl crate::orders::Account { pub fn remote() {} }
-    }
-}
-"#,
-    );
-    std::fs::create_dir_all(fixture.0.join("orders/parse")).unwrap();
-    fixture.write("orders/parse/tests_for_parse.rs", "#[test] fn works() {}\n");
-
-    fixture.write(
-        "orders/funcs_for_normalization.rs",
-        "//! theme: normalization\n//! Normalize the order input before parsing.\n",
-    );
+    let fixture = Fixture::from_project("rust-analyzer-ownership-regression");
 
     // The fixture has no dependencies. Cargo can skip registry requests for sysroot tooling.
     let output = test_support_for_cli::cli()
-        .current_dir(&fixture.0)
+        .current_dir(fixture.path())
         .env("CARGO_NET_OFFLINE", "true")
         .args(["check", "--format", "json"])
         .output()
@@ -171,7 +100,7 @@ mod themed {
 
 #[test]
 fn test_placement_can_be_exempted_at_repository_scope() {
-    let fixture = Fixture::new("rust test placement reminder");
+    let fixture = Fixture::empty("rust test placement reminder");
     let check = || fixture.run("check", &["--rule", "44", "--format", "json"]);
     let first = check();
     assert_eq!(first.status.code(), Some(1));
@@ -187,7 +116,7 @@ fn test_placement_can_be_exempted_at_repository_scope() {
 
 #[test]
 fn property_test_review_has_an_independent_repository_exemption() {
-    let fixture = Fixture::new("rust property test reminder");
+    let fixture = Fixture::empty("rust property test reminder");
     let check = || fixture.run("check", &["--rule", "44,49", "--format", "json"]);
     assert_eq!(check().status.code(), Some(1));
     let reason = "AGENTS.md records when to use proptest.";
@@ -210,8 +139,7 @@ fn property_test_review_has_an_independent_repository_exemption() {
 
 #[test]
 fn streaming_policy_is_independent_of_materialization_review() {
-    let fixture = Fixture::new("streaming-policy-and-materialization");
-    fixture.write("sample.rs", "fn collect_all() { let _ = Vec::new(); }\n");
+    let fixture = Fixture::from_project("streaming-policy-and-materialization");
     let output = fixture.run(
         "exempt",
         &[

@@ -4,6 +4,8 @@ use std::path::Path;
 use boring_linter::git_worktree::tracked_regular_files;
 use boring_linter::{Diagnostic, Severity};
 
+use crate::funcs_for_script_reuse::{env_program, is_python};
+
 pub(crate) const SCRIPT_RATIO: &str = "SHELL_SCRIPT_RATIO";
 pub(crate) const SCRIPT_RATIO_NUMBER: u16 = 30;
 
@@ -60,23 +62,18 @@ pub(crate) fn check_script_ratio(
 }
 
 fn interpreter(first: &[u8]) -> Option<&'static str> {
-    let mut words = std::str::from_utf8(first.strip_prefix(b"#!")?)
-        .ok()?
-        .split_ascii_whitespace();
+    let shebang = std::str::from_utf8(first.strip_prefix(b"#!")?).ok()?;
+    let tokens = shell_words::split(shebang).ok()?;
+    let mut words = tokens.iter().map(String::as_str);
     let command = words.next()?.rsplit('/').next()?;
     let command = if command == "env" {
-        words.find(|word| !word.starts_with('-') && !word.contains('='))?
+        env_program(&mut words)?.program
     } else {
         command
     };
     match command.rsplit('/').next()? {
         "sh" | "bash" | "dash" | "ksh" | "zsh" | "fish" => Some("shell"),
-        "python" | "python2" | "python3" => Some("python"),
-        name if name.starts_with("python3.")
-            && name[8..].bytes().all(|byte| byte.is_ascii_digit()) =>
-        {
-            Some("python")
-        }
+        name if is_python(name) => Some("python"),
         _ => None,
     }
 }

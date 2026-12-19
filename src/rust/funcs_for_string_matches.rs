@@ -30,19 +30,17 @@ struct Scan<'a> {
 
 impl<'ast> Visit<'ast> for Scan<'_> {
     fn visit_expr_match(&mut self, expression: &'ast syn::ExprMatch) {
-        let mut values = BTreeSet::new();
-        for arm in &expression.arms {
-            if arm.guard.is_none() {
-                collect_literal_patterns(&arm.pat, &mut values);
-            }
+        let mut patterns = StringPatterns::default();
+        for arm in expression.arms.iter().filter(|arm| arm.guard.is_none()) {
+            patterns.visit_pat(&arm.pat);
         }
-        if values.len() >= self.minimum {
+        if patterns.values.len() >= self.minimum {
             self.findings.push(Diagnostic {
                 rule: "RUST_STRING_MATCH",
                 path: self.path,
                 line: expression.match_token.span().start().line,
                 severity: Severity::Review,
-                cause: format!("This match dispatches on {} distinct string literals.", values.len()),
+                cause: format!("This match dispatches on {} distinct string literals.", patterns.values.len()),
                 remedy: "Use an enum or typed constants if the strings represent a finite internal vocabulary.",
                 exemption_reason: None,
             });
@@ -51,19 +49,22 @@ impl<'ast> Visit<'ast> for Scan<'_> {
     }
 }
 
-fn collect_literal_patterns(pattern: &Pat, values: &mut BTreeSet<String>) {
-    match pattern {
-        Pat::Lit(literal) => {
-            if let Lit::Str(value) = &literal.lit {
-                values.insert(value.value());
-            }
+#[derive(Default)]
+struct StringPatterns {
+    values: BTreeSet<String>,
+}
+
+impl<'ast> Visit<'ast> for StringPatterns {
+    fn visit_pat(&mut self, pattern: &'ast Pat) {
+        if let Pat::Lit(literal) = pattern
+            && let Lit::Str(value) = &literal.lit
+        {
+            self.values.insert(value.value());
         }
-        Pat::Or(alternatives) => {
-            for choice in &alternatives.cases {
-                collect_literal_patterns(choice, values);
-            }
-        }
-        Pat::Paren(parenthesized) => collect_literal_patterns(&parenthesized.pat, values),
-        _ => {}
+        visit::visit_pat(self, pattern);
     }
+
+    // A match inside a constant has its own set of patterns.
+    fn visit_expr_const(&mut self, _: &'ast syn::ExprConst) {}
+    fn visit_expr(&mut self, _: &'ast syn::Expr) {}
 }

@@ -5,7 +5,7 @@ pub use funcs_for_crate_layout::{DomainWrapper, domain_wrappers};
 
 mod funcs_for_sqlx_queries;
 
-pub use funcs_for_sqlx_queries::review_static_runtime_queries;
+pub use funcs_for_sqlx_queries::{review_static_runtime_queries, sqlx_literals};
 
 mod funcs_for_layout;
 pub use funcs_for_layout::{check_type_layout, is_type_owner};
@@ -26,7 +26,7 @@ mod funcs_for_literals;
 pub use funcs_for_literals::review_literals;
 
 mod funcs_for_source_reasons;
-pub use funcs_for_source_reasons::review_source;
+pub use funcs_for_source_reasons::{line_comments, review_source};
 
 mod funcs_for_analyzer;
 mod funcs_for_owner_modules;

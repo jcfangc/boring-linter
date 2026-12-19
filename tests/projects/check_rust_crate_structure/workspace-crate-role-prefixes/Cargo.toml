@@ -1,0 +1,3 @@
+[workspace]
+resolver = "3"
+members = ["crates/aaa/checkout", "crates/bbb/billing", "crates/ungrouped", "algos/legacy"]

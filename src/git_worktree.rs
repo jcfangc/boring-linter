@@ -64,8 +64,15 @@ pub fn tracked_regular_files(root: &Path) -> io::Result<BTreeSet<PathBuf>> {
 }
 
 pub fn is_source(path: &Path) -> bool {
+    is_sql(path)
+        || path
+            .extension()
+            .is_some_and(|suffix| suffix == "rs" || suffix == "py")
+}
+
+pub fn is_sql(path: &Path) -> bool {
     path.extension()
-        .is_some_and(|suffix| suffix == "rs" || suffix == "py")
+        .is_some_and(|suffix| suffix.eq_ignore_ascii_case("sql"))
 }
 
 pub(crate) fn is_worktree_file(root: &Path, relative: &Path) -> io::Result<bool> {

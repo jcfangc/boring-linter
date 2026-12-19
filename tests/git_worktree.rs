@@ -7,19 +7,17 @@ use test_support_for_cli::{Fixture, cli};
 
 #[test]
 fn git_worktree_scope_filters_before_decoding() {
-    let fixture = Fixture::new("git-source-scope");
+    let fixture = Fixture::from_project("filter-git-scope-before-decoding");
     let git = |args: &[&str]| {
         let result = Command::new("git")
-            .current_dir(&fixture.0)
+            .current_dir(fixture.path())
             .args(args)
             .output()
             .unwrap();
         assert!(result.status.success(), "{:?}", result.stderr);
     };
     fixture.write(".gitignore", "ignored.rs\ntracked.py\n");
-    fixture.write("tracked.py", "# short\n");
     git(&["add", "-f", "tracked.py"]);
-    fixture.write("fresh.rs", "// short\n");
     fixture.write("ignored.rs", [0xff]);
     let mut script = vec![0xff, 0xfe];
     script.extend(
@@ -70,19 +68,17 @@ fn git_worktree_scope_filters_before_decoding() {
 
 #[test]
 fn absent_tracked_source_below_a_replaced_directory_is_out_of_scope() {
-    let fixture = Fixture::new("replaced-dir");
-    std::fs::create_dir(fixture.0.join("src")).unwrap();
-    fixture.write("src/gone.rs", "// original\n");
+    let fixture = Fixture::from_project("tracked-directory-replaced-by-file");
     assert!(
         Command::new("git")
-            .current_dir(&fixture.0)
+            .current_dir(fixture.path())
             .args(["add", "src/gone.rs"])
             .status()
             .unwrap()
             .success()
     );
-    std::fs::remove_file(fixture.0.join("src/gone.rs")).unwrap();
-    std::fs::remove_dir(fixture.0.join("src")).unwrap();
+    std::fs::remove_file(fixture.path().join("src/gone.rs")).unwrap();
+    std::fs::remove_dir(fixture.path().join("src")).unwrap();
     fixture.write("src", "ordinary replacement\n");
     let result = fixture.run_nesting_check(&["--format", "json"]);
     assert_eq!(result.status.code(), Some(0));
@@ -93,18 +89,10 @@ fn absent_tracked_source_below_a_replaced_directory_is_out_of_scope() {
 #[test]
 fn incomplete_git_scan_fails_without_blocking_an_explicit_selection() {
     use std::os::unix::fs::PermissionsExt;
-    let fixture = Fixture::new("incomplete-scan");
-    fixture.write("selected.rs", "// short\n");
-    for directory in ["tracked", "untracked"] {
-        std::fs::create_dir(fixture.0.join(directory)).unwrap();
-        fixture.write(
-            &format!("{directory}/hidden.rs"),
-            "fn run() { if a { if b { if c {} } } }\n",
-        );
-    }
+    let fixture = Fixture::from_project("unreadable-directories-and-explicit-selection");
     assert!(
         Command::new("git")
-            .current_dir(&fixture.0)
+            .current_dir(fixture.path())
             .args(["add", "tracked"])
             .status()
             .unwrap()
@@ -112,19 +100,19 @@ fn incomplete_git_scan_fails_without_blocking_an_explicit_selection() {
     );
     let lock = |directory: &str| {
         std::fs::set_permissions(
-            fixture.0.join(directory),
+            fixture.path().join(directory),
             std::fs::Permissions::from_mode(0o000),
         )
         .unwrap();
     };
     lock("untracked");
-    let cannot_read = std::fs::read_dir(fixture.0.join("untracked")).is_err();
+    let cannot_read = std::fs::read_dir(fixture.path().join("untracked")).is_err();
     let default = fixture.run_nesting_check(&["--format", "json"]);
     lock("tracked");
     let selected = fixture.run_nesting_check(&["selected.rs", "--format", "json"]);
     for directory in ["tracked", "untracked"] {
         std::fs::set_permissions(
-            fixture.0.join(directory),
+            fixture.path().join(directory),
             std::fs::Permissions::from_mode(0o700),
         )
         .unwrap();
@@ -142,32 +130,29 @@ fn incomplete_git_scan_fails_without_blocking_an_explicit_selection() {
 #[test]
 fn replaced_tracked_directory_does_not_follow_symlink() {
     use std::os::unix::fs::{PermissionsExt, symlink};
-    let fixture = Fixture::new("replaced-symlink");
-    std::fs::create_dir(fixture.0.join("src")).unwrap();
-    fixture.write("src/gone.rs", "// original\n");
+    let fixture = Fixture::from_project("tracked-directory-replaced-by-symlink");
     assert!(
         Command::new("git")
-            .current_dir(&fixture.0)
+            .current_dir(fixture.path())
             .args(["add", "src/gone.rs"])
             .status()
             .unwrap()
             .success()
     );
-    std::fs::remove_file(fixture.0.join("src/gone.rs")).unwrap();
-    std::fs::remove_dir(fixture.0.join("src")).unwrap();
+    std::fs::remove_file(fixture.path().join("src/gone.rs")).unwrap();
+    std::fs::remove_dir(fixture.path().join("src")).unwrap();
 
-    fixture.write(".gitignore", "private/\n");
-    std::fs::create_dir(fixture.0.join("private")).unwrap();
+    std::fs::create_dir(fixture.path().join("private")).unwrap();
     fixture.write("private/gone.rs", [0xff]);
-    symlink("private", fixture.0.join("src")).unwrap();
+    symlink("private", fixture.path().join("src")).unwrap();
     std::fs::set_permissions(
-        fixture.0.join("private"),
+        fixture.path().join("private"),
         std::fs::Permissions::from_mode(0o000),
     )
     .unwrap();
     let result = fixture.run_nesting_check(&["--format", "json"]);
     std::fs::set_permissions(
-        fixture.0.join("private"),
+        fixture.path().join("private"),
         std::fs::Permissions::from_mode(0o700),
     )
     .unwrap();
@@ -177,7 +162,7 @@ fn replaced_tracked_directory_does_not_follow_symlink() {
 
 #[test]
 fn long_config_unions_batches_and_ignores_internal_git_tracing() {
-    let fixture = Fixture::new("batch-config");
+    let fixture = Fixture::empty("batch-config");
     let files: Vec<String> = (0..180)
         .map(|index| format!("{index:04}-{}.rs", "a".repeat(170)))
         .collect();
@@ -196,7 +181,7 @@ fn long_config_unions_batches_and_ignores_internal_git_tracing() {
     );
 
     let result = cli()
-        .current_dir(&fixture.0)
+        .current_dir(fixture.path())
         .env("GIT_TRACE", "1")
         .args([
             "check",
@@ -220,10 +205,8 @@ fn long_config_unions_batches_and_ignores_internal_git_tracing() {
 #[cfg(unix)]
 #[test]
 fn explicit_file_link_does_not_substitute_its_target() {
-    let fixture = Fixture::new("ignore-explicit-link-to-ordinary-source");
-    fixture.write("real.rs", "fn run() { if a { if b { if c {} } } }\n");
-    fixture.write(".gitignore", "alias.rs\n");
-    std::os::unix::fs::symlink("real.rs", fixture.0.join("alias.rs")).unwrap();
+    let fixture = Fixture::from_project("ignore-explicit-link-to-ordinary-source");
+    std::os::unix::fs::symlink("real.rs", fixture.path().join("alias.rs")).unwrap();
 
     let linked = fixture.run_nesting_check(&["alias.rs", "--format", "json"]);
     assert_eq!(linked.status.code(), Some(0), "{:?}", linked);
@@ -239,11 +222,10 @@ fn explicit_file_link_does_not_substitute_its_target() {
 #[cfg(unix)]
 #[test]
 fn configured_link_ancestor_does_not_read_invalid_utf8_target() {
-    let fixture = Fixture::new("ignore-configured-source-beneath-link-ancestor");
-    std::fs::create_dir(fixture.0.join("real")).unwrap();
+    let fixture = Fixture::from_project("ignore-configured-source-beneath-link-ancestor");
+    std::fs::create_dir(fixture.path().join("real")).unwrap();
     fixture.write("real/invalid.rs", [0xff]);
-    std::os::unix::fs::symlink("real", fixture.0.join("linked")).unwrap();
-    fixture.write("config.json", r#"{"files":["linked/./invalid.rs"]}"#);
+    std::os::unix::fs::symlink("real", fixture.path().join("linked")).unwrap();
 
     let result = fixture.run_nesting_check(&["--config", "config.json", "--format", "json"]);
     assert_eq!(result.status.code(), Some(0), "{:?}", result);

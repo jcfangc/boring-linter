@@ -1,0 +1,10 @@
+import builtins
+import collections
+def build(items, custom):
+    empty = tuple()
+    materialized = builtins.list(items)
+    ordered = builtins.sorted(materialized)
+    queue = collections.deque(ordered)
+    custom.list(items)
+    custom.tuple(items)
+    return builtins.tuple(queue)

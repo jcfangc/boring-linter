@@ -12,17 +12,7 @@ fn check(fixture: &Fixture, rules: &str) -> (Option<i32>, Vec<Value>) {
 
 #[test]
 fn simple_variable_declarations_are_checked_in_each_scope() {
-    let fixture = Fixture::new("engineering-variable-annotations");
-    std::fs::create_dir(fixture.0.join("scripts")).unwrap();
-    fixture.write(
-        "scripts/build.py",
-        concat!(
-            "count: int = 0\ncount = 2\n",
-            "if count:\n    missing = 1\n    missing = 2\n",
-            "def inner(value: int) -> None:\n    value = 5\n    count = value\n",
-            "x, y = (1, 2)\n",
-        ),
-    );
+    let fixture = Fixture::from_project("engineering-variable-annotations");
     let (status, findings) = check(&fixture, "31");
     assert_eq!(status, Some(1));
     assert_eq!(
@@ -36,28 +26,10 @@ fn simple_variable_declarations_are_checked_in_each_scope() {
 
 #[test]
 fn reuse_reports_each_direction_and_exempts_only_one_script() {
-    let fixture = Fixture::new("engineering-reuse-directions");
-    for dir in [".github/workflows", ".githooks", "scripts"] {
-        std::fs::create_dir_all(fixture.0.join(dir)).unwrap();
-    }
-    fixture.write(
-        ".github/workflows/ci.yml",
-        concat!(
-            "jobs:\n  check:\n    defaults:\n      run:\n        working-directory: scripts\n",
-            "    steps:\n      - run: python3 ./shared.py\n      - run: python3 ./publish.py\n",
-            "      - run: echo 'python3 hook.py'\n      - run: python3 \"$DYNAMIC\"\n",
-        ),
-    );
-    fixture.write(
-        ".githooks/pre-commit",
-        "python3 scripts/shared.py\nexec python3 scripts/hook.py\n",
-    );
-    for name in ["shared", "publish", "hook"] {
-        fixture.write(&format!("scripts/{name}.py"), "pass\n");
-    }
+    let fixture = Fixture::from_project("engineering-reuse-directions");
     assert!(
         Command::new("git")
-            .current_dir(&fixture.0)
+            .current_dir(fixture.path())
             .args(["add", "."])
             .status()
             .unwrap()
@@ -93,14 +65,11 @@ fn reuse_reports_each_direction_and_exempts_only_one_script() {
 #[test]
 #[ignore = "requires Ruff"]
 fn ruff_probes_use_project_defaults_and_can_be_exempted_individually() {
-    let fixture = Fixture::new("engineering-ruff-policy");
-    std::fs::create_dir(fixture.0.join("scripts")).unwrap();
-    fixture.write("scripts/build.py", "pass\n");
-    fixture.write("ruff.toml", "[lint]\nselect = ['ANN', 'SIM115']\n[lint.per-file-ignores]\n'scripts/build.py' = ['ANN205', 'SIM115']\n");
+    let fixture = Fixture::from_project("engineering-ruff-policy");
     let ruff = std::env::var_os("BORING_LINTER_TEST_RUFF").unwrap_or_else(|| "ruff".into());
     let run = || {
         let output = test_support_for_cli::cli()
-            .current_dir(&fixture.0)
+            .current_dir(fixture.path())
             .env("BORING_LINTER_CHECK_RUFF", &ruff)
             .args([
                 "check",

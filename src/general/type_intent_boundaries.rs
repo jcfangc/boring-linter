@@ -33,7 +33,7 @@ pub(crate) fn indentation_level(prefix: &str, width: NonZeroUsize) -> Option<usi
     Some(tabs + spaces / width)
 }
 
-pub(crate) fn has_intent_text(text: &str) -> bool {
+pub fn has_intent_text(text: &str) -> bool {
     text.split(|character: char| !character.is_alphanumeric())
         .filter(|word| !word.is_empty())
         .any(|word| {
