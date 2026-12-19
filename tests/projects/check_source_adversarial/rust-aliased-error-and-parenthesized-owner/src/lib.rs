@@ -18,3 +18,13 @@ mod published {
 }
 pub mod left;
 pub mod right;
+
+// This spelling matches the alias in model, but resolves to the project's own trait.
+pub mod control {
+    mod error {
+        pub trait Error {}
+    }
+    use self::error::Error as Failure;
+    pub struct Local;
+    impl Failure for Local {}
+}

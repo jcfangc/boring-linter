@@ -66,8 +66,11 @@ fn mutable_closure_scope_accepts_a_reason_after_call_delimiters() {
 #[ignore = "requires rust-analyzer and rust-src"]
 fn aliases_and_parenthesized_impl_targets_retain_their_resolved_owner() {
     let project = Fixture::from_project("rust-aliased-error-and-parenthesized-owner");
+    // A fresh offline Cargo home reproduces the incomplete std re-export graph on CI.
+    let cargo_home = tempfile::tempdir().unwrap();
     let result = cli()
         .current_dir(project.path())
+        .env("CARGO_HOME", cargo_home.path())
         .env("CARGO_NET_OFFLINE", "true")
         .args(["check", "--rule", "27,46,47,48", "--format", "json"])
         .output()
