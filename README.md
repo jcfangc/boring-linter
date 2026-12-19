@@ -239,6 +239,27 @@ boring exempt 67 --repository --reason '开发与 CI 创建临时库，使用独
 
 boring 只记录项目的判断，无法验证真实环境是否隔离。文件、目录和 `boring:reason` 注释不能豁免这条提醒。规则 67 的豁免不会消除 SQL 或测试配对诊断。[回归项目](tests/projects/check_database_isolation)
 
+### SQLx 项目的 Cargo 测试入口
+
+规则 72 从仓库根 `Cargo.toml` 对应的 `cargo metadata --no-deps` 核对 workspace 成员实际声明的 `sqlx` 依赖，包括重命名、可选依赖和从 workspace 继承的依赖。完整工作树检查或显式选择规则 72 时，匹配的仓库提醒一次。仅有 SQL 文件或未被成员继承的 workspace 依赖声明不会触发该规则。
+
+直接执行 `cargo test --workspace` 应自动完成数据库测试所需的环境准备、测试执行和资源清理。推荐使用 Cargo 原生 runner 调度临时 Podman 数据库。例如在 workspace 根目录的 `.cargo/config.toml` 声明
+
+```toml
+[target.'cfg(unix)']
+runner = ["python3", "scripts/cargo_runner.py"]
+```
+
+Runner 需要识别数据库测试目标，让普通测试、`cargo run` 和 `cargo bench` 直接执行，在 CI 已提供隔离服务时复用，保留测试退出码，并清理自己创建的资源。SQLx 的受检宏编译可以使用离线元数据。
+
+项目验证实际行为后，可以独立记录完整生命周期的理由。
+
+```sh
+boring exempt 72 --repository --reason 'Cargo runner 仅为数据库测试目标启动临时 Podman 数据库，等待就绪、执行测试并清理自有资源，CI 复用独立测试服务。'
+```
+
+即使已有 runner 配置，仍需要确认其行为。规则 72 不执行项目脚本或 Podman，也不参与暂存区检查。[回归项目](tests/projects/check_rule_72)
+
 ### SQLx 源码查询
 
 优先使用 SQLx 受检宏 `query!`、`query_as!`、`query_scalar!` 和对应的

@@ -53,7 +53,7 @@ boring-linter 只检查能从源码 AST 直接得到、且足以支撑诊断的�
 | 20 [SQLx 离线元数据](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L187) | 范围外 | 本地候选已移除相关入口。 | 由 SQLx 原生工具验收离线元数据和编译。 |
 | 21 [结构与迁移](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L201) | 迁移测试声明 | 规则 62、63 分别核对逐文件测试和全量迁移测试。 | 实际重建、升级和幂等性由项目使用目标数据库验证。 |
 | 22 [操作语义与并发](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L209) | 范围外 | 原子性和隔离需要真实数据库行为。 | 由约束与并发回归验收。 |
-| 23 [测试与资源生命周期](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L218) | 集成测试声明 | 规则 61–63 核对 Cargo 集成测试目标、模块接入和测试声明。只有已有测试的条件接入可按文件说明理由。[回归项目](tests/projects/check_database_tests) | 数据库项目负责运行分层测试并验收隔离与清理。 |
+| 23 [测试与资源生命周期](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L218) | 集成测试声明 | 规则 61–63 核对 Cargo 集成测试目标、模块接入和测试声明。只有已有测试的条件接入可按文件说明理由。规则 72 通过 Cargo 依赖识别 SQLx 项目，提醒原生 `cargo test` 自动准备和清理数据库测试环境。[测试配对回归](tests/projects/check_database_tests) · [测试入口回归](tests/projects/check_rule_72) | 数据库项目负责运行分层测试并验收隔离与清理，推荐 Cargo runner 与临时 Podman 数据库。 |
 | 24 [持续集成与发布门槛](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L228) | 范围外 | 本地候选移除了工作流和运行记录检查。 | GitHub Actions 执行发布依赖，以真实运行结果验收。 |
 | 25 [环境与验证目标](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L232) | 范围外 | 验证目的取决于环境和数据来源。 | 由环境和运行记录验收。 |
 | 26 [部署演练](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L236) | 范围外 | 部署演练需要真实迁移、候选产物和运行结果。 | 由部署平台记录和演练报告验收。 |

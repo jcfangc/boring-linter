@@ -206,6 +206,7 @@ fn check_pair(
 pub struct DatabaseTestReview {
     pub enabled: BTreeSet<u16>,
     pub findings: Vec<OwnerModuleFinding>,
+    pub sqlx_dependency: bool,
     unverified: BTreeMap<u16, BTreeSet<PathBuf>>,
 }
 
@@ -281,20 +282,39 @@ pub fn check_database_tests(
 ) -> io::Result<DatabaseTestReview> {
     let mut review = DatabaseTestReview::default();
     let root = &selected.root;
-    let relevant = selected.sources.iter().any(|path| {
-        path.iter()
-            .any(|part| part == "migrations" || part == "databases")
-    });
+    let check_pairs = rules.is_empty() || rules.iter().any(|n| DATABASE_TEST_RULES.contains(n));
+    let relevant = check_pairs
+        && selected.sources.iter().any(|path| {
+            path.iter()
+                .any(|part| part == "migrations" || part == "databases")
+        });
     // A member can have a migrations directory before it contains any scanned source files.
     let inspect_suites = !restricted && (rules.is_empty() || rules.contains(&SUITE));
-    if !relevant && !inspect_suites {
+    let explicit_entrypoint = rules.contains(&72);
+    let inspect_sqlx = explicit_entrypoint || rules.is_empty() && !restricted;
+    if !relevant && !inspect_suites && !inspect_sqlx {
         return Ok(review);
     }
     let packages = match test_packages(root) {
         // An optional workspace probe must not require Cargo in unrelated repositories.
-        Err(_) if !relevant && !root.join("migrations").is_dir() => return Ok(review),
+        Err(_) if !explicit_entrypoint && !relevant && !root.join("migrations").is_dir() => {
+            return Ok(review);
+        }
         result => result?,
     };
+    if inspect_sqlx {
+        // Cargo resolves inherited declarations and reports the package name
+        // separately from a dependency rename. --no-deps excludes transitives.
+        review.sqlx_dependency = packages.values().flatten().any(|package| {
+            package
+                .dependencies
+                .iter()
+                .any(|dependency| dependency.name == "sqlx")
+        });
+    }
+    if !relevant && !inspect_suites {
+        return Ok(review);
+    }
     let complete = restricted
         .then(|| Worktree::discover_at(root.clone(), None))
         .transpose()?;
