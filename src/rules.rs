@@ -129,7 +129,15 @@ const DATABASE_TEST_DETECTOR: &[&str] = &[
     include_str!("rust/funcs_for_cargo_metadata.rs"),
 ];
 
+const SQLX_DETECTOR: &[&str] = &[
+    include_str!("rust/funcs_for_sqlx_queries.rs"),
+    include_str!("general/type_line_reasons.rs"),
+    include_str!("general/funcs_for_source_reasons.rs"),
+    include_str!("rust/funcs_for_source_reasons.rs"),
+];
+
 const SQL_DETECTOR: &[&str] = &[
+    include_str!("general/type_line_reasons.rs"),
     include_str!("database.rs"),
     include_str!("database/columns.rs"),
     include_str!("database/document.rs"),
@@ -274,10 +282,10 @@ pub(crate) const RULES: &[Rule] = &[
     Rule {
         number: 16,
         code: "SQLX_STATIC_RUNTIME_QUERY",
-        title: "SQLx runtime query",
-        requirements: "Review literal SQL passed to directly named runtime SQLx query functions.",
+        title: "Static SQL in runtime SQLx calls",
+        requirements: boring_linter::rust::STATIC_QUERY_REQUIREMENT,
         policy: ExemptionPolicy::SourceScoped,
-        detector: &[include_str!("rust/funcs_for_sqlx_queries.rs")],
+        detector: SQLX_DETECTOR,
     },
     Rule {
         number: 17,
@@ -709,6 +717,22 @@ pub(crate) const RULES: &[Rule] = &[
         requirements: boring_linter::rust::MODULE_PATH_REQUIREMENT,
         policy: ExemptionPolicy::Unavailable,
         detector: &[include_str!("rust/funcs_for_module_paths.rs")],
+    },
+    Rule {
+        number: 65,
+        code: "SQLX_UNCHECKED_QUERY",
+        title: "SQLx unchecked macros",
+        requirements: boring_linter::rust::UNCHECKED_QUERY_REQUIREMENT,
+        policy: ExemptionPolicy::SourceScoped,
+        detector: SQLX_DETECTOR,
+    },
+    Rule {
+        number: 66,
+        code: "SQLX_RUNTIME_QUERY",
+        title: "SQLx runtime SQL and query builders",
+        requirements: boring_linter::rust::RUNTIME_QUERY_REQUIREMENT,
+        policy: ExemptionPolicy::SourceScoped,
+        detector: SQLX_DETECTOR,
     },
 ];
 

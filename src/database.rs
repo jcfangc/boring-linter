@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::Path;
 
-use boring_linter::{Diagnostic, Severity, general::reason_number, git_worktree::is_sql, rust};
+use boring_linter::{Diagnostic, Severity, general::LineReasons, git_worktree::is_sql, rust};
 use sqlparser::ast::Statement;
 use sqlparser::dialect::PostgreSqlDialect;
 use sqlparser::parser::Parser;
@@ -42,57 +42,14 @@ pub(crate) fn scan<'a>(
             .map_err(|e| io::Error::other(format!("{}: {e}", path.display())))?;
         if !literals.is_empty() {
             applicable = true;
-            let reasons = Reasons::new(&source, rust::line_comments(&source).map(|(line, _)| line));
+            let reasons =
+                LineReasons::new(&source, rust::line_comments(&source).map(|(line, _)| line));
             for (line, sql) in literals {
                 review.sql(path, &sql, Some((line, &reasons)));
             }
         }
     }
     Ok((review.findings, applicable))
-}
-
-// Only lexer-confirmed standalone comments may explain the next line.
-#[derive(Default)]
-struct Reasons(HashSet<(usize, u16)>);
-
-impl Reasons {
-    fn new(source: &str, comments: impl Iterator<Item = usize>) -> Self {
-        let lines: Vec<_> = source.lines().collect();
-        let mut reasons = Self::default();
-        let mut pending = Vec::new();
-        let mut last = 0;
-        let mut indent = "";
-        for line in comments {
-            let Some(text) = lines.get(line - 1) else {
-                continue;
-            };
-            let comment = text.trim_start();
-            let Some(digits) = reason_number(comment) else {
-                continue;
-            };
-            let Ok(number) = digits.parse::<u16>() else {
-                continue;
-            };
-            if digits != number.to_string() || !RULES.contains(&number) {
-                continue;
-            }
-            let prefix = &text[..text.len() - comment.len()];
-            if last + 1 != line || prefix != indent {
-                pending.clear();
-            }
-            indent = prefix;
-            last = line;
-            pending.push(number);
-            if let Some(next) = lines.get(line)
-                && next
-                    .strip_prefix(indent)
-                    .is_some_and(|s| !s.starts_with(char::is_whitespace))
-            {
-                reasons.0.extend(pending.iter().map(|n| (line + 1, *n)));
-            }
-        }
-        reasons
-    }
 }
 
 struct Review<'a, 'cfg> {
@@ -104,14 +61,14 @@ struct Review<'a, 'cfg> {
 struct Site<'a, 's> {
     path: &'a Path,
     inline: Option<usize>,
-    reasons: &'s Reasons,
+    reasons: &'s LineReasons,
 }
 
 impl<'a> Review<'a, '_> {
     fn report(&mut self, site: &Site<'a, '_>, line: usize, number: u16, cause: String) {
         let line = site.inline.unwrap_or(line);
         if (!self.selected.is_empty() && !self.selected.contains(&number))
-            || (number != 53 && site.reasons.0.contains(&(line, number)))
+            || (number != 53 && site.reasons.contains(line, number))
         {
             return;
         }
@@ -127,7 +84,7 @@ impl<'a> Review<'a, '_> {
         });
     }
 
-    fn sql(&mut self, path: &'a Path, source: &str, inline: Option<(usize, &Reasons)>) {
+    fn sql(&mut self, path: &'a Path, source: &str, inline: Option<(usize, &LineReasons)>) {
         let source = source.strip_prefix('\u{feff}').unwrap_or(source);
         let mut tokens = Vec::new();
         let error = Tokenizer::new(&PostgreSqlDialect {}, source)
@@ -140,7 +97,7 @@ impl<'a> Review<'a, '_> {
             };
             (prefix == "--").then_some(token.span.start.line as usize)
         });
-        let sql_reasons = Reasons::new(source, comments);
+        let sql_reasons = LineReasons::new(source, comments);
         let site = Site {
             path,
             inline: inline.map(|(line, _)| line),

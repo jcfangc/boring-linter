@@ -7,7 +7,10 @@ pub use funcs_for_crate_layout::{DomainWrapper, domain_wrappers};
 
 mod funcs_for_sqlx_queries;
 
-pub use funcs_for_sqlx_queries::{review_static_runtime_queries, sqlx_literals};
+pub use funcs_for_sqlx_queries::{
+    RUNTIME_QUERY_REQUIREMENT, STATIC_QUERY_REQUIREMENT, UNCHECKED_QUERY_REQUIREMENT,
+    review_sqlx_queries, review_static_runtime_queries, sqlx_literals,
+};
 
 mod funcs_for_module_paths;
 pub use funcs_for_module_paths::{MODULE_PATH_REQUIREMENT, MODULE_PATH_RULE, check_module_paths};

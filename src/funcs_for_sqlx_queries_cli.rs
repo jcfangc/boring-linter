@@ -4,7 +4,7 @@ use std::io;
 use std::path::PathBuf;
 
 use boring_linter::git_worktree::Worktree;
-use boring_linter::rust::review_static_runtime_queries;
+use boring_linter::rust::review_sqlx_queries;
 use clap::Args;
 
 use crate::{Format, human_path, validate_file};
@@ -28,7 +28,7 @@ pub(crate) fn run_sqlx_queries(args: SqlxQueryArgs) -> io::Result<bool> {
         let checked = (|| {
             validate_file(&full_path)?;
             let source = fs::read_to_string(full_path)?;
-            review_static_runtime_queries(path, &source).map_err(io::Error::other)
+            review_sqlx_queries(path, &source).map_err(io::Error::other)
         })();
         findings.extend(
             checked.map_err(|error| io::Error::other(format!("{}: {error}", human_path(path))))?,

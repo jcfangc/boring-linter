@@ -92,9 +92,9 @@ Cargo 元数据定位实际使用的 `src/lib.rs` 和 `src/main.rs`，对直接�
 
 ### PostgreSQL 表声明与查询
 
-`boring check` 按 PostgreSQL 语法树检查所选 `.sql` 文件和 Rust 里直接写出的
-`sqlx::query`、`query_as`、`query_scalar` 函数及同名宏的 SQL 字符串字面量。
-`query_file!` 的文件随 Git 文件选择参与检查。内联 SQL 的位置指向 Rust 字符串起始行。
+`boring check` 按 PostgreSQL 语法树检查所选 `.sql` 文件和 Rust 中显式 SQLx 调用里可提取的 SQL。
+包括查询函数、`*_with`、`raw_sql` 的字符串字面量和纯字符串 `concat!`，以及查询宏（含 `*_unchecked!`）中的单个或用 `+` 连接的字符串字面量。
+`query_file!`、`include_str!` 引用的文件随 Git 文件选择参与检查。文件路径和 QueryBuilder 初始片段不作为 SQL 解析。
 动态拼装、导入别名、存储过程字符串内部和数据库运行状态由项目验证。
 
 每张表在第一条 SQL 语句前写一条 `-- boring:table` JSON 注释。五个键都要写，空数组也保留。
@@ -183,10 +183,26 @@ boring check --rule 62 migrations/0001_init.sql
 
 ### SQLx 源码查询
 
-`check-sqlx-queries [FILES]...` 对 Rust 源码中直接写出的 `sqlx::query`、
-`sqlx::query_as` 和 `sqlx::query_scalar` 调用进行复核。如果 SQL 参数为字符串
-字面量，就提示确认能否改用编译期查询宏。检查不解析导入别名，也不判断动态 SQL
-的参数绑定、安全约束或业务理由。
+优先使用 SQLx 受检宏 `query!`、`query_as!`、`query_scalar!` 和对应的
+`query_file!`、`query_file_as!`、`query_file_scalar!`。这些调用仍参与 SQL 结构检查。
+`boring check`、`boring check --staged` 和 `check-sqlx-queries` 都会复核以下写法。
+
+| 编号 | 提醒条件 |
+|---|---|
+| 16 | 运行期 `sqlx::query`、`query_as`、`query_scalar` 及对应的 `*_with` 函数接收字符串字面量、纯字符串 `concat!` 或字面量路径的 `include_str!`。 |
+| 65 | 上面六种宏的 `*_unchecked!` 变体。它们仍检查 SQL，但会跳过部分类型检查。 |
+| 66 | 查询函数的其他输入（包括变量和常量名）、`sqlx::raw_sql`、`sqlx::QueryBuilder::new` 或 `with_arguments`。提示复核运行期接口的必要性。 |
+
+在调用正上方写同缩进的独立理由。规则 16 也接受写在多行调用的 SQL 实参正上方。每条理由只解释对应编号，规则 53–60 仍独立检查。
+
+```rust
+let total = sqlx::query_scalar!("SELECT count(*) FROM apples");
+// boring:reason[66] 导出列由用户在运行时从允许列表中选择，固定的查询宏无法表达全部组合。
+let mut query = sqlx::QueryBuilder::<sqlx::Postgres>::new("SELECT ");
+```
+
+仅识别显式 `sqlx::` 路径，不解析导入别名、包装函数或宏展开。boring 不连接数据库，不验证参数或结果类型。
+由项目构建执行 [SQLx 的编译期检查](https://docs.rs/sqlx/latest/sqlx/macro.query.html)。更多样例见[回归项目](tests/projects/check_sqlx_queries)。
 
 ### Rust 类型归属文件
 

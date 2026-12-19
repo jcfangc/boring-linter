@@ -49,7 +49,7 @@ boring-linter 只检查能从源码 AST 直接得到、且足以支撑诊断的�
 | --- | --- | --- | --- |
 | 17 [基本原则](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L149) | 范围外 | 迁移重建、隔离和恢复能力需实际运行。 | 由项目的数据库和演练结果取证。 |
 | 18 [操作语义与目录](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L156) | 操作测试镜像 | 规则 61 核对操作与测试文件的相对路径和接入。 | 读写集合及操作语义由数据库项目复核。 |
-| 19 [SQL 与类型校验](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L180) | 验证静态 SQL 的编译期检查、动态 SQL 绑定及数据库约束 | **已发布** `check-sqlx-queries` 复核运行期 SQLx 调用里的字面量。编译验证由项目运行 SQLx 工具。[PR #18](https://github.com/jcfangc/boring-linter/pull/18) | 复用 SQLx 编译器。动态 SQL、安全绑定、业务不变量及约束由项目提供语义和数据库测试证据 |
+| 19 [SQL 与类型校验](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L180) | 验证静态 SQL 的编译期检查、动态 SQL 绑定及数据库约束 | 规则 16 复核运行期接口中的静态 SQL，65 复核未完整检查类型的宏，66 复核其他查询输入、原始 SQL 和查询构造器。[回归项目](tests/projects/check_sqlx_queries) | 复用 SQLx 编译器。动态 SQL、安全绑定、业务不变量及约束由项目提供语义和数据库测试证据 |
 | 20 [SQLx 离线元数据](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L187) | 范围外 | 本地候选已移除相关入口。 | 由 SQLx 原生工具验收离线元数据和编译。 |
 | 21 [结构与迁移](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L201) | 迁移测试声明 | 规则 62、63 分别核对逐文件测试和全量迁移测试。 | 实际重建、升级和幂等性由项目使用目标数据库验证。 |
 | 22 [操作语义与并发](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L209) | 范围外 | 原子性和隔离需要真实数据库行为。 | 由约束与并发回归验收。 |

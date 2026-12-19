@@ -5,5 +5,8 @@ pub use type_intent_boundaries::{IntentBoundaries, has_intent_text};
 
 pub(crate) mod funcs_for_literals;
 
+mod type_line_reasons;
+pub use type_line_reasons::LineReasons;
+
 pub(crate) mod funcs_for_source_reasons;
 pub use funcs_for_source_reasons::{SourceReview, reason_number};

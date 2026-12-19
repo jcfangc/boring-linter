@@ -128,7 +128,7 @@ enum Command {
         #[arg(long, value_enum, default_value = "human")]
         format: Format,
     },
-    /// Review static string literals passed to SQLx runtime queries.
+    /// Review runtime SQLx queries and unchecked macros.
     CheckSqlxQueries(SqlxQueryArgs),
     /// Review domain wrappers in a Cargo package explicitly selected as single-domain.
     CheckRustSingleDomain {
