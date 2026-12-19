@@ -2,8 +2,8 @@ use std::collections::{HashSet, hash_map::Entry};
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    Expr, FromTable, JoinConstraint, JoinOperator, Query, Select, Spanned, Statement, TableFactor,
-    TableWithJoins, Visit, Visitor,
+    Expr, FromTable, JoinConstraint, JoinOperator, Query, Select, SetExpr, Spanned, Statement,
+    TableFactor, TableWithJoins, Visit, Visitor,
 };
 
 use super::{Review, Site};
@@ -22,6 +22,21 @@ fn table_name(table: &TableFactor) -> Option<String> {
             Some(relation.to_string())
         }
         _ => None,
+    }
+}
+
+// WITH wraps writes in Query too. Classify adjacency by the outer operation,
+// while still walking the whole tree for joins, expressions and row locks.
+fn main_statement(statement: &Statement) -> &Statement {
+    let Statement::Query(query) = statement else {
+        return statement;
+    };
+    match query.body.as_ref() {
+        SetExpr::Update(write)
+        | SetExpr::Delete(write)
+        | SetExpr::Insert(write)
+        | SetExpr::Merge(write) => write,
+        _ => statement,
     }
 }
 
@@ -46,7 +61,8 @@ impl<'a> Review<'a, '_> {
         previous: &HashSet<String>,
         reads: &mut HashSet<String>,
     ) {
-        if let Some(target) = write_target(statement)
+        let main = main_statement(statement);
+        if let Some(target) = write_target(main)
             && previous.contains(&target)
         {
             self.report(
@@ -60,10 +76,45 @@ impl<'a> Review<'a, '_> {
             review: self,
             site,
             line,
-            reads: matches!(statement, Statement::Query(_)).then_some(reads),
+            reads: matches!(main, Statement::Query(_)).then_some(reads),
+            select_depth: 0,
+            derivations: Vec::new(),
         };
         let _ = statement.visit(&mut visitor);
+        // The visitor sees outer JOINs before subqueries in the SELECT list.
+        visitor.derivations.sort_by_key(|item| item.line);
+        for item in visitor.derivations {
+            self.record_derivation(site, item);
+        }
     }
+
+    fn record_derivation(&mut self, site: &Site<'a, '_>, item: Derivation) {
+        let key = (item.kind, item.expression);
+        let first = match self.seen.entry(key) {
+            Entry::Vacant(slot) => {
+                slot.insert((site.path, site.inline.unwrap_or(item.line)));
+                return;
+            }
+            Entry::Occupied(slot) => *slot.get(),
+        };
+        self.report(
+            site,
+            item.line,
+            57,
+            format!(
+                "Repeated {} expression, first seen at {}:{}.",
+                item.kind,
+                first.0.display(),
+                first.1
+            ),
+        );
+    }
+}
+
+struct Derivation {
+    line: usize,
+    kind: &'static str,
+    expression: String,
 }
 
 struct Queries<'a, 'cfg, 's> {
@@ -71,6 +122,8 @@ struct Queries<'a, 'cfg, 's> {
     site: &'s Site<'a, 's>,
     line: usize,
     reads: Option<&'s mut HashSet<String>>,
+    select_depth: usize,
+    derivations: Vec<Derivation>,
 }
 
 impl Queries<'_, '_, '_> {
@@ -80,24 +133,11 @@ impl Queries<'_, '_, '_> {
             n => n as usize,
         };
         // The parser removes whitespace and comments. Fold only unquoted words in the lexer.
-        let key = (kind, expr.to_string());
-        let first = match self.review.seen.entry(key) {
-            Entry::Vacant(slot) => {
-                slot.insert((self.site.path, self.site.inline.unwrap_or(line)));
-                return;
-            }
-            Entry::Occupied(slot) => *slot.get(),
-        };
-        self.review.report(
-            self.site,
+        self.derivations.push(Derivation {
             line,
-            57,
-            format!(
-                "Repeated {kind} expression, first seen at {}:{}.",
-                first.0.display(),
-                first.1
-            ),
-        );
+            kind,
+            expression: expr.to_string(),
+        });
     }
 
     fn joins(&mut self, source: &TableWithJoins) {
@@ -134,6 +174,11 @@ impl Visitor for Queries<'_, '_, '_> {
     }
 
     fn pre_visit_table_factor(&mut self, table: &TableFactor) -> ControlFlow<()> {
+        // UPDATE ... FROM may contain the same parenthesized joins as SELECT.
+        // Count only SELECT joins and skip the target of a data-modifying CTE.
+        if self.select_depth == 0 {
+            return ControlFlow::Continue(());
+        }
         if let TableFactor::NestedJoin {
             table_with_joins, ..
         } = table
@@ -149,9 +194,15 @@ impl Visitor for Queries<'_, '_, '_> {
     }
 
     fn pre_visit_select(&mut self, select: &Select) -> ControlFlow<()> {
+        self.select_depth += 1;
         for source in &select.from {
             self.joins(source);
         }
+        ControlFlow::Continue(())
+    }
+
+    fn post_visit_select(&mut self, _: &Select) -> ControlFlow<()> {
+        self.select_depth -= 1;
         ControlFlow::Continue(())
     }
 

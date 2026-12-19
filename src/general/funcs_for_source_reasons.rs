@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use super::reason_number;
 use crate::{Diagnostic, Severity};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -77,22 +78,6 @@ pub(crate) fn apply_reasons<'a>(
             .map_while(|line| reasons.get(&line))
             .any(|&(candidate, comment_indent)| candidate == number && comment_indent == indent)
     });
-}
-
-pub fn reason_number(comment: &str) -> Option<&str> {
-    let (number, reason) = comment
-        .strip_prefix("//")
-        .or_else(|| comment.strip_prefix('#'))
-        .or_else(|| comment.strip_prefix("--"))
-        .unwrap_or("")
-        .trim_start()
-        .strip_prefix("boring:reason[")?
-        .split_once(']')?;
-    (reason.starts_with(char::is_whitespace)
-        && reason.chars().any(|c| {
-            c.is_alphanumeric() && !matches!(c, '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{ffa0}')
-        }))
-    .then_some(number)
 }
 
 fn indentation(line: &str) -> &str {

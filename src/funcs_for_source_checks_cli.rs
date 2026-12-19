@@ -22,11 +22,13 @@ pub(crate) fn run_python_results(files: &[PathBuf], format: Format) -> io::Resul
     })
 }
 
+pub(crate) const DEFAULT_MIN_VALUES: usize = 3;
+
 #[derive(Args)]
 pub(crate) struct StringMatchArgs {
     files: Vec<PathBuf>,
     /// Minimum number of distinct literal patterns in one match.
-    #[arg(long, default_value = "3")]
+    #[arg(long, default_value_t = NonZeroUsize::new(DEFAULT_MIN_VALUES).unwrap())]
     min_values: NonZeroUsize,
     #[arg(long, value_enum, default_value = "human")]
     format: Format,

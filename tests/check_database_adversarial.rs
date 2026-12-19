@@ -160,6 +160,37 @@ fn parenthesized_join_groups_still_share_an_on_expression() {
 }
 
 #[test]
+fn a_join_in_the_projection_precedes_the_outer_join() {
+    let project = Fixture::from_project("order-repeated-joins-by-source");
+    let rows = warnings(&project, "57,60");
+    assert_eq!(rows.len(), 2, "{rows:#?}");
+    for (row, line) in rows.iter().zip([3, 5]) {
+        assert_eq!(row["rule_number"], 57, "{row}");
+        assert_eq!(row["path"], "orders.sql");
+        assert_eq!(row["line"], line, "{row}");
+        assert!(
+            row["cause"].as_str().unwrap().contains("orders.sql:1."),
+            "{row}"
+        );
+    }
+}
+
+#[test]
+fn nested_joins_only_count_inside_a_select_including_subqueries() {
+    let project = Fixture::from_project("repeated-joins-only-in-select");
+    let rows = warnings(&project, "57,60");
+    assert_eq!(rows.len(), 1, "{rows:#?}");
+    assert_eq!(rows[0]["rule_number"], 57);
+    assert_eq!(rows[0]["line"], 3);
+    assert!(
+        rows[0]["cause"]
+            .as_str()
+            .unwrap()
+            .contains("accounts.sql:2.")
+    );
+}
+
+#[test]
 fn quoted_lowercase_and_folded_table_names_refer_to_the_same_relation() {
     let project = Fixture::from_project("separate-quoted-mixed-case-from-ordinary-tables");
     assert_sites(&project, "58,60", &[(58, 2)]);
@@ -169,6 +200,12 @@ fn quoted_lowercase_and_folded_table_names_refer_to_the_same_relation() {
 fn locks_inside_ctes_and_reads_with_schema_qualified_targets_are_visible() {
     let project = Fixture::from_project("detect-claimed-jobs-and-schema-local-read-before-write");
     assert_sites(&project, "58,60", &[(58, 2), (58, 6)]);
+}
+
+#[test]
+fn with_preserves_the_write_target_and_only_selects_contribute_reads() {
+    let project = Fixture::from_project("distinguish-reads-from-writes-with-ctes");
+    assert_sites(&project, "58,60", &[(58, 2), (58, 7), (58, 17)]);
 }
 
 #[test]

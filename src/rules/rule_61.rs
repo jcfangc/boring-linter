@@ -1,0 +1,17 @@
+//! Database operation tests.
+
+pub(super) const RULE: super::Rule = rule! {
+    number: 61,
+    code: "DATABASE_OPERATION_TEST",
+    title: "Database operation tests",
+    requirements: "Mirror each query or mutation in tests/databases/<kind>/<relations>/tests_for_<operation>.rs. Connect it to a Cargo test target and declare a test. Only uncertain test wiring permits a file exemption.",
+    policy: FileOnly,
+    sources: [
+        "src/funcs_for_check_cli.rs",
+        "src/rust.rs",
+        "src/rust/funcs_for_cargo_metadata.rs",
+        "src/rust/funcs_for_database_tests.rs",
+        "src/rust/funcs_for_database_tests/test_modules.rs",
+    ],
+    source_check: None,
+};

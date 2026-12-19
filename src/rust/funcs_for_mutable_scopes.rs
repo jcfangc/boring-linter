@@ -3,7 +3,7 @@ use std::path::Path;
 
 use syn::visit::{self, Visit};
 
-use crate::general::funcs_for_source_reasons::reason_number;
+use crate::general::reason_number;
 use crate::{Diagnostic, Severity};
 
 pub fn review_mutable_scopes<'a>(path: &'a Path, source: &str) -> syn::Result<Vec<Diagnostic<'a>>> {

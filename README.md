@@ -26,6 +26,8 @@ V0 编码和扫描范围按 [issue #2 的决定](https://github.com/jcfangc/bori
 ### 规则与豁免
 
 `boring-linter rules` 显示当前规则编号、要求、范围政策和指纹。编号固定，命令用编号选规则。
+默认列表包含不可豁免的规则。指定 `--repository`、`--directory` 或 `--file` 后只列出支持该范围的规则。
+规则 61–63 需要指定 `--file` 才能获得指纹。在 JSON 列表中，没有适用指纹时该字段为 `null`。
 
 ```sh
 boring-linter check-review-workflow --rule 4
@@ -36,9 +38,15 @@ boring-linter exempt 6 --file src/adapter.rs --reason '保留外部接口适配�
 
 规则 1、3、4 是仓库级提醒。规则 1 提醒明确 reviewer 流程，规则 3 提醒 AI 在提交前发起独立审查，规则 4 提醒 AI 适配项目的 `commit-msg` 钩子。直接运行 `check-review-workflow` 默认检查规则 1。
 
-源码规则支持仓库、目录和文件范围，作用于该范围内该规则的全部诊断。路径相对于仓库根目录，目录按路径组件匹配。多个范围都命中时，使用文件、最近父目录、仓库这个顺序。命中后仍显示 `EXEMPT` 和理由。`check --staged` 从 Git 索引同时读取源码与 `boring.lock`，因此需要把接受的豁免一起暂存。
+标记为 `source_scoped` 的规则支持仓库、目录和文件范围，作用于该范围内该规则的全部诊断。路径相对于仓库根目录，目录按路径组件匹配。多个范围都命中时，使用文件、最近父目录、仓库这个顺序。命中后仍显示 `EXEMPT` 和理由。`check --staged` 从 Git 索引同时读取源码与 `boring.lock`，因此需要把接受的豁免一起暂存。`git add -N boring.lock` 尚未暂存锁内容，真正暂存的空锁会报解析错误。
 
-仓库根目录的 `boring.lock` 每条记录保存编号、范围、理由和 SHA-256 指纹。指纹绑定规则文字、内置判定源码、允许的范围和实际豁免范围。规则编号和理由不参与哈希。规则或范围变化时旧豁免失效。给 `rules` 和 `exempt` 传相同的范围选项，可以用列表里的指纹作为 `exempt --fingerprint` 参数，确认写入时仍是同一份要求。升级前的 v0.2.x 锁文件可读，下一次写入时转换为数字编号。旧命令中的英文参数需改为编号。
+仓库根目录的 `boring.lock` 每条记录保存编号、范围、理由和 SHA-256 指纹。每条规则在 [src/rules](src/rules) 中独立声明规则文字、豁免策略、源码检查入口及所依赖的实现文件。共享 AST 遍历可以服务多个规则，每条规则显式列出自身实现和使用的共享文件。单独修改规则定义或目录中的注册项不会改变其他规则的指纹。共享的实现、模块导出入口以及通用调度逻辑作为依赖参与计算。
+
+构建时按规则计算静态指纹。规则文字、豁免策略、检查入口及默认参数、显式声明的传递源文件依赖（由开发者维护并审查）、通用检查与豁免逻辑都参与计算。源码以完整文件字节参与哈希，每次构建对同一个依赖文件只读取、哈希一次。Cargo 依赖版本、解析器及特性的统一解析结果以本 crate 的 Cargo.toml 和 Cargo.lock 作为保守共同输入，linter 自身的版本号除外。Ruff、Clippy 等外部工具仍通过现有探针验证。
+
+运行时只将静态规则指纹与范围类型及规范化的仓库相对路径组合为锁指纹。规则编号、诊断别名和理由均不作为独立的哈希字段。规则文字、实现或依赖发生变化会使相应的旧豁免失效。临时命令行参数继续使用对应规则的范围豁免。给 `rules` 和 `exempt` 传相同的范围选项，可以用列表里的指纹作为 `exempt --fingerprint` 参数，确认写入时仍是同一份要求。
+
+本次指纹格式升级会让旧版 `boring.lock` 中的豁免统一失效一次。旧记录（含 v0.2.x 别名格式）仍可读取，不会被自动赋予新指纹。重新确认后运行 `exempt` 写入新记录。
 
 ## 安装和发布
 
@@ -90,9 +98,9 @@ Cargo 元数据定位实际使用的 `src/lib.rs` 和 `src/main.rs`，对直接�
 
 ### PostgreSQL 表声明与查询
 
-`boring check` 按 PostgreSQL 语法树检查所选 `.sql` 文件和 Rust 里直接写出的
-`sqlx::query`、`query_as`、`query_scalar` 函数及同名宏的 SQL 字符串字面量。
-`query_file!` 的文件随 Git 文件选择参与检查。内联 SQL 的位置指向 Rust 字符串起始行。
+`boring check` 按 PostgreSQL 语法树检查所选 `.sql` 文件和 Rust 中显式 SQLx 调用里可提取的 SQL。
+包括查询函数、`*_with`、`raw_sql` 的字符串字面量和纯字符串 `concat!`，以及查询宏（含 `*_unchecked!`）中的单个或用 `+` 连接的字符串字面量。
+`query_file!`、`include_str!` 引用的文件随 Git 文件选择参与检查。文件路径和 QueryBuilder 初始片段不作为 SQL 解析。
 动态拼装、导入别名、存储过程字符串内部和数据库运行状态由项目验证。
 
 每张表在第一条 SQL 语句前写一条 `-- boring:table` JSON 注释。五个键都要写，空数组也保留。
@@ -121,7 +129,7 @@ CREATE TABLE payments (
 | 55 | `CREATE TABLE` 中缺少显式主键。 |
 | 56 | `references` 中的每个列名应出现在同一建表语句的列级或表级外键中。按复合外键的本地成员核对。 |
 | 57 | 本次所选文件中重复出现的 `CASE`、`EXISTS`、SELECT 的 `JOIN ON` 表达式，从第二处开始提示并给出首处位置。比较语法树格式化结果，保留字面量差异。 |
-| 58 | 显式 SQL 事务开始、行锁查询，或同一 SQL 输入中相邻的查询和同名关系的 UPDATE/DELETE。复核是否可以使用原子条件写入。同名只是一条语法线索。 |
+| 58 | 显式 SQL 事务开始、行锁查询，或同一 SQL 输入中相邻的查询和同名关系的 UPDATE/DELETE。带 `WITH` 的语句按主操作区分查询与写入。复核是否可以使用原子条件写入。同名只是一条语法线索。 |
 | 59 | 声明为派生的列、`STORED` 生成列和物化视图需要解释。用文件头声明终态条件，或说明必要性、维护、失效和重建。 |
 | 60 | SQL 解析器未覆盖某条语句。用目标数据库验证，修正 SQL 或说明例外。后续能独立分词的语句继续检查。 |
 
@@ -143,12 +151,142 @@ CREATE MATERIALIZED VIEW daily_sales AS SELECT sum(amount) FROM payments;
 声明和理由的真实性由审查员判断。历史迁移可以用 `boring exempt 53 --file migrations/001.sql --reason '已部署的迁移由历史版本冻结'` 记录例外。
 [常规项目](tests/projects/check_database) · [常规断言](tests/check_database.rs) · [对抗项目](tests/projects/check_database_adversarial) · [对抗断言](tests/check_database_adversarial.rs)
 
+### 数据库操作分类
+
+规则 70 检查 `databases/query/<relations>/<operation>` 和 `databases/mutation/<relations>/<operation>` 下的 Rust 与 SQL 文件，支持 crate 根、src 和工作区成员路径，跳过模块声明文件以及 `tests/databases/` 测试镜像。同样形状的其他 kind 目录中，只要发现明确的 SQL 读取或写入，就提醒使用 query 或 mutation。
+
+- 在 `query` 操作中发现明确的 SQL 写入语句时提醒。通过 PostgreSQL AST 识别 INSERT、UPDATE、DELETE、MERGE、TRUNCATE、COPY FROM、SELECT INTO 以及明确的表、视图、索引结构变更。WITH 中的数据修改也参与检查，COPY TO 的查询部分仍可能包含写入。普通 EXPLAIN 只解释计划，明确开启 ANALYZE 时复核其执行的语句。[COPY](https://www.postgresql.org/docs/current/sql-copy.html) · [EXPLAIN](https://www.postgresql.org/docs/current/sql-explain.html) · [布尔值](https://www.postgresql.org/docs/current/datatype-boolean.html)
+- 全量工作树检查将同目录、同文件名的 Rust 和 SQL 按操作合并。mutation 中只有已识别的读语句、没有显式写入与未分类语句时提醒复核分类。事务控制本身不作为写入证据。无法解析或分类的 SQL 不用于证明一个操作只有读取。
+- 显式文件选择和 `--staged` 使用当前选定的源码或索引，依据明确的读写证据复核 query 和其他 kind 目录。部分扫描可能遗漏同一操作的写入文件，因此不会据此判断 mutation 缺少写入。
+- SQL 字符串来自现有 SQLx AST 提取。被调用函数、动态 SQL、数据库触发器和真实运行效果仍由项目验证。显式写入建议移动到 mutation；仅有读证据的 mutation 可核对后移动至 query，或用 `boring:reason[70]`、范围豁免说明设计意图。
+
+```sql
+-- boring:reason[70] 兼容旧版本 API，必须在返回查询结果时原子确认读取。
+UPDATE apples SET seen = true WHERE id = $1 RETURNING id;
+```
+
+`boring check --rule 70` 可单独检查。[回归项目](tests/projects/check_rule_70)
+
+### 数据库关系目录
+
+规则 71 核对 `databases/<kind>/<relations>/<operation>` 下可见的 SQL 关系集合。
+
+| 类别 | AST 检查对象 |
+| --- | --- |
+| query | 直接读取的关系名，含连接、子查询、CTE 定义、TABLE 以及 COPY TO 的查询 |
+| mutation | 显式写入的关系目标，含 INSERT、UPDATE、DELETE、MERGE、TRUNCATE、COPY FROM、SELECT INTO、写入型 CTE 及明确的表/视图结构变更 |
+
+忽略 SQL 表别名、按词法作用域解析的 CTE 别名。mutation 的 FROM、USING、INSERT SELECT 等读取项不计入写集合，CASCADE 引发的隐式修改也不计入。
+保留显式 schema 限定（`inventory.apples`），按 SQL 标识符值比较，未加引号的 ASCII 字母折叠为小写，引号内大小写保留。
+将集合去重，按字典序排序后用 `__` 连接。例如在同一操作中显式更新 `apples`、写入 `purchases`，对应 `databases/mutation/apples__purchases/`。
+标识符自身含 `__`、点号或路径分隔符而无法无歧义地用该结构表达时，提示显式说明或调整命名。
+
+完整工作树检查合并同目录、同文件名的 Rust 内联 SQL 和 SQL 文件。已知的动态 SQL、无法确认文件引用指向同名 SQL 的外部查询、无法分类的 AST 或解析失败会使关系集合不完整，此时核对已观察到的关系是否被目录覆盖。
+显式文件选择和 `--staged` 同样只核对已观察到的关系及可以确定的目录排序、去重，避免遗漏同一操作的其他文件时误报多余关系。如果分隔符与名称边缘的下划线相邻，则全量检查与完整生成的目录名比较，部分扫描只报告明确缺失的名称。
+关系实际解析至哪个默认 schema、函数调用内部的访问、触发器和级联行为由数据库或项目验证。
+
+可用 `boring:reason[71]` 或范围豁免说明有意例外。`boring check --rule 71` 可单独检查。[回归项目](tests/projects/check_rule_71)
+
+### 数据库操作与迁移测试
+
+`boring check` 在工作树中按 crate 检查以下三种对应关系。每项单独报告。
+
+| 规则 | 被测对象 | 预期的集成测试文件 |
+|---|---|---|
+| 61 | `src/databases/query/apples/find_by_id.rs` | `tests/databases/query/apples/tests_for_find_by_id.rs` |
+| 61 | `src/databases/mutation/apples__purchases/buy_apple.rs` | `tests/databases/mutation/apples__purchases/tests_for_buy_apple.rs` |
+| 62 | `migrations/0002_add_price.sql` | `tests/migrations/tests_for_0002_add_price.rs` |
+| 63 | `migrations/` 目录 | `tests/migrations/tests_for_all_migrations.rs` |
+
+- 61 镜像 `query` 或 `mutation`、关系目录和操作名。也支持 crate 根下的 `databases/`。以操作的 Rust 文件为准，跳过 `mod.rs`。同名 SQL 与 Rust 共用测试。
+- 62 逐个核对 `migrations/` 直属的 SQL 文件，包括简单的加列迁移。保留版本号和前导零，去掉最后的扩展名，剩余的点替换为下划线。SQLx 的 `0002_add_price.up.sql` 与 `0002_add_price.down.sql` 分别对应 `tests_for_0002_add_price_up.rs` 和 `tests_for_0002_add_price_down.rs`。多个源文件映射到同一测试会收到警告。
+- 63 逐个检查工作区成员。只要 crate 下有 `migrations/` 目录，即使尚无 SQL 文件，也要求全量测试覆盖空库重建、历史版本升级和重复执行。全量测试和逐文件测试不能互相替代。操作或迁移被移动、改名、删除后，没有对应源文件的 `tests_for_*.rs` 也会收到提示。
+
+检查从 `cargo metadata --no-deps` 列出的集成测试入口出发，沿普通 `mod` 声明查找测试文件。
+另从 crate 的 `Cargo.toml` 读取 `[[test]]`。[设置 `harness = false` 的入口](tests/projects/check_database_tests/custom-harness-skips-default-tests)自行运行测试，不能证明默认测试框架会执行文件中的 `#[test]`。
+例如在 `tests/migrations/main.rs` 声明 `mod tests_for_0002_add_price;` 和 `mod tests_for_all_migrations;`。
+测试文件自身应有带 `#[test]`、`#[sqlx::test]`、`#[tokio::test]` 或 `#[async_std::test]` 的函数。
+允许内联模块和 `#[cfg(test)]`。外部模块按 `query.rs` 和 `query/` 查找，不跟踪 `query/mod.rs`、`#[path]` 重定向或宏展开。该检查依赖工作树和 Cargo 目标信息，不参与 `--staged`。
+
+- 缺少测试文件、测试没有唯一对应的源文件、找不到 Cargo 模块链、缺少测试声明或测试被明确禁用时，必须修复。注释、字符串和 `#[ignore]` 不计为测试。
+- 文件、模块链和测试声明都存在，但接入取决于 feature 或目标平台时，可在确认 Cargo 能发现测试后按文件说明理由。规则 61、62 使用诊断中的操作或迁移路径，规则 63 使用全量测试文件路径。
+- 规则 61–63 拒绝目录和仓库豁免。每次检查都会重新核对文件和声明。删除测试、移除模块接入或加上 `#[ignore]` 后，已有豁免不再生效。
+
+目标的 `required-features` 和源码里的 `cfg`、`cfg_attr` 都可能让测试[有条件地生效](tests/projects/check_database_tests/cargo-target-and-attribute-conditions)。`#[cfg_attr(not(test), ignore)]` 在测试构建中不会忽略该测试，`#[cfg_attr(test, ignore)]` 会。
+例如[条件编译回归项目](tests/projects/check_database_tests/conditional-tests-need-file-evidence)的初始迁移测试使用 `#[cfg(feature = "upgrades")]`。
+
+```sh
+boring check --rule 61,62,63
+cargo test --test migrations --features upgrades -- --list
+boring exempt 62 --file migrations/0001_init.sql --reason '已用 upgrades 特性确认 Cargo 能发现 tests_for_0001_init 中的主键测试'
+boring check --rule 62 migrations/0001_init.sql
+```
+
+静态检查只能确认路径、模块声明和测试标记。项目负责用隔离数据库验证实际行为、清理资源并在发布前运行回归。
+参见[可由 Cargo 发现的完整项目](tests/projects/check_database_tests/wired-query-mutation-and-migrations)和[回归断言](tests/check_database_tests.rs)。
+
+### 数据库测试由开发与 CI 负责
+
+规则 67 提醒项目明确测试与部署的分工。开发或 CI 独立创建测试库、执行测试，并在成功和失败时清理资源。测试数据和凭证与开发库、生产库分开。Deploy 可以根据测试结果决定是否放行，不能承担测试执行或测试库管理。
+
+工作树中发现 `.sql` 文件、Rust 中显式的 `sqlx::` 路径或导入，或规则 61–63 识别到的操作、迁移或测试文件时，`boring check` 对选中范围最多提醒一次。也可显式运行 `boring check --rule 67`。该提醒不参与 `--staged`，不要求特定脚本名或容器工具。
+
+确认项目的实际分工后，通过仓库级豁免记录理由。例如在使用独立临时数据库的项目中可以写成
+
+```sh
+boring exempt 67 --repository --reason '开发与 CI 创建临时库，使用独立凭证和合成数据，运行完成后清理。Deploy 仅读取测试结果。'
+```
+
+boring 只记录项目的判断，无法验证真实环境是否隔离。文件、目录和 `boring:reason` 注释不能豁免这条提醒。规则 67 的豁免不会消除 SQL 或测试配对诊断。[回归项目](tests/projects/check_database_isolation)
+
 ### SQLx 源码查询
 
-`check-sqlx-queries [FILES]...` 对 Rust 源码中直接写出的 `sqlx::query`、
-`sqlx::query_as` 和 `sqlx::query_scalar` 调用进行复核。如果 SQL 参数为字符串
-字面量，就提示确认能否改用编译期查询宏。检查不解析导入别名，也不判断动态 SQL
-的参数绑定、安全约束或业务理由。
+优先使用 SQLx 受检宏 `query!`、`query_as!`、`query_scalar!` 和对应的
+`query_file!`、`query_file_as!`、`query_file_scalar!`。这些调用仍参与 SQL 结构检查。
+`boring check`、`boring check --staged` 和 `check-sqlx-queries` 都会复核以下写法。
+
+| 编号 | 提醒条件 |
+|---|---|
+| 16 | 运行期 `sqlx::query`、`query_as`、`query_scalar` 及对应的 `*_with` 函数接收字符串字面量、纯字符串 `concat!` 或字面量路径的 `include_str!`。 |
+| 65 | 上面六种宏的 `*_unchecked!` 变体。它们仍检查 SQL，但会跳过部分类型检查。 |
+| 66 | 查询函数的其他输入（包括变量和常量名）、`sqlx::raw_sql`、`sqlx::QueryBuilder::new` 或 `with_arguments`。提示复核运行期接口的必要性。 |
+
+在调用正上方写同缩进的独立理由。规则 16 也接受写在多行调用的 SQL 实参正上方。每条理由只解释对应编号，规则 53–60 仍独立检查。
+
+```rust
+let total = sqlx::query_scalar!("SELECT count(*) FROM apples");
+// boring:reason[66] 导出列由用户在运行时从允许列表中选择，固定的查询宏无法表达全部组合。
+let mut query = sqlx::QueryBuilder::<sqlx::Postgres>::new("SELECT ");
+```
+
+仅识别显式 `sqlx::` 路径，不解析导入别名、包装函数或宏展开。boring 不连接数据库，不验证参数或结果类型。
+由项目构建执行 [SQLx 的编译期检查](https://docs.rs/sqlx/latest/sqlx/macro.query.html)。更多样例见[回归项目](tests/projects/check_sqlx_queries)。
+
+### Rust 转发函数与单字段结构体
+
+规则 68 复核仅将参数转交一次函数调用或方法调用并直接返回结果的函数。
+识别普通函数、impl 方法和 trait 默认方法，包括显式 `return`、括号和异步调用的 `.await`。
+每个具名参数须恰好一次作为直接实参或方法接收者使用，允许实参重新排序。
+方法接收者可以是路径或字段访问，例如 `self.pool`。
+参数转换、额外语句、解构参数、计算接收者以及丢弃返回值的语句不满足这组识别条件。
+规则 69 复核源码中恰好声明一个字段的结构体，包括具名字段和元组结构体。
+类型别名、枚举和多字段结构体不属于此规则。
+
+在声明正上方写同缩进的独立理由，带属性的声明也可以在第一条属性前写理由。
+
+```rust
+// boring:reason[69] 为外部类型提供项目所需的外部 trait 实现，满足 Rust 的孤儿规则。
+struct LocalValue(ExternalValue);
+
+// boring:reason[68] 保留旧版本公开函数名，调用者可以逐步迁移。
+fn legacy_find(id: UserId) -> User {
+    find(id)
+}
+```
+
+两个规则都默认检查 Rust 源码，支持 `boring check --rule 68,69`、`--staged` 和范围豁免。
+AST 只提供结构证据。包装的类型安全、接口适配、孤儿规则桥接、所有权约束等实际职责由项目说明。
+[回归项目](tests/projects/check_thin_wrappers)
 
 ### Rust 类型归属文件
 
@@ -216,6 +354,12 @@ Rust 的具名 `const`、`static`、关联常量和枚举判别值无提示。�
 调整。外部协议边界和业务枚举可能采用相同写法，是否需要具名类型由审查判断。
 
 ### Rust 模块归属
+
+规则 64 检查 Rust 模块上的 `#[path = "..."]`，包括嵌套在 `cfg_attr` 中的重定向。
+在 `tests/databases/main.rs` 中写 `mod query;`，在同级的 `query.rs` 中写 `mod apples;`，
+再把子模块放在 `query/apples.rs`。生产代码和测试使用同一套约定。
+该规则检查源码中写出的模块属性，不展开宏，不检查 Cargo 依赖路径。默认启用，支持
+`boring check --rule 64` 和 `--staged`，不可豁免。[回归项目](tests/projects/check_module_paths)
 
 `boring check` 对仓库根目录有 `Cargo.toml` 的项目运行规则 27，也可显式运行
 `boring check --rule 27`。需要 Rust 工具链的 `rust-analyzer` 组件。检查用 Cargo

@@ -52,3 +52,22 @@ pub(crate) fn run_intent_comments(
     }
     render_source(format, findings, &worktree.root, Some(&worktree.root))
 }
+
+pub(crate) fn default_boundaries(rust: bool) -> IntentBoundaries {
+    IntentBoundaries {
+        blank_line: true,
+        brace: rust,
+        indentation: true,
+        keywords: if rust {
+            &["struct", "enum", "trait"][..]
+        } else {
+            &["class"][..]
+        }
+        .iter()
+        .map(|word| (*word).into())
+        .collect(),
+        brace_depth: 2.try_into().unwrap(),
+        indent_depth: 2.try_into().unwrap(),
+        indent_width: 4.try_into().unwrap(),
+    }
+}

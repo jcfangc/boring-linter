@@ -56,13 +56,6 @@ struct Module {
     implementations: Vec<(usize, Vec<Definition>)>,
 }
 
-pub fn can_check_owner_modules(root: &Path, paths: &[&Path]) -> bool {
-    root.join("Cargo.toml").is_file()
-        && paths
-            .iter()
-            .any(|path| path.extension().is_some_and(|ext| ext == "rs"))
-}
-
 pub fn check_owner_modules(
     root: &Path,
     selected: &[&Path],
@@ -88,7 +81,13 @@ pub fn check_owner_modules(
             let mut layout = CrateModules::default();
             layout.load(root, &mut analyzer, &entry, "crate".to_owned(), None, 1, 0)?;
             if check_ownership {
-                findings.extend(layout.check(root, selected));
+                let integration_root = target
+                    .kind
+                    .iter()
+                    .any(|kind| kind == "test")
+                    .then(|| package.manifest_path.parent())
+                    .flatten();
+                findings.extend(layout.check(root, selected, integration_root));
             }
             if shared {
                 let modules = layout
@@ -285,7 +284,12 @@ impl CrateModules {
         Ok(())
     }
 
-    fn check(&self, root: &Path, selected: &[&Path]) -> Vec<OwnerModuleFinding> {
+    fn check(
+        &self,
+        root: &Path,
+        selected: &[&Path],
+        integration_root: Option<&Path>,
+    ) -> Vec<OwnerModuleFinding> {
         let mut findings = Vec::new();
         for (id, module) in self.modules.iter().enumerate() {
             let Ok(relative) = module.path.strip_prefix(root) else {
@@ -294,7 +298,12 @@ impl CrateModules {
             if !selected.contains(&relative) {
                 continue;
             }
-            if let Some(cause) = self.named_location(id) {
+            // Database integration files have owners outside the test crate (rules 61–63).
+            let database_test = module.inline_body.is_none()
+                && integration_root
+                    .and_then(|base| module.path.strip_prefix(base).ok())
+                    .is_some_and(|path| super::funcs_for_database_tests::test_rule(path).is_some());
+            if !database_test && let Some(cause) = self.named_location(id) {
                 findings.push(OwnerModuleFinding {
                     rule: OWNER_MODULE_DIAGNOSTIC,
                     path: relative.to_owned(),

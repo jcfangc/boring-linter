@@ -1,0 +1,30 @@
+//! Database relation directory signature.
+
+pub(super) const RULE: super::Rule = rule! {
+    number: 71,
+    code: "SQL_RELATION_SIGNATURE",
+    title: "Database relation signature",
+    requirements: "Use the sorted, deduplicated visible read set for query operations and explicit write set for mutation operations. Join relation names with double underscores, preserving explicit schema names. Explain an intentional exception with boring:reason[71].",
+    policy: SourceScoped,
+    sources: [
+        "src/database.rs",
+        "src/database/columns.rs",
+        "src/database/document.rs",
+        "src/database/operation_path.rs",
+        "src/database/queries.rs",
+        "src/database/relation_signature.rs",
+        "src/database/relation_signature/relations.rs",
+        "src/database/sql_effect.rs",
+        "src/funcs_for_check_cli.rs",
+        "src/funcs_for_source_scan.rs",
+        "src/general.rs",
+        "src/general/funcs_for_reason_number.rs",
+        "src/general/type_intent_boundaries.rs",
+        "src/general/type_line_reasons.rs",
+        "src/rust.rs",
+        "src/rust/funcs_for_line_comments.rs",
+        "src/rust/funcs_for_named_results.rs",
+        "src/rust/funcs_for_sqlx_queries.rs",
+    ],
+    source_check: None,
+};

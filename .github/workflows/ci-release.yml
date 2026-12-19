@@ -27,7 +27,7 @@ jobs:
         run: '"$RUNNER_TEMP/linter-python-tests/bin/python" scripts/check.py'
 
       - name: Verify Rust module ownership against rust-analyzer
-        run: cargo +1.92 test --locked --test check_rust_owner_modules --test check_rust_crate_structure --test check_source_adversarial -- --ignored
+        run: cargo +1.92 test --locked --test check_rust_owner_modules --test check_rust_crate_structure --test check_source_adversarial --test check_database_tests -- --ignored
 
   pin-version:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

@@ -42,3 +42,7 @@ pub struct Diagnostic<'a> {
     pub remedy: &'static str,
     pub exemption_reason: Option<&'a str>,
 }
+
+mod rule_requirements {
+    include!(concat!(env!("OUT_DIR"), "/rule_requirements.rs"));
+}

@@ -1,0 +1,1 @@
+TRUNCATE apples, purchases CASCADE;

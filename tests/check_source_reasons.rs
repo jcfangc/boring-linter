@@ -1,5 +1,7 @@
 mod test_support_for_cli;
 
+use std::process::Command;
+
 use serde_json::Value;
 use test_support_for_cli::Fixture;
 
@@ -102,4 +104,58 @@ fn materialization_review_uses_standard_library_spellings() {
         .map(|row| row["line"].as_u64().unwrap())
         .collect();
     assert_eq!(lines, [2, 3, 8, 9]);
+}
+
+fn assert_unexplained_neighbors(project: &Fixture, staged: bool) {
+    let mut args = vec!["--rule", "24,25,26,50,58,66", "--format", "json"];
+    if staged {
+        args.push("--staged");
+    }
+    let result = project.run("check", &args);
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    let rows: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
+    let sites: Vec<_> = rows
+        .iter()
+        .map(|item| {
+            (
+                item["path"].as_str().unwrap(),
+                item["line"].as_u64().unwrap(),
+                item["rule_number"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        sites,
+        [
+            ("locks.rs", 3, 58),
+            ("queries.rs", 3, 66),
+            ("queue.rs", 12, 50),
+            ("queue.rs", 13, 24),
+            ("queue.rs", 15, 25),
+            ("queue.rs", 16, 26),
+        ],
+        "staged={staged}"
+    );
+}
+
+#[test]
+fn rust_reasons_survive_bom_and_crlf_without_suppressing_neighbors() {
+    const BOM: &str = "\u{feff}";
+    for (prefix, eol) in [("", "\n"), (BOM, "\n"), ("", "\r\n"), (BOM, "\r\n")] {
+        let project = Fixture::from_project("preserve-rust-reasons-across-encodings");
+        for file in ["queue.rs", "queries.rs", "locks.rs"] {
+            let text = project.read(file).replace("\r\n", "\n").replace('\n', eol);
+            project.write(file, format!("{prefix}{text}"));
+        }
+        assert!(
+            Command::new("git")
+                .current_dir(project.path())
+                .args(["-c", "core.autocrlf=false", "add", "."])
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert_unexplained_neighbors(&project, false);
+        assert_unexplained_neighbors(&project, true);
+    }
 }

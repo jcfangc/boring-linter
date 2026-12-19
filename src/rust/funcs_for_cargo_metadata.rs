@@ -26,8 +26,12 @@ pub(super) struct CargoDependency {
 
 #[derive(Deserialize)]
 pub(super) struct CargoTarget {
+    pub(super) name: String,
     pub(super) src_path: PathBuf,
     pub(super) kind: Vec<String>,
+    pub(super) test: bool,
+    #[serde(default, rename = "required-features")]
+    pub(super) required_features: Vec<String>,
 }
 
 pub(super) fn read_cargo_package(manifest: &Path) -> io::Result<CargoPackage> {

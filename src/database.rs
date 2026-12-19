@@ -1,32 +1,81 @@
 //! PostgreSQL review over selected source files, without a database connection.
 mod columns;
 mod document;
+mod operation_kind;
+mod operation_path;
 mod queries;
+mod relation_signature;
+mod sql_effect;
 
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::Path;
 
-use boring_linter::{Diagnostic, Severity, general::reason_number, git_worktree::is_sql, rust};
+use boring_linter::{Diagnostic, Severity, general::LineReasons, git_worktree::is_sql, rust};
 use sqlparser::ast::Statement;
 use sqlparser::dialect::PostgreSqlDialect;
 use sqlparser::parser::Parser;
 use sqlparser::tokenizer::{Token, TokenWithSpan, Tokenizer, Whitespace};
 
 use document::Document;
-pub(crate) const RULES: std::ops::RangeInclusive<u16> = 53..=60;
+const OPERATION_KIND_RULE: u16 = operation_kind::RULE;
+const RELATION_SIGNATURE_RULE: u16 = relation_signature::RULE;
+pub(crate) const RULES: &[u16] = &[
+    53,
+    54,
+    55,
+    56,
+    57,
+    58,
+    59,
+    60,
+    OPERATION_KIND_RULE,
+    RELATION_SIGNATURE_RULE,
+];
+
+#[derive(Default)]
+pub(crate) struct DatabaseSources {
+    pub sql: bool,
+    pub sqlx: bool,
+    pub operation_sql: bool,
+}
+
+impl DatabaseSources {
+    pub(crate) fn applicable(&self, number: u16) -> Option<bool> {
+        match number {
+            OPERATION_KIND_RULE | RELATION_SIGNATURE_RULE => Some(self.operation_sql),
+            number if RULES.contains(&number) => Some(self.sql),
+            _ => None,
+        }
+    }
+}
 
 pub(crate) fn scan<'a>(
     paths: &[&'a Path],
     selected: &[u16],
+    full_root: Option<&Path>,
     read: impl Fn(usize) -> io::Result<String>,
-) -> io::Result<(Vec<Diagnostic<'a>>, bool)> {
+) -> io::Result<(Vec<Diagnostic<'a>>, DatabaseSources)> {
+    let full_scope = full_root.is_some();
     let mut review = Review {
         selected,
         seen: HashMap::new(),
         findings: Vec::new(),
+        operation_kinds: operation_kind::OperationKinds::new(
+            full_scope && (selected.is_empty() || selected.contains(&operation_kind::RULE)),
+        ),
+        relation_signatures: relation_signature::RelationSignatures::new(
+            selected.is_empty() || selected.contains(&RELATION_SIGNATURE_RULE),
+            full_scope,
+        ),
     };
-    let mut applicable = false;
+    let mut sources = DatabaseSources::default();
+    let relation_check = selected.is_empty() || selected.contains(&RELATION_SIGNATURE_RULE);
+    let companions: HashSet<&Path> = if relation_check && full_scope {
+        paths.iter().copied().filter(|path| is_sql(path)).collect()
+    } else {
+        HashSet::new()
+    };
     for (index, &path) in paths.iter().enumerate() {
         if !is_sql(path) && path.extension().is_none_or(|ext| ext != "rs") {
             continue;
@@ -34,84 +83,58 @@ pub(crate) fn scan<'a>(
         let source =
             read(index).map_err(|e| io::Error::other(format!("{}: {e}", path.display())))?;
         if is_sql(path) {
-            applicable = true;
+            sources.sql = true;
+            sources.operation_sql |= operation_path::is_operation(path);
             review.sql(path, &source, None);
             continue;
         }
-        let literals = rust::sqlx_literals(&source)
+        let sqlx = rust::sqlx_sources(&source)
             .map_err(|e| io::Error::other(format!("{}: {e}", path.display())))?;
-        if !literals.is_empty() {
-            applicable = true;
-            let reasons = Reasons::new(&source, rust::line_comments(&source).map(|(line, _)| line));
-            for (line, sql) in literals {
+        sources.sqlx |= sqlx.used;
+        if relation_check
+            && let Some(root) = full_root
+            && operation_path::is_operation(path)
+            && (sqlx.opaque
+                || sqlx.external.iter().any(|reference| {
+                    !operation_path::references_companion(root, path, reference, &companions)
+                }))
+        {
+            review.relation_signatures.unknown(path);
+        }
+        if !sqlx.literals.is_empty() {
+            sources.sql = true;
+            sources.operation_sql |= operation_path::is_operation(path);
+            let reasons =
+                LineReasons::new(&source, rust::line_comments(&source).map(|(line, _)| line));
+            for (line, sql) in sqlx.literals {
                 review.sql(path, &sql, Some((line, &reasons)));
             }
         }
     }
-    Ok((review.findings, applicable))
-}
-
-// Only lexer-confirmed standalone comments may explain the next line.
-#[derive(Default)]
-struct Reasons(HashSet<(usize, u16)>);
-
-impl Reasons {
-    fn new(source: &str, comments: impl Iterator<Item = usize>) -> Self {
-        let lines: Vec<_> = source.lines().collect();
-        let mut reasons = Self::default();
-        let mut pending = Vec::new();
-        let mut last = 0;
-        let mut indent = "";
-        for line in comments {
-            let Some(text) = lines.get(line - 1) else {
-                continue;
-            };
-            let comment = text.trim_start();
-            let Some(digits) = reason_number(comment) else {
-                continue;
-            };
-            let Ok(number) = digits.parse::<u16>() else {
-                continue;
-            };
-            if digits != number.to_string() || !RULES.contains(&number) {
-                continue;
-            }
-            let prefix = &text[..text.len() - comment.len()];
-            if last + 1 != line || prefix != indent {
-                pending.clear();
-            }
-            indent = prefix;
-            last = line;
-            pending.push(number);
-            if let Some(next) = lines.get(line)
-                && next
-                    .strip_prefix(indent)
-                    .is_some_and(|s| !s.starts_with(char::is_whitespace))
-            {
-                reasons.0.extend(pending.iter().map(|n| (line + 1, *n)));
-            }
-        }
-        reasons
-    }
+    review.finish_operation_kinds();
+    review.finish_relation_signatures();
+    Ok((review.findings, sources))
 }
 
 struct Review<'a, 'cfg> {
     selected: &'cfg [u16],
     seen: HashMap<(&'static str, String), (&'a Path, usize)>,
     findings: Vec<Diagnostic<'a>>,
+    operation_kinds: operation_kind::OperationKinds<'a>,
+    relation_signatures: relation_signature::RelationSignatures<'a>,
 }
 
 struct Site<'a, 's> {
     path: &'a Path,
     inline: Option<usize>,
-    reasons: &'s Reasons,
+    reasons: &'s LineReasons,
 }
 
 impl<'a> Review<'a, '_> {
     fn report(&mut self, site: &Site<'a, '_>, line: usize, number: u16, cause: String) {
         let line = site.inline.unwrap_or(line);
         if (!self.selected.is_empty() && !self.selected.contains(&number))
-            || (number != 53 && site.reasons.0.contains(&(line, number)))
+            || (number != 53 && site.reasons.contains(line, number))
         {
             return;
         }
@@ -127,7 +150,7 @@ impl<'a> Review<'a, '_> {
         });
     }
 
-    fn sql(&mut self, path: &'a Path, source: &str, inline: Option<(usize, &Reasons)>) {
+    fn sql(&mut self, path: &'a Path, source: &str, inline: Option<(usize, &LineReasons)>) {
         let source = source.strip_prefix('\u{feff}').unwrap_or(source);
         let mut tokens = Vec::new();
         let error = Tokenizer::new(&PostgreSqlDialect {}, source)
@@ -140,7 +163,7 @@ impl<'a> Review<'a, '_> {
             };
             (prefix == "--").then_some(token.span.start.line as usize)
         });
-        let sql_reasons = Reasons::new(source, comments);
+        let sql_reasons = LineReasons::new(source, comments);
         let site = Site {
             path,
             inline: inline.map(|(line, _)| line),
@@ -167,6 +190,8 @@ impl<'a> Review<'a, '_> {
             }
         }
         if let Some(error) = error {
+            self.operation_kinds.unknown(path);
+            self.relation_signatures.unknown(path);
             self.report(
                 &site,
                 error.location.line as usize,
@@ -193,6 +218,8 @@ impl<'a> Review<'a, '_> {
         let statement = match parser.parse_statement() {
             Ok(stmt) if parser.peek_token().token == Token::EOF => stmt,
             Ok(_) => {
+                self.operation_kinds.unknown(site.path);
+                self.relation_signatures.unknown(site.path);
                 return self.report(
                     site,
                     line,
@@ -201,6 +228,8 @@ impl<'a> Review<'a, '_> {
                 );
             }
             Err(e) => {
+                self.operation_kinds.unknown(site.path);
+                self.relation_signatures.unknown(site.path);
                 return self.report(
                     site,
                     line,
@@ -209,6 +238,8 @@ impl<'a> Review<'a, '_> {
                 );
             }
         };
+        self.operation_statement(site, line, &statement);
+        self.relation_signatures.observe(site, line, &statement);
         match &statement {
             Statement::CreateTable(table) => self.create_table(site, line, table, document),
             Statement::AlterTable(table) => self.alter_table(site, table, document),

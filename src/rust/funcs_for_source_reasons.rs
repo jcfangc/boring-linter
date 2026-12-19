@@ -5,6 +5,7 @@ use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{Expr, Type};
 
+use super::line_comments;
 use crate::Diagnostic;
 use crate::general::funcs_for_source_reasons::{
     BORROW_PARAMETER, LOOP_BRANCH, MATERIALIZATION, SourceReview, TUPLE, apply_reasons, finding,
@@ -23,21 +24,10 @@ pub fn review_source<'a>(
         findings: Vec::new(),
     };
     scan.visit_file(&parsed);
+    // Match syn's treatment of the file header when checking comment indentation.
+    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
     apply_reasons(source, line_comments(source), &mut scan.findings);
     Ok(scan.findings)
-}
-
-pub fn line_comments(source: &str) -> impl Iterator<Item = (usize, &str)> {
-    let mut offset = 0;
-    let mut line = 1;
-    rustc_lexer::tokenize(source).filter_map(move |token| {
-        let start = offset;
-        let start_line = line;
-        offset += token.len;
-        let text = &source[start..offset];
-        line += text.bytes().filter(|&b| b == b'\n').count();
-        matches!(token.kind, rustc_lexer::TokenKind::LineComment).then_some((start_line, text))
-    })
 }
 
 struct Scan<'a> {

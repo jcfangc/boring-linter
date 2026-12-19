@@ -222,3 +222,78 @@ fn staged_check_uses_the_index_version_of_the_exemption() {
     assert_eq!(staged.status.code(), Some(2), "{staged:?}");
     assert!(staged.stdout.is_empty());
 }
+
+#[test]
+fn staged_lock_distinguishes_intent_to_add_from_an_empty_blob() {
+    let fixture = Fixture::from_project("intent-only-lock-in-an-alternate-index");
+    let git = |args: &[&str]| {
+        let result = std::process::Command::new("git")
+            .current_dir(fixture.path())
+            .env("GIT_INDEX_FILE", "alternate-index")
+            .args([
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.test",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+    };
+    let check = || {
+        let index = fixture.path().join("alternate-index");
+        let before = fs::read(&index).unwrap();
+        let result = cli()
+            .current_dir(fixture.path().join("src"))
+            .env("GIT_INDEX_FILE", "alternate-index")
+            .args(["check", "--rule", "6", "--staged", "--format", "json"])
+            .output()
+            .unwrap();
+        assert_eq!(fs::read(index).unwrap(), before);
+        result
+    };
+    let reason = "The adapter mirrors the upstream dispatch gates.";
+    let exempt = fixture.run(
+        "exempt",
+        &["6", "--file", "src/adapter.rs", "--reason", reason],
+    );
+    assert!(exempt.status.success(), "{exempt:?}");
+    git(&["config", "diff.relative", "true"]);
+    git(&["add", "src/adapter.rs"]);
+    git(&["add", "-N", "boring.lock"]);
+    let intent = check();
+    assert_eq!(intent.status.code(), Some(1), "{intent:?}");
+    let findings: Vec<Value> = serde_json::from_slice(&intent.stdout).unwrap();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0]["path"], "src/adapter.rs");
+    assert_eq!(findings[0]["rule_number"], 6);
+    assert_eq!(findings[0]["line"], 4);
+    assert_eq!(findings[0]["severity"], "review");
+    assert!(findings[0]["exemption_reason"].is_null());
+
+    let valid = fixture.read("boring.lock");
+    fixture.write("boring.lock", "");
+    git(&["add", "boring.lock"]);
+    fixture.write("boring.lock", valid);
+    let empty = check();
+    assert_eq!(empty.status.code(), Some(2), "{empty:?}");
+    assert!(empty.stdout.is_empty());
+
+    // The lock still applies after it stops appearing in the staged diff.
+    git(&["add", "boring.lock"]);
+    git(&["commit", "--no-gpg-sign", "-qm", "Record adapter exemption"]);
+    fixture.write("boring.lock", "invalid worktree lock");
+    let source = fixture.read("src/adapter.rs");
+    fixture.write(
+        "src/adapter.rs",
+        format!("// Dispatch a pending request.\n{source}"),
+    );
+    git(&["add", "src/adapter.rs"]);
+    let committed = check();
+    assert!(committed.status.success(), "{committed:?}");
+    let findings: Vec<Value> = serde_json::from_slice(&committed.stdout).unwrap();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0]["severity"], "exempt");
+    assert_eq!(findings[0]["exemption_reason"], reason);
+}

@@ -28,8 +28,11 @@ use funcs_for_python_types_cli::run_python_types;
 
 mod database;
 mod funcs_for_check_cli;
+mod funcs_for_native_type_policy;
+mod funcs_for_pytest;
 mod funcs_for_review_workflow_cli;
 mod funcs_for_script_ratio;
+mod funcs_for_source_scan;
 mod rules;
 use funcs_for_review_workflow_cli::{
     ExemptArgs, ListRulesArgs, ReviewWorkflowArgs, list_rules, run_exempt, run_review_workflow,
@@ -128,7 +131,7 @@ enum Command {
         #[arg(long, value_enum, default_value = "human")]
         format: Format,
     },
-    /// Review static string literals passed to SQLx runtime queries.
+    /// Review runtime SQLx queries and unchecked macros.
     CheckSqlxQueries(SqlxQueryArgs),
     /// Review domain wrappers in a Cargo package explicitly selected as single-domain.
     CheckRustSingleDomain {
@@ -174,7 +177,7 @@ enum Command {
     Rules(ListRulesArgs),
     /// Record a reason accepting a rule at a selected scope.
     Exempt(ExemptArgs),
-    /// Check Rust and Python sources in the current Git worktree.
+    /// Check Rust, Python, SQL and database test layout in the current Git worktree.
     Check {
         files: Vec<PathBuf>,
         /// Read changed source blobs from the Git index.

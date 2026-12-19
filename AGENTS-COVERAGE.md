@@ -17,7 +17,7 @@ boring-linter 只检查能从源码 AST 直接得到、且足以支撑诊断的�
 | 03 [Commit 审查与粒度](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L32) | 规则 3 提醒 AI 审查暂存 diff 和提交粒度，可单独记录豁免。 |
 | 04 [Commit 正文](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L39) | 规则 4 提醒 AI 适配项目的 `commit-msg`，落实四前缀格式校验，可单独记录豁免。 |
 
-仓库级提醒只接受仓库豁免。源码规则可按文件、目录或仓库范围豁免。[范围与指纹回归](tests/check_scoped_exemptions.rs)
+仓库级提醒只接受仓库豁免。`source_scoped` 规则可按文件、目录或仓库范围豁免。[范围与指纹回归](tests/check_scoped_exemptions.rs)
 
 ## 通用工程规范
 
@@ -28,7 +28,7 @@ boring-linter 只检查能从源码 AST 直接得到、且足以支撑诊断的�
 | 07 [循环与内存性能](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L70) | 复核循环内分支和显式物化 | `boring check` 并发运行源码检查。项目另外启用 Clippy `needless_collect` 和 Ruff `C419`。规则 24 提示标准库容器构造与物化 API 的源码候选，规则 25 提示循环体内的分支。[回归项目](tests/check_source_reasons.rs) | Rust 和 Python 按源码形状识别。自定义容器、封装后的缓冲及真实资源上界需要独立证据。可用行内理由或锁文件豁免。 |
 | 08 [具名结果与 DTO](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L76) | 复核匿名元组 | **已发布** `check-tuples`，规则 26 提示 Rust/Python 源码中可见的匿名元组构造、类型和解构。原有返回值专项命令仍可用。[回归项目](tests/check_source_reasons.rs) | 优先使用具名类型。外部接口要求使用元组时可写行内理由或记录锁文件豁免。 |
 | 09 [强类型与数据边界](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L80) | 验证原生工具限制显式类型逃逸 | `boring check` 通过临时正反例验证 Clippy `disallowed_types` 和 Ruff `ANN401`。 | 数据边界的运行时验证由项目取证。 |
-| 10 [通用目录职责](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L90) | 核对声明的 Rust 模块归属 | 规则 27 通过 Cargo target 和 rust-analyzer 定位模块及 `impl` 的类型，检查函数、测试及测试辅助模块位置。 | 业务职责和集成测试不变量由项目审查。 |
+| 10 [通用目录职责](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L90) | 核对声明的 Rust 模块归属 | 规则 27 通过 Cargo target 和 rust-analyzer 定位模块及 `impl` 的类型，检查函数、测试及测试辅助模块位置。项目另加规则 64，禁止 Rust 模块使用 `#[path]` 重定向。[回归项目](tests/projects/check_module_paths) | 业务职责和集成测试不变量由项目审查。 |
 | 11 [测试](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L94) | 核对性质测试的选择和 pytest 执行 | 规则 28 提醒项目评估是否需要 Hypothesis，可记录仓库级豁免。规则 29 显式运行 pytest。 | 性质测试需求由项目判断。 |
 | 12 [工程自动化脚本](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L98) | 核对工程入口、脚本类型、命令失败传播、资源清理及入口复用 | 规则 30 检查已跟踪 Shell 与 Python 的行数占比，可配置阈值。规则 31 检查变量显式注解，32–33 比较两侧静态脚本调用，34–43 逐项探测 Ruff ANN 和 SIM115。**已发布** `check-python-scripts` 复用 Ruff 核对标注、缺少 `check` 的子进程调用及部分文件上下文。本地候选将格式和类型检查移交给 Ruff 与 Pyright 原生命令。发布脚本在 CI 中自检。[PR #24](https://github.com/jcfangc/boring-linter/pull/24) 本地、可选 Hook 与 CI 共用 `scripts/check.py`。[PR #37](https://github.com/jcfangc/boring-linter/pull/37) | 继续只覆盖明确选定的工程脚本。显式 `check=False` 的失败传播与例外见 [issue #34](https://github.com/jcfangc/boring-linter/issues/34)。临时目录与外部资源清理仍需验证。Hook 可选启用，检查当前工作树。 |
 
@@ -47,13 +47,13 @@ boring-linter 只检查能从源码 AST 直接得到、且足以支撑诊断的�
 
 | 上游条款 | 待办 | 已完成或现有证据 | 我的决策 |
 | --- | --- | --- | --- |
-| 17 [基本原则](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L149) | 范围外 | 迁移重建、隔离和恢复能力需实际运行。 | 由项目的数据库和演练结果取证。 |
-| 18 [操作语义与目录](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L156) | 范围外 | 本地候选已移除相关入口。 | 操作路径与配对清单由数据库项目维护。 |
-| 19 [SQL 与类型校验](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L180) | 验证静态 SQL 的编译期检查、动态 SQL 绑定及数据库约束 | **已发布** `check-sqlx-queries` 复核运行期 SQLx 调用里的字面量。编译验证由项目运行 SQLx 工具。[PR #18](https://github.com/jcfangc/boring-linter/pull/18) | 复用 SQLx 编译器。动态 SQL、安全绑定、业务不变量及约束由项目提供语义和数据库测试证据 |
+| 17 [基本原则](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L149) | 测试环境独立于部署、复核简单包装 | 规则 67 提醒开发或 CI 负责测试库的创建、测试执行和清理，按仓库记录理由。规则 68、69 通过 Rust AST 复核直接转发函数及单字段结构体，要求局部理由或范围豁免。[回归项目](tests/projects/check_database_isolation) · [包装回归](tests/projects/check_thin_wrappers) | 编译期校验及迁移测试由相关规则和工具链覆盖。包装的必要性由项目说明。数据恢复策略、业务语义及实际环境隔离由项目验证，数据恢复不单设 linter 规则。 |
+| 18 [操作语义与目录](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L156) | 操作类别、操作测试镜像 | 规则 70 根据 SQL AST 复核 query 中显式写入和完整操作中缺少写入证据的 mutation；71 核对显式读写集合的关系目录；规则 61 核对操作与测试文件的相对路径和接入。[分类回归](tests/projects/check_rule_70) · [关系目录回归](tests/projects/check_rule_71) | Rust/SQL 配对和公共目录命名待讨论。动态 SQL 与业务语义由项目复核。 |
+| 19 [SQL 与类型校验](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L180) | 验证静态 SQL 的编译期检查、动态 SQL 绑定及数据库约束 | 规则 16 复核运行期接口中的静态 SQL，65 复核未完整检查类型的宏，66 复核其他查询输入、原始 SQL 和查询构造器。[回归项目](tests/projects/check_sqlx_queries) | 复用 SQLx 编译器。动态 SQL、安全绑定、业务不变量及约束由项目提供语义和数据库测试证据 |
 | 20 [SQLx 离线元数据](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L187) | 范围外 | 本地候选已移除相关入口。 | 由 SQLx 原生工具验收离线元数据和编译。 |
-| 21 [结构与迁移](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L201) | 范围外 | 本地候选已移除相关入口。 | 由迁移工具和目标数据库验收历史与升级。 |
+| 21 [结构与迁移](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L201) | 迁移测试声明 | 规则 62、63 分别核对逐文件测试和全量迁移测试。 | 实际重建、升级和幂等性由项目使用目标数据库验证。 |
 | 22 [操作语义与并发](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L209) | 范围外 | 原子性和隔离需要真实数据库行为。 | 由约束与并发回归验收。 |
-| 23 [测试与资源生命周期](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L218) | 范围外 | 本地候选已移除相关入口。 | 数据库项目负责运行分层测试并验收隔离与清理。 |
+| 23 [测试与资源生命周期](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L218) | 集成测试声明 | 规则 61–63 核对 Cargo 集成测试目标、模块接入和测试声明。只有已有测试的条件接入可按文件说明理由。[回归项目](tests/projects/check_database_tests) | 数据库项目负责运行分层测试并验收隔离与清理。 |
 | 24 [持续集成与发布门槛](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L228) | 范围外 | 本地候选移除了工作流和运行记录检查。 | GitHub Actions 执行发布依赖，以真实运行结果验收。 |
 | 25 [环境与验证目标](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L232) | 范围外 | 验证目的取决于环境和数据来源。 | 由环境和运行记录验收。 |
 | 26 [部署演练](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L236) | 范围外 | 部署演练需要真实迁移、候选产物和运行结果。 | 由部署平台记录和演练报告验收。 |
