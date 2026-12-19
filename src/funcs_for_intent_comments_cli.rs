@@ -17,7 +17,11 @@ pub(crate) fn run_intent_comments(
 ) -> io::Result<bool> {
     let worktree = Worktree::discover((!files.is_empty()).then_some(files))?;
     let mut findings = Vec::new();
-    for path in &worktree.sources {
+    for path in worktree
+        .sources
+        .iter()
+        .filter(|path| !boring_linter::git_worktree::is_sql(path))
+    {
         let python = path.extension().is_some_and(|ext| ext == "py");
         let boundaries = if python {
             python_boundaries

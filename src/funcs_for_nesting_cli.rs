@@ -24,7 +24,11 @@ pub(crate) struct NestingArgs {
 pub(crate) fn run_nesting(args: NestingArgs) -> io::Result<bool> {
     let worktree = Worktree::discover((!args.files.is_empty()).then_some(args.files.as_slice()))?;
     let mut findings = Vec::new();
-    for path in &worktree.sources {
+    for path in worktree
+        .sources
+        .iter()
+        .filter(|path| !boring_linter::git_worktree::is_sql(path))
+    {
         let full_path = worktree.root.join(path);
         let checked = (|| {
             validate_file(&full_path)?;

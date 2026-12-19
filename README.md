@@ -9,19 +9,19 @@ boring-linter check src/main.rs src/lib.rs
 boring-linter check --config boring-linter.json --format json
 ```
 
-JSON 配置示例。文件路径相对于配置所在目录，命令行路径相对于当前目录。两者可合用，指定时只从 Git 发现的源码中筛选这些文件，按路径排序和去重。未指定时，检查当前 Git 工作树中已跟踪及未跟踪但未被 Git 忽略的普通 .rs 和 .py 文件。被忽略的未跟踪文件、符号链接、.git 元数据和其他后缀不扫描。只有纳入检查的文件才要求 UTF-8，UTF-8 BOM 不计入内容。不合法的源码编码或诊断路径返回退出码 2，stdout 不输出诊断。
+JSON 配置示例。文件路径相对于配置所在目录，命令行路径相对于当前目录。两者可合用，指定时只从 Git 发现的源码中筛选这些文件，按路径排序和去重。未指定时，检查当前 Git 工作树中已跟踪及未跟踪但未被 Git 忽略的普通 .rs、.py 和 .sql 文件。被忽略的未跟踪文件、符号链接、.git 元数据和其他后缀不扫描。只有纳入检查的文件才要求 UTF-8，UTF-8 BOM 不计入内容。不合法的源码编码或诊断路径返回退出码 2，stdout 不输出诊断。
 
 ```json
 {"files":["src/main.rs","src/lib.rs"]}
 ```
 
-默认 `check` 并发解析所选 Rust/Python 源码并运行适用的内置源码规则。语法或编码错误会中止该次检查。
+默认 `check` 并发检查 Rust、Python 和 PostgreSQL 源码。Rust、Python 解析错误和源码编码错误会中止检查，SQL 解析覆盖缺口由规则 60 提醒。
 
 退出码为 0 时没有待复核诊断，1 表示有待复核诊断，2 表示参数、配置或 I/O 失败。JSON 模式将诊断数组写到 stdout，执行错误写到 stderr。人读诊断转义路径中的控制字符，保证每条诊断只占一行。人读结果末尾附仓库和反馈链接，支持颜色的终端用浅灰色，重定向或设置 `NO_COLOR` 时使用纯文本。JSON 不带页脚。
 
 开发及构建使用 `cargo test --locked` 和 `cargo build --release --locked`。将 `target/release/boring-linter` 分发到匹配的平台即可运行，源码扫描需要 Git，不需要 Rust 或 Python 工具链。
 
-V0 编码和扫描范围按 [issue #2 的决定](https://github.com/jcfangc/boring-linter/issues/2#issuecomment-7620974341) 执行。跨语言规则归入 general，特定语言规则分别归入 rust 或 python。当前只校验字节是否为有效 UTF-8，不推断其原始编码。例如，无 BOM 的其他编码也可能恰好形成有效 UTF-8 字节。
+V0 编码和扫描范围按 [issue #2 的决定](https://github.com/jcfangc/boring-linter/issues/2#issuecomment-7620974341) 执行。跨语言规则归入 general，特定语言规则分别归入 rust、python 或 database。当前只校验字节是否为有效 UTF-8，不推断其原始编码。例如，无 BOM 的其他编码也可能恰好形成有效 UTF-8 字节。
 
 ### 规则与豁免
 
@@ -63,7 +63,7 @@ GitHub Actions 的 `needs` 要求 `validate` 成功后才能固定版本，再�
 
 ### 检查暂存源码
 
-`boring-linter check --staged [FILES]...` 检查本次提交涉及的普通 Rust/Python 文件，
+`boring-linter check --staged [FILES]...` 检查本次提交涉及的普通 Rust、Python 和 SQL 文件，
 从 Git 索引读取新增、修改和类型变更后的 blob。默认的 `check` 仍读取工作树。
 文件选择和 `--config` 可以进一步缩小暂存范围；删除、符号链接和仅标记为意图添加的文件不参与检查。
 重命名按删除旧路径、添加新路径处理。检查使用当前的 Git 索引，包括 `GIT_INDEX_FILE` 指定的替代索引，
@@ -87,6 +87,61 @@ Cargo 元数据定位实际使用的 `src/lib.rs` 和 `src/main.rs`，对直接�
   检查识别直接路径、显式导入及可解析的派生引用。
 
 这几条检查当前工作树。单领域 crate 的现有专项检查仍以用户选定的包为准。
+
+### PostgreSQL 表声明与查询
+
+`boring check` 按 PostgreSQL 语法树检查所选 `.sql` 文件和 Rust 里直接写出的
+`sqlx::query`、`query_as`、`query_scalar` 函数及同名宏的 SQL 字符串字面量。
+`query_file!` 的文件随 Git 文件选择参与检查。内联 SQL 的位置指向 Rust 字符串起始行。
+动态拼装、导入别名、存储过程字符串内部和数据库运行状态由项目验证。
+
+每张表在第一条 SQL 语句前写一条 `-- boring:table` JSON 注释。五个键都要写，空数组也保留。
+`name` 使用建表语句的表名（包含显式 schema 和 SQL 引号），列名使用标识符本身。
+未加引号的 ASCII 标识符按小写匹配。列的顺序可以改变。
+
+```sql
+-- boring:table {"name":"orders","purpose":"记录每笔订单","facts":["id"],"derived":[],"references":[]}
+-- boring:table {"name":"payments","purpose":"记录每笔实际收款","facts":["id","order_id","amount"],"derived":[],"references":["order_id"]}
+
+CREATE TABLE orders (
+    id BIGINT PRIMARY KEY
+);
+
+CREATE TABLE payments (
+    id BIGINT PRIMARY KEY,
+    order_id BIGINT NOT NULL REFERENCES orders(id),
+    amount BIGINT NOT NULL
+);
+```
+
+| 编号 | 检查依据与处理方式 |
+| --- | --- |
+| 53 | `purpose` 说明表的用途。`facts` 和 `derived` 不重复地覆盖所有显式列，`references` 是列的子集。按表名配对，报告漏列、过期列、重复分类、无对应表的声明和无效 JSON。存储生成列归入 `derived`。 |
+| 54 | 建表时缺少非空保证的列以及 `ALTER TABLE ADD COLUMN` 提醒复核是否应独立建表。主键和标识列视为非空。 |
+| 55 | `CREATE TABLE` 中缺少显式主键。 |
+| 56 | `references` 中的每个列名应出现在同一建表语句的列级或表级外键中。按复合外键的本地成员核对。 |
+| 57 | 本次所选文件中重复出现的 `CASE`、`EXISTS`、SELECT 的 `JOIN ON` 表达式，从第二处开始提示并给出首处位置。比较语法树格式化结果，保留字面量差异。 |
+| 58 | 显式 SQL 事务开始、行锁查询，或同一 SQL 输入中相邻的查询和同名关系的 UPDATE/DELETE。复核是否可以使用原子条件写入。同名只是一条语法线索。 |
+| 59 | 声明为派生的列、`STORED` 生成列和物化视图需要解释。用文件头声明终态条件，或说明必要性、维护、失效和重建。 |
+| 60 | SQL 解析器未覆盖某条语句。用目标数据库验证，修正 SQL 或说明例外。后续能独立分词的语句继续检查。 |
+
+表声明与本文件的 `CREATE TABLE` 一一对应，检查不回放跨文件迁移。表名、列名的业务含义由项目声明。
+例如把上例中的 `amount` 改成 `paid_amount` 后，53 同时指出声明中多出的旧列和缺少的新列。
+
+物化声明按 `表名.列名` 或视图名匹配，每个对象选一种说明。
+
+```sql
+-- boring:materialization {"name":"closed_sales","final":"关账后账期冻结，后续冲正计入新账期"}
+-- boring:materialization {"name":"daily_sales","why":"看板反复读取汇总","maintain":"夜间刷新","invalidate":"补录后标记失效","rebuild":"从收款记录全量重算"}
+
+CREATE MATERIALIZED VIEW closed_sales AS SELECT sum(amount) FROM closed_payments;
+CREATE MATERIALIZED VIEW daily_sales AS SELECT sum(amount) FROM payments;
+```
+
+53 通过修改文件头或范围豁免处理。54–60 也接受诊断行正上方的同缩进独立注释，
+例如 `-- boring:reason[58] 转出与转入必须一起提交`，Rust 内联查询使用 `//`。
+声明和理由的真实性由审查员判断。历史迁移可以用 `boring exempt 53 --file migrations/001.sql --reason '已部署的迁移由历史版本冻结'` 记录例外。
+[常规回归](tests/check_database.rs) · [对抗回归](tests/check_database_adversarial.rs)
 
 ### SQLx 源码查询
 

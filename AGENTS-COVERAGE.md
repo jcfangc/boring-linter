@@ -43,6 +43,8 @@ boring-linter 只检查能从源码 AST 直接得到、且足以支撑诊断的�
 
 ## Rust 数据库后端规范
 
+本分支补充了项目自己的 [PostgreSQL 规则 53–60](README.md#postgresql-表声明与查询)。声明位于 SQL 文件头。表、列、引用和物化依据由项目显式给出，语法树提供交叉核对的证据。下表保留上游条款的原始验收边界。[数据库回归](tests/check_database.rs) · [对抗回归](tests/check_database_adversarial.rs)
+
 | 上游条款 | 待办 | 已完成或现有证据 | 我的决策 |
 | --- | --- | --- | --- |
 | 17 [基本原则](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L149) | 范围外 | 迁移重建、隔离和恢复能力需实际运行。 | 由项目的数据库和演练结果取证。 |

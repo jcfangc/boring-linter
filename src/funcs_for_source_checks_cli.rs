@@ -77,7 +77,8 @@ fn run_source_check(
     let worktree = Worktree::discover((!files.is_empty()).then_some(files))?;
     let mut findings = Vec::new();
     for path in worktree.sources.iter().filter(|path| {
-        extension.is_none_or(|wanted| path.extension().is_some_and(|ext| ext == wanted))
+        !boring_linter::git_worktree::is_sql(path)
+            && extension.is_none_or(|wanted| path.extension().is_some_and(|ext| ext == wanted))
     }) {
         let full_path = worktree.root.join(path);
         let checked = (|| {

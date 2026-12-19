@@ -117,6 +117,16 @@ pub(crate) fn by_code(code: &str) -> Option<&'static Rule> {
     RULES.iter().find(|rule| rule.code == code)
 }
 
+const SQL_DETECTOR: &[&str] = &[
+    include_str!("database.rs"),
+    include_str!("database/columns.rs"),
+    include_str!("database/document.rs"),
+    include_str!("general/type_intent_boundaries.rs"),
+    include_str!("database/queries.rs"),
+    include_str!("rust/funcs_for_sqlx_queries.rs"),
+    include_str!("general/funcs_for_source_reasons.rs"),
+];
+
 pub(crate) const RULES: &[Rule] = &[
     Rule {
         number: 1,
@@ -591,6 +601,70 @@ pub(crate) const RULES: &[Rule] = &[
         requirements: "Document in the applicable AGENTS.md that lazy iteration is the default, memory reuse and valid lifetimes take precedence over functional style, and each materialization requires an explicit explanation of necessity and memory growth. Aim for O(1) extra space where possible. Review materialization and copying beyond the syntactic checks. Record the project decision with exempt 52 --repository --reason.",
         policy: ExemptionPolicy::RepositoryOnly,
         detector: &[],
+    },
+    Rule {
+        number: 53,
+        code: "SQL_TABLE_DOCUMENT",
+        title: "Missing or inconsistent table declaration",
+        requirements: "At the SQL file head use -- boring:table {\"name\":\"t\",\"purpose\":\"...\",\"facts\":[\"id\"],\"derived\":[],\"references\":[]}. Classify every column once.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: SQL_DETECTOR,
+    },
+    Rule {
+        number: 54,
+        code: "SQL_COLUMN_EXPANSION",
+        title: "Nullable or added column",
+        requirements: "Consider a separate relation for an independent fact. Explain why this column belongs here. Use boring:reason[54] above the reported line.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: SQL_DETECTOR,
+    },
+    Rule {
+        number: 55,
+        code: "SQL_PRIMARY_KEY",
+        title: "Table without an explicit primary key",
+        requirements: "Declare a primary key or explain how this relation is identified. Use boring:reason[55] above the reported line.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: SQL_DETECTOR,
+    },
+    Rule {
+        number: 56,
+        code: "SQL_FOREIGN_KEY",
+        title: "Declared reference without an explicit foreign key",
+        requirements: "Declare REFERENCES or a foreign key, or explain why this identifier is independent or constrained elsewhere. Use boring:reason[56] above the reported line.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: SQL_DETECTOR,
+    },
+    Rule {
+        number: 57,
+        code: "SQL_REPEATED_DERIVATION",
+        title: "Repeated SQL expression",
+        requirements: "Consider a shared view for repeated derivations or explain why they should evolve separately. Use boring:reason[57] above the reported line.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: SQL_DETECTOR,
+    },
+    Rule {
+        number: 58,
+        code: "SQL_ATOMIC_OPERATION",
+        title: "Transaction, locking read or read before write",
+        requirements: "Prefer a conditional write when sufficient. Explain the operations or invariant requiring coordination. Use boring:reason[58] above the reported line.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: SQL_DETECTOR,
+    },
+    Rule {
+        number: 59,
+        code: "SQL_MATERIALIZATION",
+        title: "Stored derivation",
+        requirements: "Prefer a view. Use -- boring:materialization JSON at the SQL file head with name and final, or name, why, maintain, invalidate and rebuild. Use boring:reason[59] for a local exception.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: SQL_DETECTOR,
+    },
+    Rule {
+        number: 60,
+        code: "SQL_PARSE_REVIEW",
+        title: "SQL coverage gap",
+        requirements: "Check this statement with the target database. Explain unsupported syntax or correct the SQL. Use boring:reason[60] above the reported line.",
+        policy: ExemptionPolicy::SourceScoped,
+        detector: SQL_DETECTOR,
     },
 ];
 
