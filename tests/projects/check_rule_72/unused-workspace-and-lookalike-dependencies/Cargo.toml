@@ -1,0 +1,6 @@
+[workspace]
+members = ["orchard"]
+resolver = "3"
+
+[workspace.dependencies]
+db = { package = "sqlx", version = "0.8" }
