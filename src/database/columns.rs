@@ -1,5 +1,5 @@
 use sqlparser::ast::{
-    AlterTable, AlterTableOperation, ColumnDef, ColumnOption, CreateTable, Expr,
+    AlterTable, AlterTableOperation, ColumnDef, ColumnOption, CreateTable, DataType, Expr,
     GeneratedExpressionMode, TableConstraint,
 };
 use std::collections::HashSet;
@@ -61,6 +61,18 @@ fn stored(column: &ColumnDef) -> bool {
 }
 
 fn required(column: &ColumnDef) -> bool {
+    // PostgreSQL expands an unqualified serial pseudo-type to an integer with NOT NULL.
+    if let DataType::Custom(name, modifiers) = &column.data_type
+        && modifiers.is_empty()
+        && let [part] = name.0.as_slice()
+        && let Some(ident) = part.as_ident()
+        && matches!(
+            ident.value.as_str(),
+            "smallserial" | "serial" | "bigserial" | "serial2" | "serial4" | "serial8"
+        )
+    {
+        return true;
+    }
     column.options.iter().any(|opt| {
         matches!(
             opt.option,

@@ -117,7 +117,7 @@ CREATE TABLE payments (
 | 编号 | 检查依据与处理方式 |
 | --- | --- |
 | 53 | `purpose` 说明表的用途。`facts` 和 `derived` 不重复地覆盖所有显式列，`references` 是列的子集。按表名配对，报告漏列、过期列、重复分类、无对应表的声明和无效 JSON。存储生成列归入 `derived`。 |
-| 54 | 建表时缺少非空保证的列以及 `ALTER TABLE ADD COLUMN` 提醒复核是否应独立建表。主键和标识列视为非空。 |
+| 54 | 建表时缺少非空保证的列以及 `ALTER TABLE ADD COLUMN` 提醒复核是否应独立建表。主键、标识列和 PostgreSQL 的 [serial 系列](https://www.postgresql.org/docs/current/datatype-numeric.html#DATATYPE-SERIAL) 视为非空。 |
 | 55 | `CREATE TABLE` 中缺少显式主键。 |
 | 56 | `references` 中的每个列名应出现在同一建表语句的列级或表级外键中。按复合外键的本地成员核对。 |
 | 57 | 本次所选文件中重复出现的 `CASE`、`EXISTS`、SELECT 的 `JOIN ON` 表达式，从第二处开始提示并给出首处位置。比较语法树格式化结果，保留字面量差异。 |

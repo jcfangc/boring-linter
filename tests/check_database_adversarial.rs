@@ -79,6 +79,16 @@ fn adding_dropping_or_renaming_columns_invalidates_the_previous_description() {
 }
 
 #[test]
+fn serial_types_are_required_but_do_not_declare_a_primary_key() {
+    let project = Fixture::from_project("serial-implies-non-null-without-a-primary-key");
+    assert_sites(
+        &project,
+        "54,55,60",
+        &[(54, 9), (54, 10), (54, 11), (55, 1)],
+    );
+}
+
+#[test]
 fn composite_keys_cover_exactly_the_declared_local_columns() {
     let project = Fixture::from_project("recognize-members-of-a-composite-foreign-key");
     assert_sites(&project, "53,54,55,56,60", &[(54, 7), (56, 7)]);
