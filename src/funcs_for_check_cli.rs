@@ -72,7 +72,7 @@ pub(crate) fn run_check(
             .iter()
             .map(|entry| entry.path.as_path())
             .collect();
-        let (diagnostics, database) = scan_sources(&paths, rules, |position| {
+        let (diagnostics, database) = scan_sources(&paths, rules, false, |position| {
             String::from_utf8(index.read(&index.sources[position])?).map_err(io::Error::other)
         })?;
         render_staged(
@@ -80,7 +80,7 @@ pub(crate) fn run_check(
             diagnostics,
             &root,
             &index,
-            &applicable_rules(&paths, rules, database.sql),
+            &applicable_rules(&paths, rules, &database),
         )
     } else {
         let worktree = Worktree::discover(selectors)?;
@@ -112,7 +112,7 @@ pub(crate) fn run_check(
                 })
             });
             let probe = scope.spawn(|| native_type_policy(&worktree.root, &paths, rules));
-            let (diagnostics, database) = scan_sources(&paths, rules, |position| {
+            let (diagnostics, database) = scan_sources(&paths, rules, !restrict, |position| {
                 let full_path = worktree.root.join(paths[position]);
                 validate_file(&full_path)?;
                 fs::read_to_string(full_path)
@@ -132,7 +132,7 @@ pub(crate) fn run_check(
                     .transpose(),
             ))
         })?;
-        let mut numbers = applicable_rules(&paths, rules, database.sql);
+        let mut numbers = applicable_rules(&paths, rules, &database);
         for (number, finding) in native {
             numbers.push(number);
             diagnostics.extend(finding);

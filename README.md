@@ -151,6 +151,22 @@ CREATE MATERIALIZED VIEW daily_sales AS SELECT sum(amount) FROM payments;
 声明和理由的真实性由审查员判断。历史迁移可以用 `boring exempt 53 --file migrations/001.sql --reason '已部署的迁移由历史版本冻结'` 记录例外。
 [常规项目](tests/projects/check_database) · [常规断言](tests/check_database.rs) · [对抗项目](tests/projects/check_database_adversarial) · [对抗断言](tests/check_database_adversarial.rs)
 
+### 数据库操作分类
+
+规则 70 检查 `databases/query/<relations>/<operation>` 和 `databases/mutation/<relations>/<operation>` 下的 Rust 与 SQL 文件，支持 crate 根、src 和工作区成员路径，跳过模块声明文件以及 `tests/databases/` 测试镜像。同样形状的其他 kind 目录中，只要发现明确的 SQL 读取或写入，就提醒使用 query 或 mutation。
+
+- 在 `query` 操作中发现明确的 SQL 写入语句时提醒。通过 PostgreSQL AST 识别 INSERT、UPDATE、DELETE、MERGE、TRUNCATE、COPY FROM、SELECT INTO 以及明确的表、视图、索引结构变更。WITH 中的数据修改也参与检查，COPY TO 的查询部分仍可能包含写入。普通 EXPLAIN 只解释计划，明确开启 ANALYZE 时复核其执行的语句。[COPY](https://www.postgresql.org/docs/current/sql-copy.html) · [EXPLAIN](https://www.postgresql.org/docs/current/sql-explain.html) · [布尔值](https://www.postgresql.org/docs/current/datatype-boolean.html)
+- 全量工作树检查将同目录、同文件名的 Rust 和 SQL 按操作合并。mutation 中只有已识别的读语句、没有显式写入与未分类语句时提醒复核分类。事务控制本身不作为写入证据。无法解析或分类的 SQL 不用于证明一个操作只有读取。
+- 显式文件选择和 `--staged` 使用当前选定的源码或索引，依据明确的读写证据复核 query 和其他 kind 目录。部分扫描可能遗漏同一操作的写入文件，因此不会据此判断 mutation 缺少写入。
+- SQL 字符串来自现有 SQLx AST 提取。被调用函数、动态 SQL、数据库触发器和真实运行效果仍由项目验证。显式写入建议移动到 mutation；仅有读证据的 mutation 可核对后移动至 query，或用 `boring:reason[70]`、范围豁免说明设计意图。
+
+```sql
+-- boring:reason[70] 兼容旧版本 API，必须在返回查询结果时原子确认读取。
+UPDATE apples SET seen = true WHERE id = $1 RETURNING id;
+```
+
+`boring check --rule 70` 可单独检查。[回归项目](tests/projects/check_rule_70)
+
 ### 数据库操作与迁移测试
 
 `boring check` 在工作树中按 crate 检查以下三种对应关系。每项单独报告。

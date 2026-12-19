@@ -1,0 +1,10 @@
+SELECT id FROM apples WHERE id = 1;
+SELECT id FROM apples FOR UPDATE;
+WITH ripe AS (SELECT id FROM apples) SELECT id FROM ripe;
+SELECT 'DELETE FROM apples', 'INSERT INTO apples';
+-- DELETE FROM apples;
+EXPLAIN DELETE FROM apples;
+EXPLAIN (ANALYZE FALSE) UPDATE apples SET ripe = true;
+COPY apples TO '/tmp/apples.csv';
+COPY (SELECT id FROM apples) TO STDOUT;
+EXPLAIN (ANALYZE ' f ') UPDATE apples SET ripe = true;

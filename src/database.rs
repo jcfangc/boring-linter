@@ -1,6 +1,7 @@
 //! PostgreSQL review over selected source files, without a database connection.
 mod columns;
 mod document;
+mod operation_kind;
 mod queries;
 
 use std::collections::{HashMap, HashSet};
@@ -14,23 +15,39 @@ use sqlparser::parser::Parser;
 use sqlparser::tokenizer::{Token, TokenWithSpan, Tokenizer, Whitespace};
 
 use document::Document;
-pub(crate) const RULES: std::ops::RangeInclusive<u16> = 53..=60;
+const OPERATION_KIND_RULE: u16 = operation_kind::RULE;
+pub(crate) const RULES: &[u16] = &[53, 54, 55, 56, 57, 58, 59, 60, OPERATION_KIND_RULE];
 
 #[derive(Default)]
 pub(crate) struct DatabaseSources {
     pub sql: bool,
     pub sqlx: bool,
+    pub operation_sql: bool,
+}
+
+impl DatabaseSources {
+    pub(crate) fn applicable(&self, number: u16) -> Option<bool> {
+        match number {
+            OPERATION_KIND_RULE => Some(self.operation_sql),
+            number if RULES.contains(&number) => Some(self.sql),
+            _ => None,
+        }
+    }
 }
 
 pub(crate) fn scan<'a>(
     paths: &[&'a Path],
     selected: &[u16],
+    full_scope: bool,
     read: impl Fn(usize) -> io::Result<String>,
 ) -> io::Result<(Vec<Diagnostic<'a>>, DatabaseSources)> {
     let mut review = Review {
         selected,
         seen: HashMap::new(),
         findings: Vec::new(),
+        operation_kinds: operation_kind::OperationKinds::new(
+            full_scope && (selected.is_empty() || selected.contains(&operation_kind::RULE)),
+        ),
     };
     let mut sources = DatabaseSources::default();
     for (index, &path) in paths.iter().enumerate() {
@@ -41,6 +58,7 @@ pub(crate) fn scan<'a>(
             read(index).map_err(|e| io::Error::other(format!("{}: {e}", path.display())))?;
         if is_sql(path) {
             sources.sql = true;
+            sources.operation_sql |= operation_kind::is_operation(path);
             review.sql(path, &source, None);
             continue;
         }
@@ -49,6 +67,7 @@ pub(crate) fn scan<'a>(
         sources.sqlx |= sqlx.used;
         if !sqlx.literals.is_empty() {
             sources.sql = true;
+            sources.operation_sql |= operation_kind::is_operation(path);
             let reasons =
                 LineReasons::new(&source, rust::line_comments(&source).map(|(line, _)| line));
             for (line, sql) in sqlx.literals {
@@ -56,6 +75,7 @@ pub(crate) fn scan<'a>(
             }
         }
     }
+    review.finish_operation_kinds();
     Ok((review.findings, sources))
 }
 
@@ -63,6 +83,7 @@ struct Review<'a, 'cfg> {
     selected: &'cfg [u16],
     seen: HashMap<(&'static str, String), (&'a Path, usize)>,
     findings: Vec<Diagnostic<'a>>,
+    operation_kinds: operation_kind::OperationKinds<'a>,
 }
 
 struct Site<'a, 's> {
@@ -131,6 +152,7 @@ impl<'a> Review<'a, '_> {
             }
         }
         if let Some(error) = error {
+            self.operation_kinds.unknown(path);
             self.report(
                 &site,
                 error.location.line as usize,
@@ -157,6 +179,7 @@ impl<'a> Review<'a, '_> {
         let statement = match parser.parse_statement() {
             Ok(stmt) if parser.peek_token().token == Token::EOF => stmt,
             Ok(_) => {
+                self.operation_kinds.unknown(site.path);
                 return self.report(
                     site,
                     line,
@@ -165,6 +188,7 @@ impl<'a> Review<'a, '_> {
                 );
             }
             Err(e) => {
+                self.operation_kinds.unknown(site.path);
                 return self.report(
                     site,
                     line,
@@ -173,6 +197,7 @@ impl<'a> Review<'a, '_> {
                 );
             }
         };
+        self.operation_statement(site, line, &statement);
         match &statement {
             Statement::CreateTable(table) => self.create_table(site, line, table, document),
             Statement::AlterTable(table) => self.alter_table(site, table, document),

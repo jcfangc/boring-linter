@@ -95,7 +95,7 @@ fn transitive_inputs_and_shared_exports_revoke_their_consumers() {
 fn adding_or_renumbering_a_rule_preserves_other_fingerprints() {
     let before = baseline();
     let mut added = catalog::RULES.to_vec();
-    let mut rule = *added.last().unwrap();
+    let mut rule = *added.iter().find(|rule| rule.number == 69).unwrap();
     rule.number = 1000;
     rule.code = "ANOTHER_NUMERIC_SELECTOR";
     added.push(rule);

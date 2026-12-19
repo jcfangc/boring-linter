@@ -16,7 +16,11 @@ fn enabled(rule: &Rule, selected: &[u16]) -> bool {
     })
 }
 
-pub(crate) fn applicable_rules(paths: &[&Path], selected: &[u16], has_sql: bool) -> Vec<u16> {
+pub(crate) fn applicable_rules(
+    paths: &[&Path],
+    selected: &[u16],
+    database: &crate::database::DatabaseSources,
+) -> Vec<u16> {
     let has_python = paths
         .iter()
         .any(|path| path.extension().is_some_and(|ext| ext == "py"));
@@ -27,8 +31,8 @@ pub(crate) fn applicable_rules(paths: &[&Path], selected: &[u16], has_sql: bool)
     crate::rules::RULES
         .iter()
         .filter(|rule| {
-            if crate::database::RULES.contains(&rule.number) {
-                return has_sql && (selected.is_empty() || selected.contains(&rule.number));
+            if let Some(applicable) = database.applicable(rule.number) {
+                return applicable && (selected.is_empty() || selected.contains(&rule.number));
             }
             if !enabled(rule, selected) {
                 return false;
@@ -47,6 +51,7 @@ pub(crate) fn applicable_rules(paths: &[&Path], selected: &[u16], has_sql: bool)
 pub(crate) fn scan_sources<'a>(
     paths: &[&'a Path],
     selected: &[u16],
+    full_scope: bool,
     read: impl Fn(usize) -> io::Result<String> + Sync,
 ) -> io::Result<(Vec<Diagnostic<'a>>, crate::database::DatabaseSources)> {
     let mut diagnostics = Vec::new();
@@ -57,7 +62,9 @@ pub(crate) fn scan_sources<'a>(
                 Some(
                     std::thread::Builder::new()
                         .stack_size(16 * 1024 * 1024)
-                        .spawn_scoped(scope, || crate::database::scan(paths, selected, &read))?,
+                        .spawn_scoped(scope, || {
+                            crate::database::scan(paths, selected, full_scope, &read)
+                        })?,
                 )
             } else {
                 None

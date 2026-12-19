@@ -1,0 +1,2 @@
+SELECT id FROM apples;
+BROKEN QUERY;

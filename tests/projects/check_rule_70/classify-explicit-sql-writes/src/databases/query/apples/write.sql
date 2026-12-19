@@ -1,0 +1,21 @@
+INSERT INTO apples (id) VALUES (1);
+UPDATE apples SET ripe = true WHERE id = 1;
+DELETE FROM apples WHERE id = 1;
+MERGE INTO apples a USING batches b ON a.id = b.id WHEN MATCHED THEN UPDATE SET ripe = true;
+WITH chosen AS (SELECT id FROM apples) UPDATE apples SET ripe = true FROM chosen WHERE apples.id = chosen.id;
+WITH removed AS (DELETE FROM apples WHERE id = 1 RETURNING id) SELECT id FROM removed;
+TRUNCATE TABLE apples;
+COPY apples FROM '/tmp/apples.csv';
+SELECT id INTO apple_backup FROM apples;
+CREATE TABLE apple_backup (id bigint);
+DROP TABLE apple_backup;
+EXPLAIN ANALYZE UPDATE apples SET ripe = true;
+EXPLAIN (ANALYZE TRUE) DELETE FROM apples;
+-- boring:reason[70] This legacy read endpoint also acknowledges its batch atomically.
+UPDATE apples SET seen = true WHERE id = 1;
+UPDATE apples SET seen = true WHERE id = 2;
+ALTER INDEX apple_idx RENAME TO ripe_idx;
+ALTER VIEW apple_view RENAME TO ripe_view;
+COPY (WITH removed AS (DELETE FROM apples RETURNING id) SELECT id FROM removed) TO STDOUT;
+COPY (DELETE FROM apples RETURNING id) TO STDOUT;
+EXPLAIN (ANALYZE ' tr ') UPDATE apples SET ripe = true;
