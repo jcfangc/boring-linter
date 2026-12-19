@@ -147,6 +147,13 @@ const SQL_DETECTOR: &[&str] = &[
     include_str!("general/funcs_for_source_reasons.rs"),
 ];
 
+const THIN_WRAPPER_DETECTOR: &[&str] = &[
+    include_str!("rust/funcs_for_thin_wrappers.rs"),
+    include_str!("rust/funcs_for_source_reasons.rs"),
+    include_str!("general/type_line_reasons.rs"),
+    include_str!("general/funcs_for_source_reasons.rs"),
+];
+
 pub(crate) const RULES: &[Rule] = &[
     Rule {
         number: 1,
@@ -741,6 +748,22 @@ pub(crate) const RULES: &[Rule] = &[
         requirements: "Development or CI must provision the test database, run tests and clean up on success or failure. Keep test data and credentials separate from development and production. Deploy may gate on results but must not run tests or manage their database. Record how the project enforces this with exempt 67 --repository --reason.",
         policy: ExemptionPolicy::RepositoryOnly,
         detector: &[],
+    },
+    Rule {
+        number: 68,
+        code: "RUST_FORWARDING_FUNCTION",
+        title: "Rust forwarding functions",
+        requirements: boring_linter::rust::FORWARDING_REQUIREMENT,
+        policy: ExemptionPolicy::SourceScoped,
+        detector: THIN_WRAPPER_DETECTOR,
+    },
+    Rule {
+        number: 69,
+        code: "RUST_SINGLE_FIELD_STRUCT",
+        title: "Rust single-field structures",
+        requirements: boring_linter::rust::WRAPPER_REQUIREMENT,
+        policy: ExemptionPolicy::SourceScoped,
+        detector: THIN_WRAPPER_DETECTOR,
     },
 ];
 

@@ -48,3 +48,8 @@ pub use funcs_for_workspace_roles::check_workspace_roles;
 
 mod funcs_for_mutable_scopes;
 pub use funcs_for_mutable_scopes::review_mutable_scopes;
+
+mod funcs_for_thin_wrappers;
+pub use funcs_for_thin_wrappers::{
+    FORWARDING_REQUIREMENT, WRAPPER_REQUIREMENT, review_thin_wrappers,
+};

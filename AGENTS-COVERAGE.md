@@ -47,7 +47,7 @@ boring-linter 只检查能从源码 AST 直接得到、且足以支撑诊断的�
 
 | 上游条款 | 待办 | 已完成或现有证据 | 我的决策 |
 | --- | --- | --- | --- |
-| 17 [基本原则](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L149) | 测试环境独立于部署 | 规则 67 提醒开发或 CI 负责测试库的创建、测试执行和清理，按仓库记录理由。[回归项目](tests/projects/check_database_isolation) | Deploy 仅使用测试结果。实际的数据和凭证隔离、迁移重建及恢复能力由项目验证。 |
+| 17 [基本原则](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L149) | 测试环境独立于部署、复核简单包装 | 规则 67 提醒开发或 CI 负责测试库的创建、测试执行和清理，按仓库记录理由。规则 68、69 通过 Rust AST 复核直接转发函数及单字段结构体，要求局部理由或范围豁免。[回归项目](tests/projects/check_database_isolation) · [包装回归](tests/projects/check_thin_wrappers) | 编译期校验及迁移测试由相关规则和工具链覆盖。包装的必要性由项目说明。数据恢复策略、业务语义及实际环境隔离由项目验证，数据恢复不单设 linter 规则。 |
 | 18 [操作语义与目录](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L156) | 操作测试镜像 | 规则 61 核对操作与测试文件的相对路径和接入。 | 读写集合及操作语义由数据库项目复核。 |
 | 19 [SQL 与类型校验](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L180) | 验证静态 SQL 的编译期检查、动态 SQL 绑定及数据库约束 | 规则 16 复核运行期接口中的静态 SQL，65 复核未完整检查类型的宏，66 复核其他查询输入、原始 SQL 和查询构造器。[回归项目](tests/projects/check_sqlx_queries) | 复用 SQLx 编译器。动态 SQL、安全绑定、业务不变量及约束由项目提供语义和数据库测试证据 |
 | 20 [SQLx 离线元数据](https://github.com/jcfangc/agents-md/blob/a289ac7ecb2547da888214bc70af915d7ef2ced2/AGENTS.md#L187) | 范围外 | 本地候选已移除相关入口。 | 由 SQLx 原生工具验收离线元数据和编译。 |

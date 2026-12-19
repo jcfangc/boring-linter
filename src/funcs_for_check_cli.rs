@@ -438,6 +438,13 @@ const CHECKS: &[Check] = &[
         python: None,
     },
     Check {
+        rules: &[68, 69],
+        rust: Some(|path, source| {
+            rust::review_thin_wrappers(path, source).map_err(io::Error::other)
+        }),
+        python: None,
+    },
+    Check {
         rules: &[16, 65, 66],
         rust: Some(|path, source| {
             rust::review_sqlx_queries(path, source).map_err(io::Error::other)
@@ -540,7 +547,7 @@ fn applicable_rules(paths: &[&Path], selected: &[u16], has_sql: bool) -> Vec<u16
             }
             let applies = match rule.number {
                 7 | 9 | 18 | 23 => has_python,
-                5 | 8 | 16 | 17 | 22 | 50 | 51 | 64..=66 => has_rust,
+                5 | 8 | 16 | 17 | 22 | 50 | 51 | 64..=66 | 68 | 69 => has_rust,
                 12..=14 => has_owner,
                 _ => has_python || has_rust,
             };

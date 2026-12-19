@@ -220,6 +220,32 @@ let mut query = sqlx::QueryBuilder::<sqlx::Postgres>::new("SELECT ");
 仅识别显式 `sqlx::` 路径，不解析导入别名、包装函数或宏展开。boring 不连接数据库，不验证参数或结果类型。
 由项目构建执行 [SQLx 的编译期检查](https://docs.rs/sqlx/latest/sqlx/macro.query.html)。更多样例见[回归项目](tests/projects/check_sqlx_queries)。
 
+### Rust 转发函数与单字段结构体
+
+规则 68 复核仅将参数转交一次函数调用或方法调用并直接返回结果的函数。
+识别普通函数、impl 方法和 trait 默认方法，包括显式 `return`、括号和异步调用的 `.await`。
+每个具名参数须恰好一次作为直接实参或方法接收者使用，允许实参重新排序。
+方法接收者可以是路径或字段访问，例如 `self.pool`。
+参数转换、额外语句、解构参数、计算接收者以及丢弃返回值的语句不满足这组识别条件。
+规则 69 复核源码中恰好声明一个字段的结构体，包括具名字段和元组结构体。
+类型别名、枚举和多字段结构体不属于此规则。
+
+在声明正上方写同缩进的独立理由，带属性的声明也可以在第一条属性前写理由。
+
+```rust
+// boring:reason[69] 为外部类型提供项目所需的外部 trait 实现，满足 Rust 的孤儿规则。
+struct LocalValue(ExternalValue);
+
+// boring:reason[68] 保留旧版本公开函数名，调用者可以逐步迁移。
+fn legacy_find(id: UserId) -> User {
+    find(id)
+}
+```
+
+两个规则都默认检查 Rust 源码，支持 `boring check --rule 68,69`、`--staged` 和范围豁免。
+AST 只提供结构证据。包装的类型安全、接口适配、孤儿规则桥接、所有权约束等实际职责由项目说明。
+[回归项目](tests/projects/check_thin_wrappers)
+
 ### Rust 类型归属文件
 
 `check-rust-layout [FILES]...` 检查采用 `type_*.rs` 命名约定的 Rust 源码。文件中应有顶层
