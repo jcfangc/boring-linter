@@ -1,6 +1,7 @@
 //! PostgreSQL review over selected source files, without a database connection.
 mod columns;
 mod document;
+mod migration_structure;
 mod operation_kind;
 mod operation_path;
 mod queries;
@@ -35,6 +36,7 @@ pub(crate) const RULES: &[u16] = &[
     RELATION_SIGNATURE_RULE,
     sql_pairing::RULE,
     sqlx_offline::RULE,
+    migration_structure::RULE,
 ];
 
 #[derive(Default)]
@@ -284,6 +286,7 @@ impl<'a> Review<'a, '_> {
                 );
             }
         };
+        self.migration_structure(site, line, &statement);
         self.operation_statement(site, line, &statement);
         self.relation_signatures.observe(site, line, &statement);
         match &statement {
