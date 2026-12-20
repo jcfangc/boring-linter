@@ -41,11 +41,16 @@ pub(crate) fn run_check(
     }
     let selectors = restrict.then_some(files.as_slice());
     for &number in rules {
-        if rust::DATABASE_TEST_RULES.contains(&number) || matches!(number, 67 | 72) {
+        if rust::DATABASE_TEST_RULES.contains(&number) || matches!(number, 67 | 72 | 75 | 76) {
             if staged {
                 return Err(io::Error::other(format!(
                     "Rule {number} needs the database project worktree. Run check without --staged."
                 )));
+            }
+            if number == 75 && restrict {
+                return Err(io::Error::other(
+                    "Rule 75 needs the complete worktree. Run without file selectors.",
+                ));
             }
             continue;
         }
@@ -166,7 +171,7 @@ pub(crate) fn run_check(
         let database_tests = if rules.is_empty()
             || rules
                 .iter()
-                .any(|n| rust::DATABASE_TEST_RULES.contains(n) || *n == 72)
+                .any(|n| rust::DATABASE_TEST_RULES.contains(n) || matches!(*n, 72 | 76))
         {
             rust::check_database_tests(&worktree, restrict, rules)?
         } else {
@@ -200,8 +205,15 @@ pub(crate) fn run_check(
             (49, review_rust_properties),
             (52, review_rust_streaming),
             (67, review_database_isolation),
-            (72, database_tests.sqlx_dependency),
+            (
+                72,
+                database_tests.sqlx_dependency && (rules.is_empty() || rules.contains(&72)),
+            ),
             (74, rules.contains(&74) || (rules.is_empty() && !restrict)),
+            (
+                76,
+                database_tests.sqlx_dependency && (rules.is_empty() || rules.contains(&76)),
+            ),
         ] {
             if !enabled {
                 continue;

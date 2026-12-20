@@ -255,6 +255,22 @@ boring exempt 74 --repository --reason 'AGENTS.md 已明确共享模块的职责
 
 特殊情况可以使用 `boring:reason[73]` 或范围豁免说明。缺少 Rust 实现的 SQL 文件可以按文件豁免。[回归项目](tests/projects/check_rule_73)
 
+### SQLx 离线元数据
+
+规则 75 在完整根 Cargo workspace 检查中，从显式 SQLx 查询宏提取静态 SQL，包括字面量拼接、文件引用以及 unchecked 宏。以 SQLx 使用的精确 SQL 字节（含空白）计算 SHA-256，要求仓库根 `.sqlx/query-<hash>.json` 被 Git 跟踪，JSON 中的 query、hash 和基本字段匹配。重复查询复用元数据核对结果。迁移 SQL、运行期查询和 QueryBuilder 无需生成该元数据。
+
+`boring check --rule 75` 单独核对完整工作树，不启动数据库、不编译项目。指定文件和暂存检查不执行这项跨文件校验；显式选择 75 时要求完整工作树。可通过局部理由或范围豁免记录例外。静态证据不足的宏别名和条件生成代码以及描述字段与实际数据库的一致性，由 SQLx 原生编译和项目验证覆盖。
+
+规则 76 使用与规则 72 相同的 Cargo 依赖识别，独立提醒项目建立元数据生成和验证流程。使用由当前迁移建立的临时数据库，覆盖所有受支持的 Feature 配置，在适用的 AGENTS.md 记录流程，再通过 `boring exempt 76 --repository --reason <reason>` 确认。
+
+```sh
+cargo sqlx prepare --workspace -- --all-targets
+cargo sqlx prepare --check --workspace -- --all-targets
+SQLX_OFFLINE=true cargo check --workspace --all-targets
+```
+
+生成及验证元数据时允许 SQLx 连接临时数据库，离线编译时强制离线。[完整性回归](tests/projects/check_rule_75) · [流程回归](tests/projects/check_rule_76)
+
 ### SQLx 项目的 Cargo 测试入口
 
 规则 72 从仓库根 `Cargo.toml` 对应的 `cargo metadata --no-deps` 核对 workspace 成员实际声明的 `sqlx` 依赖，包括重命名、可选依赖和从 workspace 继承的依赖。完整工作树检查或显式选择规则 72 时，匹配的仓库提醒一次。仅有 SQL 文件或未被成员继承的 workspace 依赖声明不会触发该规则。

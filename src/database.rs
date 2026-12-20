@@ -7,6 +7,7 @@ mod queries;
 mod relation_signature;
 mod sql_effect;
 mod sql_pairing;
+mod sqlx_offline;
 
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -33,6 +34,7 @@ pub(crate) const RULES: &[u16] = &[
     OPERATION_KIND_RULE,
     RELATION_SIGNATURE_RULE,
     sql_pairing::RULE,
+    sqlx_offline::RULE,
 ];
 
 #[derive(Default)]
@@ -41,6 +43,7 @@ pub(crate) struct DatabaseSources {
     pub sqlx: bool,
     pub operation_sql: bool,
     pub sql_pairing: bool,
+    pub sqlx_offline: bool,
 }
 
 impl DatabaseSources {
@@ -48,6 +51,7 @@ impl DatabaseSources {
         match number {
             OPERATION_KIND_RULE | RELATION_SIGNATURE_RULE => Some(self.operation_sql),
             sql_pairing::RULE => Some(self.sql_pairing),
+            sqlx_offline::RULE => Some(self.sqlx_offline),
             number if RULES.contains(&number) => Some(self.sql),
             _ => None,
         }
@@ -76,11 +80,16 @@ pub(crate) fn scan<'a>(
     let mut sources = DatabaseSources::default();
     let relation_check = selected.is_empty() || selected.contains(&RELATION_SIGNATURE_RULE);
     let pairing_check = selected.is_empty() || selected.contains(&sql_pairing::RULE);
-    let companions: HashSet<&Path> = if (relation_check || pairing_check) && full_scope {
-        paths.iter().copied().filter(|path| is_sql(path)).collect()
-    } else {
-        HashSet::new()
-    };
+    let mut offline = full_root
+        .filter(|root| root.join("Cargo.toml").is_file())
+        .filter(|_| selected.is_empty() || selected.contains(&sqlx_offline::RULE))
+        .map(sqlx_offline::OfflineCache::new);
+    let companions: HashSet<&Path> =
+        if (relation_check || pairing_check || offline.is_some()) && full_scope {
+            paths.iter().copied().filter(|path| is_sql(path)).collect()
+        } else {
+            HashSet::new()
+        };
     let rust_paths: HashSet<&Path> = if pairing_check && full_scope {
         paths
             .iter()
@@ -120,6 +129,10 @@ pub(crate) fn scan<'a>(
         let sqlx = rust::sqlx_sources(&source)
             .map_err(|e| io::Error::other(format!("{}: {e}", path.display())))?;
         sources.sqlx |= sqlx.used;
+        if let Some(cache) = &mut offline {
+            sources.sqlx_offline |=
+                review.sqlx_offline(path, &source, &sqlx, cache, &companions)?;
+        }
         sources.sql_pairing |= !sqlx.literals.is_empty() || !sqlx.external.is_empty();
         if pairing_check {
             review.sql_pairing(path, &source, &sqlx, full_root, &companions);

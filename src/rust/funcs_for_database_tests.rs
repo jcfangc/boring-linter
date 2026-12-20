@@ -290,7 +290,7 @@ pub fn check_database_tests(
         });
     // A member can have a migrations directory before it contains any scanned source files.
     let inspect_suites = !restricted && (rules.is_empty() || rules.contains(&SUITE));
-    let explicit_entrypoint = rules.contains(&72);
+    let explicit_entrypoint = rules.contains(&72) || rules.contains(&76);
     let inspect_sqlx = explicit_entrypoint || rules.is_empty() && !restricted;
     if !relevant && !inspect_suites && !inspect_sqlx {
         return Ok(review);
