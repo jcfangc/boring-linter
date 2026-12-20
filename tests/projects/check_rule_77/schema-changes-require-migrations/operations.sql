@@ -1,0 +1,23 @@
+CREATE TABLE apples(id bigint);
+ALTER TABLE apples ADD COLUMN weight numeric;
+CREATE INDEX apples_weight ON apples(weight);
+CREATE VIEW weights AS SELECT weight FROM apples;
+DROP VIEW weights;
+CREATE SCHEMA orchard;
+CREATE SEQUENCE apple_id;
+CREATE TYPE apple_kind AS ENUM ('green', 'red');
+SELECT id INTO snapshot FROM apples;
+-- boring:reason[77] The temporary table belongs to this connection.
+CREATE TEMP TABLE scratch(id bigint);
+CREATE TEMP TABLE unreasoned(id bigint);
+INSERT INTO apples VALUES (1);
+UPDATE apples SET weight = 1;
+DELETE FROM apples;
+TRUNCATE apples;
+REFRESH MATERIALIZED VIEW totals;
+SELECT 'CREATE TABLE fake(id int)';
+-- DROP TABLE fake;
+EXPLAIN SELECT id INTO hypothetical FROM apples;
+EXPLAIN ANALYZE SELECT id INTO actual FROM apples;
+CREATE FUNCTION identity_id(id bigint) RETURNS bigint LANGUAGE SQL AS $$ SELECT id $$;
+DROP FUNCTION identity_id(bigint);

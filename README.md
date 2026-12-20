@@ -239,6 +239,12 @@ boring exempt 67 --repository --reason '开发与 CI 创建临时库，使用独
 
 boring 只记录项目的判断，无法验证真实环境是否隔离。文件、目录和 `boring:reason` 注释不能豁免这条提醒。规则 67 的豁免不会消除 SQL 或测试配对诊断。[回归项目](tests/projects/check_database_isolation)
 
+### 数据库结构变更位于迁移文件
+
+规则 77 使用 PostgreSQL AST 复核明确的表、索引、视图、Schema、类型、函数、触发器、扩展等结构对象变更，包括 `SELECT INTO` 建表。将结构变更放在 `migrations/` 直属的 SQL 文件中。普通数据写入、TRUNCATE、物化视图刷新及数据库、角色初始化不属于该规则；SQL 解析覆盖缺口由 60 复核。数据库操作目录及其测试镜像中即使关系目录名为 migrations，也仍按操作实现检查；tests/migrations 中的测试 SQL 同样适用。
+
+运行时确需临时表或其他结构变更时，在对应语句上方写 `boring:reason[77]`，或使用范围豁免。规则支持完整、指定文件及暂存源码检查。[回归项目](tests/projects/check_rule_77)
+
 ### 共享代码职责与归属
 
 规则 74 在完整工作树检查时提醒一次，适用于所有项目。共享代码应根据实际职责命名，并放在使用者最近的公共祖先下。将该原则加入适用的 AGENTS.md，确认项目约定后记录仓库级理由。

@@ -91,7 +91,10 @@ pub(super) fn effect(statement: &Statement) -> Effect {
 
 // An ordinary EXPLAIN does not execute its child statement. The parser keeps
 // PostgreSQL's parenthesized utility options separate from the ANALYZE flag.
-fn executes_explain(analyze: bool, options: &[sqlparser::ast::UtilityOption]) -> Option<bool> {
+pub(super) fn executes_explain(
+    analyze: bool,
+    options: &[sqlparser::ast::UtilityOption],
+) -> Option<bool> {
     let mut options = options
         .iter()
         .filter(|option| option.name.value.eq_ignore_ascii_case("analyze"));
