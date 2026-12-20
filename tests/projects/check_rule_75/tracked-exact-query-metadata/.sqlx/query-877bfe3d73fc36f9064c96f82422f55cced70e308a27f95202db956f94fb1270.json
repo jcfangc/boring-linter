@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM apples;\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "877bfe3d73fc36f9064c96f82422f55cced70e308a27f95202db956f94fb1270"
+}

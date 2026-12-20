@@ -1,7 +1,7 @@
 //! Recognize the declared database operation layout.
 
 use std::collections::HashSet;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 use boring_linter::rust::SqlxFileReference;
 
@@ -52,22 +52,31 @@ pub(super) fn references_companion(
     reference: &SqlxFileReference,
     companions: &HashSet<&Path>,
 ) -> bool {
+    resolve_reference(root, source, reference).is_some_and(|candidate| {
+        candidate.with_extension("") == source.with_extension("")
+            && companions.contains(candidate.as_path())
+    })
+}
+
+pub(super) fn resolve_reference(
+    root: &Path,
+    source: &Path,
+    reference: &SqlxFileReference,
+) -> Option<PathBuf> {
     let (base, reference) = match reference {
         SqlxFileReference::SourceRelative(file) => (source.parent(), file),
         SqlxFileReference::CrateRelative(file) => (crate_base(root, source), file),
     };
-    let Some(base) = base else { return false };
-    let mut candidate = base.to_path_buf();
+    let mut candidate = base?.to_path_buf();
     for component in Path::new(reference).components() {
         match component {
             Component::Normal(name) => candidate.push(name),
             Component::CurDir => {}
             // Parent traversal can cross a symlink. Leave it unresolved.
-            _ => return false,
+            _ => return None,
         }
     }
-    candidate.with_extension("") == source.with_extension("")
-        && companions.contains(candidate.as_path())
+    Some(candidate)
 }
 
 fn crate_base<'a>(root: &Path, source: &'a Path) -> Option<&'a Path> {

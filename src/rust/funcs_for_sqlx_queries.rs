@@ -99,6 +99,8 @@ pub fn sqlx_literals(source: &str) -> syn::Result<Vec<(usize, String)>> {
 pub struct SqlxSources {
     pub used: bool,
     pub literals: Vec<(usize, String)>,
+    // Positions in literals originating from SQLx compile-time macros.
+    pub macro_literals: Vec<usize>,
     // The static scanner cannot see the SQL in a runtime-built expression.
     pub opaque: bool,
     // Resolve file-backed queries against their declared base directory.
@@ -220,6 +222,9 @@ impl Scan {
                 return;
             }
         } else if let Some(sql) = macro_text(expression) {
+            self.sources
+                .macro_literals
+                .push(self.sources.literals.len());
             self.sources
                 .literals
                 .push((expression.span().start().line, sql));
