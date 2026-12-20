@@ -51,7 +51,7 @@ pub(crate) fn run_check(
         }
         if matches!(
             number,
-            10 | 11 | 27 | 28 | 29 | SCRIPT_RATIO_NUMBER | 31..=49 | 52
+            10 | 11 | 27 | 28 | 29 | SCRIPT_RATIO_NUMBER | 31..=49 | 52 | 74
         ) && !staged
         {
             continue;
@@ -201,6 +201,7 @@ pub(crate) fn run_check(
             (52, review_rust_streaming),
             (67, review_database_isolation),
             (72, database_tests.sqlx_dependency),
+            (74, rules.contains(&74) || (rules.is_empty() && !restrict)),
         ] {
             if !enabled {
                 continue;
