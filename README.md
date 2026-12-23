@@ -347,6 +347,24 @@ fn legacy_find(id: UserId) -> User {
 AST 只提供结构证据。包装的类型安全、接口适配、孤儿规则桥接、所有权约束等实际职责由项目说明。
 [回归项目](tests/projects/check_thin_wrappers)
 
+### Rust 字段封装
+
+规则 78 默认复核直接访问链中的第二个字段，例如 `self.order.customer` 和 `self.orders[0].customer`。字段所属对象管理其内部数据与行为，调用 `self.order.calculate()` 符合这一边界。具名字段和元组字段均适用，读取、借用、赋值以及作为方法接收者的访问采用相同判断。
+
+括号、借用、解引用、索引、问号及只包含一个尾表达式的代码块保持字段访问深度。方法调用、函数调用等计算表达式划定新的访问链。AST 检查定位每条直接访问链的首次跨越；局部变量之间的别名关系和宏展开需要项目判断。
+
+确需访问嵌套的数据结构时，可在访问表达式开始处或首次跨越的字段上一行写同缩进的 `boring:reason[78]`，也可使用文件、目录或仓库范围豁免。
+
+```rust
+// The order owns the customer-related behavior.
+self.order.calculate_tax();
+
+// boring:reason[78] 保持外部数据传输格式的嵌套结构。
+let city = dto.customer.address.city;
+```
+
+支持 `boring check --rule 78` 和 `boring check --staged --rule 78`。[回归项目](tests/projects/check_rule_78)
+
 ### Rust 类型归属文件
 
 `check-rust-layout [FILES]...` 检查采用 `type_*.rs` 命名约定的 Rust 源码。文件中应有顶层

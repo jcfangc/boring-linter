@@ -60,5 +60,8 @@ pub use funcs_for_forwarding::FORWARDING_REQUIREMENT;
 mod funcs_for_single_field_structs;
 pub use funcs_for_single_field_structs::WRAPPER_REQUIREMENT;
 
+mod funcs_for_field_access;
+pub use funcs_for_field_access::review_field_access;
+
 mod funcs_for_cargo_project;
 pub use funcs_for_cargo_project::can_check_owner_modules;

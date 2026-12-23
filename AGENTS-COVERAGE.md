@@ -87,5 +87,6 @@ boring-linter 只检查能从源码 AST 直接得到、且足以支撑诊断的�
 
 ## 其他已发布检查与待决配置
 
+- **字段封装**。规则 78 来自维护者独立确认的设计选择，复核 Rust 直接访问链中的第二个字段，支持局部理由和范围豁免。[回归项目](tests/projects/check_rule_78)。
 - **意图注释**。**已发布** [PR #33](https://github.com/jcfangc/boring-linter/pull/33) 从已关闭的草稿 #12 拆出显式可选的 `check-intent-comments`。开关选择布局信号，Rust/Python 各有独立关键字默认值。语法树定位候选点，意图质量由 reviewer 判断。单语句守卫分支的默认降噪待定。候选版会继续提示只含 TODO、FIXME、XXX 或 TBD 的注释。规则来源为本地上游草案 blob `4395cf021e79abe69db7a0ac131cbce92e020a84`。[项目用例](tests/check_intent_comments.rs)。
 - **用户目录选择**。当前 `check --config` 的用户配置只支持 `files`。每个回归场景独立创建临时 Git 小项目。建议先确认用户是否需要目录配置，以及默认 Git 扫描是否已满足日常需求。`directories` 当前仍是提议。
