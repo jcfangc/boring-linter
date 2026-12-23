@@ -245,6 +245,32 @@ boring 只记录项目的判断，无法验证真实环境是否隔离。文件�
 
 运行时确需临时表或其他结构变更时，在对应语句上方写 `boring:reason[77]`，或使用范围豁免。规则支持完整、指定文件及暂存源码检查。[回归项目](tests/projects/check_rule_77)
 
+### SQLx 原生迁移验证与历史冻结
+
+规则 79 从 Cargo metadata 识别使用 SQLx 且包含迁移目录的 workspace。它提醒项目在自己的 Cargo 测试中使用当前依赖版本的 SQLx API 解析迁移。可以使用下面的原生 API。
+
+```rust
+use sqlx::migrate::Migrator;
+use std::path::Path;
+
+let current = Migrator::new(Path::new("migrations")).await?;
+// Inspect migration versions and types through current.iter().
+```
+
+测试应确认预期的迁移文件全部被原生 API 识别、版本及可逆迁移的身份合法，并使用同一 Git 冻结基准的迁移目录解析结果，核对新增版本大于已冻结的最大版本。SQLx 旧版可能忽略无法识别的文件名，项目需要显式验证文件覆盖。原有序号文件继续保留，新迁移推荐执行 `cargo sqlx migrate add --timestamp <name>`。在适用的 AGENTS.md 中记录原生测试，确认后使用 `boring exempt 79 --repository --reason <reason>`。
+
+规则 80 将合入主分支的迁移文件冻结为原始路径及字节内容，按 Git 基准核对仓库根和有 Cargo.toml 的 crate 中 `migrations/` 直属的 SQL 文件，并排除 Rust 测试项目目录。修改、改名、删除、成为非普通文件或取消跟踪都会产生诊断。新文件可以追加，版本顺序由规则 79 的 SQLx 原生测试验证。
+
+基准默认取本地 `refs/remotes/origin/main`，其次取本地 `refs/heads/main`。本地也可显式选择其他冻结提交。仓库已有提交历史却缺少可解析基准时，当前快照或 HEAD 存在迁移证据，或显式选择规则 80，都会触发仓库级提醒。CI 应传入 PR 的确切 base SHA，即使分支已经删除全部迁移文件也能核对。
+
+```sh
+boring check --rule 80
+boring check --staged --rule 80
+boring check --migration-base <main-or-pr-base-sha>
+```
+
+规则 80 对完整工作树使用 Git 的无过滤哈希核对实际字节，对暂存检查使用整个 Git 索引的 blob ID，包含删除及已提交的分支变更。这项检查使用本地 Git 数据，指定文件时默认跳过；显式选择 80 需要完整快照。例外通过范围豁免记录。[原生验证回归](tests/projects/check_rule_79) · [历史冻结回归](tests/projects/check_rule_80)
+
 ### 共享代码职责与归属
 
 规则 74 在完整工作树检查时提醒一次，适用于所有项目。共享代码应根据实际职责命名，并放在使用者最近的公共祖先下。将该原则加入适用的 AGENTS.md，确认项目约定后记录仓库级理由。

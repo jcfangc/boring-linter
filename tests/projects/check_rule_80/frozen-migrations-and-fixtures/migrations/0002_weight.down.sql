@@ -1,0 +1,1 @@
+ALTER TABLE apples DROP COLUMN weight;

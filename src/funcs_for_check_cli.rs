@@ -9,7 +9,9 @@ use std::fs::{self, File};
 use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
 
-use boring_linter::git_worktree::{StagedFiles, Worktree};
+use boring_linter::git_worktree::{
+    MigrationHistoryReview, StagedFiles, Worktree, check_migration_history,
+};
 use boring_linter::{Config, Diagnostic, Severity, python, rust};
 
 use crate::{Format, human_path, validate_file};
@@ -21,6 +23,7 @@ pub(crate) fn run_check(
     staged: bool,
     rules: &[u16],
     mut max_shell_percent: Option<u8>,
+    migration_base: Option<&str>,
 ) -> io::Result<bool> {
     let mut restrict = !files.is_empty();
     if let Some(path) = config {
@@ -40,8 +43,17 @@ pub(crate) fn run_check(
         ));
     }
     let selectors = restrict.then_some(files.as_slice());
+    let migration_history_enabled = !restrict && (rules.is_empty() || rules.contains(&80));
     for &number in rules {
-        if rust::DATABASE_TEST_RULES.contains(&number) || matches!(number, 67 | 72 | 75 | 76) {
+        if number == 80 {
+            if restrict {
+                return Err(io::Error::other(
+                    "Rule 80 needs the complete repository snapshot. Run without file selectors.",
+                ));
+            }
+            continue;
+        }
+        if rust::DATABASE_TEST_RULES.contains(&number) || matches!(number, 67 | 72 | 75 | 76 | 79) {
             if staged {
                 return Err(io::Error::other(format!(
                     "Rule {number} needs the database project worktree. Run check without --staged."
@@ -77,16 +89,21 @@ pub(crate) fn run_check(
             .iter()
             .map(|entry| entry.path.as_path())
             .collect();
-        let (diagnostics, database) = scan_sources(&paths, rules, None, |position| {
+        let (mut diagnostics, database) = scan_sources(&paths, rules, None, |position| {
             String::from_utf8(index.read(&index.sources[position])?).map_err(io::Error::other)
         })?;
-        render_staged(
-            format,
-            diagnostics,
-            &root,
-            &index,
-            &applicable_rules(&paths, rules, &database),
-        )
+        let history = if migration_history_enabled {
+            check_migration_history(&root, &paths, true, migration_base, rules.contains(&80))?
+        } else {
+            MigrationHistoryReview::default()
+        };
+        let mut numbers = applicable_rules(&paths, rules, &database);
+        if history.applicable {
+            numbers.push(80);
+            diagnostics.extend(history.diagnostics());
+        }
+        diagnostics.sort_by(|a, b| (a.path, a.line, a.rule).cmp(&(b.path, b.line, b.rule)));
+        render_staged(format, diagnostics, &root, &index, &numbers)
     } else {
         let worktree = Worktree::discover(selectors)?;
         let paths: Vec<_> = worktree.sources.iter().map(PathBuf::as_path).collect();
@@ -105,44 +122,65 @@ pub(crate) fn run_check(
         let shared_rules: Vec<_> = (46..=48)
             .filter(|number| rules.contains(number) || rules.is_empty() && rust_project)
             .collect();
-        let (mut diagnostics, database, native, ownership) = std::thread::scope(|scope| {
-            let ownership = (check_ownership || !shared_rules.is_empty()).then(|| {
-                scope.spawn(|| {
-                    rust::check_owner_modules(
-                        &worktree.root,
-                        &paths,
-                        check_ownership,
-                        &shared_rules,
-                    )
-                })
-            });
-            let probe = scope.spawn(|| native_type_policy(&worktree.root, &paths, rules));
-            let (diagnostics, database) = scan_sources(
-                &paths,
-                rules,
-                (!restrict).then_some(worktree.root.as_path()),
-                |position| {
-                    let full_path = worktree.root.join(paths[position]);
-                    validate_file(&full_path)?;
-                    fs::read_to_string(full_path)
-                },
-            )?;
-            Ok::<_, io::Error>((
-                diagnostics,
-                database,
-                probe
-                    .join()
-                    .map_err(|_| io::Error::other("native policy worker panicked"))?,
-                ownership
-                    .map(|worker| {
-                        worker
-                            .join()
-                            .map_err(|_| io::Error::other("module ownership worker panicked"))?
+        let (mut diagnostics, database, native, ownership, history) =
+            std::thread::scope(|scope| {
+                let history = scope.spawn(|| {
+                    if migration_history_enabled {
+                        check_migration_history(
+                            &worktree.root,
+                            &paths,
+                            false,
+                            migration_base,
+                            rules.contains(&80),
+                        )
+                    } else {
+                        Ok(MigrationHistoryReview::default())
+                    }
+                });
+                let ownership = (check_ownership || !shared_rules.is_empty()).then(|| {
+                    scope.spawn(|| {
+                        rust::check_owner_modules(
+                            &worktree.root,
+                            &paths,
+                            check_ownership,
+                            &shared_rules,
+                        )
                     })
-                    .transpose(),
-            ))
-        })?;
+                });
+                let probe = scope.spawn(|| native_type_policy(&worktree.root, &paths, rules));
+                let (diagnostics, database) = scan_sources(
+                    &paths,
+                    rules,
+                    (!restrict).then_some(worktree.root.as_path()),
+                    |position| {
+                        let full_path = worktree.root.join(paths[position]);
+                        validate_file(&full_path)?;
+                        fs::read_to_string(full_path)
+                    },
+                )?;
+                Ok::<_, io::Error>((
+                    diagnostics,
+                    database,
+                    probe
+                        .join()
+                        .map_err(|_| io::Error::other("native policy worker panicked"))?,
+                    ownership
+                        .map(|worker| {
+                            worker
+                                .join()
+                                .map_err(|_| io::Error::other("module ownership worker panicked"))?
+                        })
+                        .transpose(),
+                    history
+                        .join()
+                        .map_err(|_| io::Error::other("migration history worker panicked"))??,
+                ))
+            })?;
         let mut numbers = applicable_rules(&paths, rules, &database);
+        if history.applicable {
+            numbers.push(80);
+            diagnostics.extend(history.diagnostics());
+        }
         for (number, finding) in native {
             numbers.push(number);
             diagnostics.extend(finding);
@@ -171,7 +209,7 @@ pub(crate) fn run_check(
         let database_tests = if rules.is_empty()
             || rules
                 .iter()
-                .any(|n| rust::DATABASE_TEST_RULES.contains(n) || matches!(*n, 72 | 76))
+                .any(|n| rust::DATABASE_TEST_RULES.contains(n) || matches!(*n, 72 | 76 | 79))
         {
             rust::check_database_tests(&worktree, restrict, rules)?
         } else {
@@ -213,6 +251,10 @@ pub(crate) fn run_check(
             (
                 76,
                 database_tests.sqlx_dependency && (rules.is_empty() || rules.contains(&76)),
+            ),
+            (
+                79,
+                database_tests.sqlx_migrations && (rules.is_empty() || rules.contains(&79)),
             ),
         ] {
             if !enabled {

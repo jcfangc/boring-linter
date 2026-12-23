@@ -191,6 +191,9 @@ enum Command {
         /// Maximum Shell share of tracked Shell and Python lines (0 to 100).
         #[arg(long, value_parser = clap::value_parser!(u8).range(0..=100))]
         max_shell_percent: Option<u8>,
+        /// Local Git commit or ref that freezes historical migration files.
+        #[arg(long)]
+        migration_base: Option<String>,
         #[arg(long, value_enum, default_value = "human")]
         format: Format,
     },
@@ -352,7 +355,7 @@ fn run(command: Command) -> io::Result<bool> {
         Command::Rules(args) => list_rules(args),
         Command::Exempt(args) => run_exempt(args),
         Command::CheckRustTypes { files, format } => {
-            run_check(files, None, format, false, &[10], None)
+            run_check(files, None, format, false, &[10], None, None)
         }
         Command::CheckLoopUsage { files, format } => {
             funcs_for_source_checks_cli::run_source_review(
@@ -425,7 +428,16 @@ fn run(command: Command) -> io::Result<bool> {
             config,
             format,
             max_shell_percent,
-        } => run_check(files, config, format, staged, &rules, max_shell_percent),
+            migration_base,
+        } => run_check(
+            files,
+            config,
+            format,
+            staged,
+            &rules,
+            max_shell_percent,
+            migration_base.as_deref(),
+        ),
     }
 }
 
