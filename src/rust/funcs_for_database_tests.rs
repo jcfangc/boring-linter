@@ -207,6 +207,7 @@ pub struct DatabaseTestReview {
     pub enabled: BTreeSet<u16>,
     pub findings: Vec<OwnerModuleFinding>,
     pub sqlx_dependency: bool,
+    pub sqlx_migrations: bool,
     unverified: BTreeMap<u16, BTreeSet<PathBuf>>,
 }
 
@@ -290,7 +291,7 @@ pub fn check_database_tests(
         });
     // A member can have a migrations directory before it contains any scanned source files.
     let inspect_suites = !restricted && (rules.is_empty() || rules.contains(&SUITE));
-    let explicit_entrypoint = rules.contains(&72) || rules.contains(&76);
+    let explicit_entrypoint = rules.iter().any(|number| matches!(number, 72 | 76 | 79));
     let inspect_sqlx = explicit_entrypoint || rules.is_empty() && !restricted;
     if !relevant && !inspect_suites && !inspect_sqlx {
         return Ok(review);
@@ -311,6 +312,13 @@ pub fn check_database_tests(
                 .iter()
                 .any(|dependency| dependency.name == "sqlx")
         });
+        review.sqlx_migrations = review.sqlx_dependency
+            && packages.keys().any(|base| {
+                root.join(base)
+                    .join("migrations")
+                    .symlink_metadata()
+                    .is_ok_and(|meta| meta.is_dir())
+            });
     }
     if !relevant && !inspect_suites {
         return Ok(review);

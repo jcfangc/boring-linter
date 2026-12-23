@@ -124,31 +124,10 @@ impl StagedFiles {
             return Err(io::Error::other("Invalid Git blob ID for staged file"));
         }
         let contents = git(&self.working_directory, &["cat-file", "blob", blob], &[])?;
-        if contents.is_empty() && self.intent_to_add(&root.join(path))? {
+        if contents.is_empty() && intent_to_add(&self.working_directory, &root.join(path))? {
             return Ok(None);
         }
         Ok(Some(contents))
-    }
-
-    // ls-files reports the empty blob for both "git add -N" and a real empty
-    // file. Only the former changes status when Git hides intent-to-add entries.
-    fn intent_to_add(&self, path: &Path) -> io::Result<bool> {
-        let status = |visibility| {
-            git(
-                &self.working_directory,
-                &[
-                    "diff",
-                    "--cached",
-                    "--name-status",
-                    "--no-relative",
-                    "--no-renames",
-                    visibility,
-                    "-z",
-                ],
-                &[path],
-            )
-        };
-        Ok(status("--ita-visible-in-index")? != status("--ita-invisible-in-index")?)
     }
 
     pub fn read(&self, source: &StagedSource) -> io::Result<Vec<u8>> {
@@ -161,6 +140,27 @@ impl StagedFiles {
             &[],
         )
     }
+}
+
+// ls-files reports the empty blob for both "git add -N" and a real empty
+// file. Only the former changes status when Git hides intent-to-add entries.
+pub(super) fn intent_to_add(directory: &Path, path: &Path) -> io::Result<bool> {
+    let status = |visibility| {
+        git(
+            directory,
+            &[
+                "diff",
+                "--cached",
+                "--name-status",
+                "--no-relative",
+                "--no-renames",
+                visibility,
+                "-z",
+            ],
+            &[path],
+        )
+    };
+    Ok(status("--ita-visible-in-index")? != status("--ita-invisible-in-index")?)
 }
 
 fn staged_selectors(working_directory: &Path, paths: &[PathBuf]) -> io::Result<BTreeSet<PathBuf>> {

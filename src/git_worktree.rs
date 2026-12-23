@@ -10,19 +10,22 @@ pub struct Worktree {
     pub sources: BTreeSet<PathBuf>,
 }
 
-pub(crate) fn git(dir: &Path, args: &[&str], paths: &[&Path]) -> io::Result<Vec<u8>> {
+fn git_command(dir: &Path) -> Command {
     let mut command = Command::new("git");
-    command
-        .current_dir(dir)
-        .arg("--literal-pathspecs")
-        .args(args);
-    if !paths.is_empty() {
-        command.arg("--").args(paths);
-    }
+    command.current_dir(dir).arg("--literal-pathspecs");
     for (key, _) in std::env::vars_os() {
         if key.as_encoded_bytes().starts_with(b"GIT_TRACE") {
             command.env_remove(key);
         }
+    }
+    command
+}
+
+pub(crate) fn git(dir: &Path, args: &[&str], paths: &[&Path]) -> io::Result<Vec<u8>> {
+    let mut command = git_command(dir);
+    command.args(args);
+    if !paths.is_empty() {
+        command.arg("--").args(paths);
     }
     let output = command.output()?;
     // Git can report an incomplete directory walk with a successful status.
@@ -212,3 +215,6 @@ fn relative_selectors(root: &Path, selectors: &[PathBuf]) -> io::Result<BTreeSet
 
 mod staged;
 pub use staged::{StagedFiles, StagedSource};
+
+mod migration_history;
+pub use migration_history::{MigrationHistoryReview, check_migration_history};
