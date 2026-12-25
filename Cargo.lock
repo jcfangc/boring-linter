@@ -81,7 +81,7 @@ dependencies = [
 
 [[package]]
 name = "boring-linter"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "clap",
  "heck",

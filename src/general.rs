@@ -13,3 +13,6 @@ pub use funcs_for_source_reasons::SourceReview;
 
 mod funcs_for_reason_number;
 pub use funcs_for_reason_number::reason_number;
+
+// Check the intent of individual control-flow decisions independently of layout.
+pub(crate) mod funcs_for_control_comments;
