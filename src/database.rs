@@ -10,6 +10,7 @@ mod sql_effect;
 mod sql_pairing;
 mod sqlx_offline;
 mod upsert;
+mod write_filter;
 
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -39,6 +40,7 @@ pub(crate) const RULES: &[u16] = &[
     sqlx_offline::RULE,
     migration_structure::RULE,
     upsert::RULE,
+    write_filter::RULE,
 ];
 
 #[derive(Default)]
@@ -290,6 +292,7 @@ impl<'a> Review<'a, '_> {
         };
         self.migration_structure(site, line, &statement);
         self.upserts(site, &statement);
+        self.write_filter(site, &statement);
         self.operation_statement(site, line, &statement);
         self.relation_signatures.observe(site, line, &statement);
         match &statement {

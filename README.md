@@ -165,6 +165,23 @@ ON CONFLICT (item_id) DO UPDATE SET quantity = excluded.quantity;
 
 Rust 内联 SQLx 定位到 SQL 实参的起始行，理由用 `// boring:reason[82]`。同一实参里的多处更新分别报告，诊断会标出 SQL 中的行和列。执行 `boring check --rule 82` 可单独检查，加 `--staged` 可检查暂存区。[回归项目](tests/projects/check_rule_82) · [断言](tests/check_rule_82.rs)
 
+### UPDATE 与 DELETE 的行筛选
+
+规则 83 随 `boring check` 默认检查 PostgreSQL 文件和 Rust 中可提取的 SQLx 静态 SQL。每条 `UPDATE`、`DELETE` 缺少自己的 `WHERE` 或直接写了 `WHERE TRUE` 时，分别提醒复核。大小写、注释和包裹 `TRUE` 的多层括号不影响判断。
+
+```sql
+WITH removed AS (
+    DELETE FROM cache RETURNING id
+)
+UPDATE jobs SET ready = true WHERE id IN (SELECT id FROM removed);
+```
+
+上例只提醒 `DELETE`。同样，`UPDATE` 赋值子查询或 `DELETE USING` 子查询里的 `WHERE` 只约束子查询本身。`INSERT ... ON CONFLICT DO UPDATE` 和 `MERGE` 的分支不参与检查。普通 `EXPLAIN` 跳过，明确执行的 `EXPLAIN ANALYZE` 会检查其中的写操作。
+
+SQL 文件定位到操作关键字，Rust 内联 SQL 定位到 SQL 实参起始行。确需全量写入时，在该行正上方用同缩进的独立注释说明理由，例如 `-- boring:reason[83] 每日从事件日志重建全部缓存`，Rust 中使用 `//`。也可使用文件或目录范围豁免。
+
+规则只检查这两种语法，不化简 `WHERE 1 = 1` 等表达式。条件能否充分限制写入范围、并发下的原子性和隔离性由项目验证。可用 `boring check --rule 83` 单独检查，也支持指定文件及 `--staged`。[回归项目](tests/projects/check_rule_83)
+
 ### 数据库操作分类
 
 规则 70 检查 `databases/query/<relations>/<operation>` 和 `databases/mutation/<relations>/<operation>` 下的 Rust 与 SQL 文件，支持 crate 根、src 和工作区成员路径，跳过模块声明文件以及 `tests/databases/` 测试镜像。同样形状的其他 kind 目录中，只要发现明确的 SQL 读取或写入，就提醒使用 query 或 mutation。
@@ -350,7 +367,7 @@ boring exempt 72 --repository --reason 'Cargo runner 仅为数据库测试目标
 | 65 | 上面六种宏的 `*_unchecked!` 变体。它们仍检查 SQL，但会跳过部分类型检查。 |
 | 66 | 查询函数的其他输入（包括变量和常量名）、`sqlx::raw_sql`、`sqlx::QueryBuilder::new` 或 `with_arguments`。提示复核运行期接口的必要性。 |
 
-在调用正上方写同缩进的独立理由。规则 16 也接受写在多行调用的 SQL 实参正上方。每条理由只解释对应编号，规则 53–60 和 82 仍独立检查。
+在调用正上方写同缩进的独立理由。规则 16 也接受写在多行调用的 SQL 实参正上方。每条理由只解释对应编号，规则 53–60、82 和 83 仍独立检查。
 
 ```rust
 let total = sqlx::query_scalar!("SELECT count(*) FROM apples");
