@@ -151,6 +151,20 @@ CREATE MATERIALIZED VIEW daily_sales AS SELECT sum(amount) FROM payments;
 声明和理由的真实性由审查员判断。历史迁移可以用 `boring exempt 53 --file migrations/001.sql --reason '已部署的迁移由历史版本冻结'` 记录例外。
 [常规项目](tests/projects/check_database) · [常规断言](tests/check_database.rs) · [对抗项目](tests/projects/check_database_adversarial) · [对抗断言](tests/check_database_adversarial.rs)
 
+### PostgreSQL 冲突更新
+
+规则 82 默认逐处提醒 `INSERT … ON CONFLICT … DO UPDATE`，因为它可能改写已有记录。需要保留历史时可以追加记录，冲突时应保留原值则用 `DO NOTHING`。确实需要覆盖时，在对应 `INSERT` 行正上方用同缩进的独立注释说明理由，也可按文件或目录豁免。
+
+```sql
+-- boring:reason[82] 每次盘点都已追加到历史表，这张表只保存最近一次盘点结果。
+INSERT INTO latest_counts (item_id, quantity) VALUES ($1, $2)
+ON CONFLICT (item_id) DO UPDATE SET quantity = excluded.quantity;
+```
+
+同一条语句的多个写入 CTE 和主语句分别检查，带 `WHERE` 的冲突更新也会提醒。`EXPLAIN` 仅在明确开启 `ANALYZE` 时检查其内部写入。规则只看已解析的 SQL 结构，不根据表名推断业务含义或判断运行时是否发生冲突。
+
+Rust 内联 SQLx 定位到 SQL 实参的起始行，理由用 `// boring:reason[82]`。同一实参里的多处更新分别报告，诊断会标出 SQL 中的行和列。执行 `boring check --rule 82` 可单独检查，加 `--staged` 可检查暂存区。[回归项目](tests/projects/check_rule_82) · [断言](tests/check_rule_82.rs)
+
 ### 数据库操作分类
 
 规则 70 检查 `databases/query/<relations>/<operation>` 和 `databases/mutation/<relations>/<operation>` 下的 Rust 与 SQL 文件，支持 crate 根、src 和工作区成员路径，跳过模块声明文件以及 `tests/databases/` 测试镜像。同样形状的其他 kind 目录中，只要发现明确的 SQL 读取或写入，就提醒使用 query 或 mutation。
@@ -336,7 +350,7 @@ boring exempt 72 --repository --reason 'Cargo runner 仅为数据库测试目标
 | 65 | 上面六种宏的 `*_unchecked!` 变体。它们仍检查 SQL，但会跳过部分类型检查。 |
 | 66 | 查询函数的其他输入（包括变量和常量名）、`sqlx::raw_sql`、`sqlx::QueryBuilder::new` 或 `with_arguments`。提示复核运行期接口的必要性。 |
 
-在调用正上方写同缩进的独立理由。规则 16 也接受写在多行调用的 SQL 实参正上方。每条理由只解释对应编号，规则 53–60 仍独立检查。
+在调用正上方写同缩进的独立理由。规则 16 也接受写在多行调用的 SQL 实参正上方。每条理由只解释对应编号，规则 53–60 和 82 仍独立检查。
 
 ```rust
 let total = sqlx::query_scalar!("SELECT count(*) FROM apples");
