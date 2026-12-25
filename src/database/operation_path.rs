@@ -40,6 +40,13 @@ pub(super) fn is_operation(path: &Path) -> bool {
     operation_kind(path).is_some()
 }
 
+pub(super) fn is_business_operation(path: &Path) -> bool {
+    matches!(
+        operation_kind(path),
+        Some(OperationKind::Query | OperationKind::Mutation)
+    )
+}
+
 pub(super) fn relation_directory(path: &Path) -> Option<&str> {
     path.parent()?.file_name()?.to_str()
 }

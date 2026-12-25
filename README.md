@@ -182,6 +182,31 @@ SQL 文件定位到操作关键字，Rust 内联 SQL 定位到 SQL 实参起始�
 
 规则只检查这两种语法，不化简 `WHERE 1 = 1` 等表达式。条件能否充分限制写入范围、并发下的原子性和隔离性由项目验证。可用 `boring check --rule 83` 单独检查，也支持指定文件及 `--staged`。[回归项目](tests/projects/check_rule_83)
 
+### 业务操作中 UPDATE 与 DELETE 的返回值
+
+规则 84 随 `boring check` 默认执行，检查 `databases/{query,mutation}/<relations>/<operation>` 下的 SQL 文件和 Rust 中可提取的 SQLx 静态 SQL。支持 crate 根、`src` 和工作区成员路径。跳过迁移、`tests/databases/` 测试镜像、`mod.*` 和其他非操作文件。文件引用按所选 SQL 文件自身检查。
+
+每条可解析的 PostgreSQL `UPDATE`、`DELETE` 缺少自己的 `RETURNING` 时，规则 84 提醒复核调用者需要什么结果。写入型 CTE 和主操作分别检查，`INSERT … ON CONFLICT DO UPDATE` 和 `MERGE` 的分支不参与。只有明确开启 `ANALYZE` 时才检查 `EXPLAIN` 内的写入。规则 83 仍独立检查行筛选。
+
+调用者需要修改后的数据时，用 `RETURNING` 返回所需字段。例如，扣减库存后，调用者要展示这次扣减后的剩余数量。
+
+```sql
+UPDATE stock SET quantity = quantity - 1
+WHERE product_id = $1 AND quantity > 0
+RETURNING quantity;
+```
+
+预期恰好修改一行时，可用主键或唯一约束配合等值条件保证至多命中一行，再用 SQLx [`fetch_one()`](https://docs.rs/sqlx/0.8.6/sqlx/query/struct.Query.html#method.fetch_one) 读取结果。零行时它返回 `sqlx::Error::RowNotFound`，多行时只取首行，不会因结果超过一行而报错。规则 84 只核对 SQL 是否提供返回值，不判断调用者如何处理结果、实际行数或并发行为。
+
+只需受影响的行数或确认语句执行成功时，无需额外返回行。可在写入关键字正上方用同缩进的独立注释说明理由。批量操作可按业务要求检查或记录 `rows_affected()`。Rust 内联 SQL 在 SQL 实参起始行正上方用 `// boring:reason[84]`，也可按文件或目录豁免。
+
+```sql
+-- boring:reason[84] 批量清理允许删除零行，只统计删除总数。
+DELETE FROM cache WHERE expired_at < $1;
+```
+
+可用 `boring check --rule 84` 单独检查，也支持指定文件和 `--staged`。[回归项目](tests/projects/check_rule_84) · [断言](tests/check_rule_84.rs)
+
 ### 数据库操作分类
 
 规则 70 检查 `databases/query/<relations>/<operation>` 和 `databases/mutation/<relations>/<operation>` 下的 Rust 与 SQL 文件，支持 crate 根、src 和工作区成员路径，跳过模块声明文件以及 `tests/databases/` 测试镜像。同样形状的其他 kind 目录中，只要发现明确的 SQL 读取或写入，就提醒使用 query 或 mutation。
@@ -367,7 +392,7 @@ boring exempt 72 --repository --reason 'Cargo runner 仅为数据库测试目标
 | 65 | 上面六种宏的 `*_unchecked!` 变体。它们仍检查 SQL，但会跳过部分类型检查。 |
 | 66 | 查询函数的其他输入（包括变量和常量名）、`sqlx::raw_sql`、`sqlx::QueryBuilder::new` 或 `with_arguments`。提示复核运行期接口的必要性。 |
 
-在调用正上方写同缩进的独立理由。规则 16 也接受写在多行调用的 SQL 实参正上方。每条理由只解释对应编号，规则 53–60、82 和 83 仍独立检查。
+在调用正上方写同缩进的独立理由。规则 16 也接受写在多行调用的 SQL 实参正上方。每条理由只解释对应编号，规则 53–60、82–84 仍独立检查。
 
 ```rust
 let total = sqlx::query_scalar!("SELECT count(*) FROM apples");
