@@ -80,6 +80,11 @@ fn transitive_inputs_and_shared_exports_revoke_their_consumers() {
             [44, 45, 49, 52].as_slice(),
         ),
         ("src/funcs_for_source_scan.rs", [6, 67, 68, 69].as_slice()),
+        ("src/database/write_clauses.rs", [83, 84].as_slice()),
+        (
+            "src/database/operation_path.rs",
+            [70, 71, 73, 84].as_slice(),
+        ),
         ("src/rust.rs", [5, 6, 15, 68, 69].as_slice()),
         ("src/python.rs", [6, 7, 23, 31].as_slice()),
     ] {

@@ -9,7 +9,7 @@ pub(super) const RULE: super::Rule = rule! {
     sources: [
         "src/database.rs",
         "src/database/sql_effect.rs",
-        "src/database/write_filter.rs",
+        "src/database/write_clauses.rs",
         "src/funcs_for_check_cli.rs",
         "src/funcs_for_source_scan.rs",
         "src/git_worktree.rs",

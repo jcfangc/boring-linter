@@ -10,7 +10,7 @@ mod sql_effect;
 mod sql_pairing;
 mod sqlx_offline;
 mod upsert;
-mod write_filter;
+mod write_clauses;
 
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -40,7 +40,8 @@ pub(crate) const RULES: &[u16] = &[
     sqlx_offline::RULE,
     migration_structure::RULE,
     upsert::RULE,
-    write_filter::RULE,
+    write_clauses::FILTER_RULE,
+    write_clauses::RETURNING_RULE,
 ];
 
 #[derive(Default)]
@@ -48,6 +49,7 @@ pub(crate) struct DatabaseSources {
     pub sql: bool,
     pub sqlx: bool,
     pub operation_sql: bool,
+    pub business_sql: bool,
     pub sql_pairing: bool,
     pub sqlx_offline: bool,
 }
@@ -56,6 +58,7 @@ impl DatabaseSources {
     pub(crate) fn applicable(&self, number: u16) -> Option<bool> {
         match number {
             OPERATION_KIND_RULE | RELATION_SIGNATURE_RULE => Some(self.operation_sql),
+            write_clauses::RETURNING_RULE => Some(self.business_sql),
             sql_pairing::RULE => Some(self.sql_pairing),
             sqlx_offline::RULE => Some(self.sqlx_offline),
             number if RULES.contains(&number) => Some(self.sql),
@@ -109,25 +112,22 @@ pub(crate) fn scan<'a>(
         if !is_sql(path) && path.extension().is_none_or(|ext| ext != "rs") {
             continue;
         }
+        let business = operation_path::is_business_operation(path);
+        // An isolated RETURNING check needs no SQL or Rust outside business operations.
+        if selected == [write_clauses::RETURNING_RULE] && !business {
+            continue;
+        }
         let source =
             read(index).map_err(|e| io::Error::other(format!("{}: {e}", path.display())))?;
         if is_sql(path) {
             sources.sql = true;
             sources.operation_sql |= operation_path::is_operation(path);
-            if pairing_check
-                && full_scope
-                && matches!(
-                    operation_path::operation_kind(path),
-                    Some(
-                        operation_path::OperationKind::Query
-                            | operation_path::OperationKind::Mutation
-                    )
-                )
-            {
-                sources.sql_pairing = true;
-                if !rust_paths.contains(path.with_extension("rs").as_path()) {
-                    review.orphan_sql(path);
-                }
+            sources.business_sql |= business;
+            let check_pair = pairing_check && full_scope && business;
+            sources.sql_pairing |= check_pair;
+            // A partial scan can omit the Rust half of an operation.
+            if check_pair && !rust_paths.contains(path.with_extension("rs").as_path()) {
+                review.orphan_sql(path);
             }
             review.sql(path, &source, None);
             continue;
@@ -156,6 +156,7 @@ pub(crate) fn scan<'a>(
         if !sqlx.literals.is_empty() {
             sources.sql = true;
             sources.operation_sql |= operation_path::is_operation(path);
+            sources.business_sql |= business;
             let reasons =
                 LineReasons::new(&source, rust::line_comments(&source).map(|(line, _)| line));
             for (line, sql) in sqlx.literals {
@@ -292,7 +293,7 @@ impl<'a> Review<'a, '_> {
         };
         self.migration_structure(site, line, &statement);
         self.upserts(site, &statement);
-        self.write_filter(site, &statement);
+        self.write_clauses(site, &statement);
         self.operation_statement(site, line, &statement);
         self.relation_signatures.observe(site, line, &statement);
         match &statement {
