@@ -570,6 +570,28 @@ Hypothesis 验证。确认后用 `boring exempt 28 --repository --reason '说明
 - `--indent-depth` 默认 2，`--indent-width` 默认 4 个空格，一个 tab 计为一级。Rust 检查相邻语句的等级变化，Python 检查进入更深语句组时的首句。所有深度和宽度参数均为正整数。
 - `--rust-comment-keyword` 默认 `struct,enum,trait`，`--python-comment-keyword` 默认 `class`。可独立覆盖，例如 `--boundary keyword --rust-comment-keyword enum --python-comment-keyword class`。Rust 声明上的文档注释，以及 Python 类和函数的 docstring，可以满足对应候选点。Rust 编译器另行检查公开项的文档。
 
+### 循环与分支的意图注释
+
+规则 81 随 `boring check` 默认执行，也可用 `boring check --rule 81` 单独检查。每个循环和分支都要说明目的，单行守卫也要写。解释约束、终止条件或判断错误的后果，避免把代码翻译成自然语言。
+
+- Rust 检查 `for`、`while`、`loop`、`if`、`else if`、`else`、`match` 和每个匹配臂，包括 `if let` 和 `while let`。`let … else` 和匹配守卫也分别检查。检查范围为 syn 能直接解析的源码，宏展开生成的控制流需要人工复核。
+- Python 检查 `for`、`async for`、`while`、`if`、`elif`、语句的 `else`、`match` 和各个 `case`。推导式中的循环和过滤条件独立计数。条件表达式按一次判断计数。
+- 在紧邻上方、同缩进的独立行写 `//` 或 `#` 注释。多个判断共用一行时，可在上方连续写多条说明，每个位置消耗一条。Rust 的 `else if`、`else`、`let … else` 及 Python 的 `else` 也接受块内首行缩进更深的注释。空注释、仅含 TODO 或 FIXME 的占位、行尾注释均无效。范围豁免沿用 `boring.lock`。
+- 循环内分支仍受规则 25 约束。一条有正文的 `boring:reason[25]` 可以同时满足两条规则。规则 17、18 独立检查布局边界。注释质量由审查者判断。
+
+```rust
+// 输入按时间排序，找到首个有效样本后即可停止。
+for sample in samples {
+    // boring:reason[25] 每个样本的校验状态独立，损坏的样本会污染统计结果。
+    if sample.is_corrupt() {
+        continue;
+    }
+    return Some(sample);
+}
+```
+
+[回归项目](tests/projects/check_rule_81)
+
 ### 回归小项目
 
 [tests/projects/](tests/projects/) 按测试模块和测试目的组织输入文件。比如打开

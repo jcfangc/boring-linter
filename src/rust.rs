@@ -65,3 +65,7 @@ pub use funcs_for_field_access::review_field_access;
 
 mod funcs_for_cargo_project;
 pub use funcs_for_cargo_project::can_check_owner_modules;
+
+// Check the intent of individual control-flow decisions independently of layout.
+mod funcs_for_control_comments;
+pub use funcs_for_control_comments::check_control_comments;
