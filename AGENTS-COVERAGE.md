@@ -43,6 +43,8 @@ boring-linter 只检查能从源码 AST 直接得到、且足以支撑诊断的�
 
 ## Rust 数据库后端规范
 
+当前项目另有[从 Rust 到 PostgreSQL 的审查依据](README.md#从-rust-到-postgresql-的审查依据)。规则 85–87 将可变范围、显式物化和自动执行的理由落实到 SQL 语法树。检查结果不证明业务不变量、实际权限或并发正确性。
+
 本分支补充了项目自己的 [PostgreSQL 规则 53–60](README.md#postgresql-表声明与查询)。声明位于 SQL 文件头。表、列、引用和物化依据由项目显式给出，语法树提供交叉核对的证据。下表保留上游条款的原始验收边界。[数据库回归](tests/check_database.rs) · [对抗回归](tests/check_database_adversarial.rs)
 
 | 上游条款 | 待办 | 已完成或现有证据 | 我的决策 |
@@ -86,6 +88,9 @@ boring-linter 只检查能从源码 AST 直接得到、且足以支撑诊断的�
 | 19 · SQLx | [`check_sqlx_queries.rs`](tests/check_sqlx_queries.rs) | Rust 源码里的字面量查询调用 |
 | 22 · 操作语义与并发 | [`check_rule_83.rs`](tests/check_rule_83.rs) | 写操作自身的筛选条件、嵌套写入、执行计划、SQLx 参数行和豁免范围 |
 | 22 · 业务操作返回值 | [`check_rule_84.rs`](tests/check_rule_84.rs) | 操作路径、逐处 RETURNING、批量删除的理由、规则独立性与暂存区豁免 |
+| 项目扩展 · 可变范围 | [`check_rule_85.rs`](tests/check_rule_85.rs) | UPDATE、DELETE、MERGE 中的改写和 TRUNCATE |
+| 项目扩展 · 显式物化 | [`check_rule_86.rs`](tests/check_rule_86.rs) | MATERIALIZED CTE、带数据的建表查询和 SELECT INTO |
+| 项目扩展 · 隐式动作 | [`check_rule_87.rs`](tests/check_rule_87.rs) | 触发器、重写规则、动作列表和 SQLx 定位 |
 
 ## 其他已发布检查与待决配置
 

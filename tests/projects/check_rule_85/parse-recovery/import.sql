@@ -1,0 +1,2 @@
+UPDATE stock SET;
+DELETE FROM stock WHERE retired RETURNING id;

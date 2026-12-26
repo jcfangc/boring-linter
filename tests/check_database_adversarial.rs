@@ -25,6 +25,59 @@ fn assert_sites(project: &Fixture, rules: &str, expected: &[(u64, u64)]) {
 }
 
 #[test]
+fn a_rewrite_reason_does_not_explain_the_writes_in_its_action_list() {
+    let project = Fixture::from_project("keep-rewrite-actions-and-write-reasons-separate");
+    assert_sites(&project, "60,83,85,87", &[(85, 3), (87, 7)]);
+}
+
+#[test]
+fn missing_syntax_never_swallows_the_next_complete_statement() {
+    let project = Fixture::from_project("continue-after-an-unclosed-expression");
+    project.use_crlf("steps.sql");
+    assert_sites(
+        &project,
+        "58,60,85,86",
+        &[
+            (58, 3),
+            (60, 1),
+            (60, 7),
+            (60, 9),
+            (85, 5),
+            (85, 8),
+            (86, 4),
+        ],
+    );
+}
+
+#[test]
+fn a_skipped_plan_or_empty_copy_never_hides_later_siblings() {
+    let project = Fixture::from_project("skip-only-the-unevaluated-subtree");
+    assert_sites(
+        &project,
+        "60,82,83,84,85,86,87",
+        &[
+            (82, 11),
+            (83, 10),
+            (84, 10),
+            (85, 9),
+            (85, 10),
+            (86, 8),
+            (87, 17),
+        ],
+    );
+}
+
+#[test]
+fn conflict_overwrite_filter_result_and_mutation_reviews_are_independent() {
+    let project = Fixture::from_project("restrict-each-review-to-its-own-evidence");
+    assert_sites(
+        &project,
+        "60,82,83,84,85",
+        &[(82, 13), (83, 7), (84, 11), (85, 7)],
+    );
+}
+
+#[test]
 fn table_documentation_belongs_to_one_statement_independent_of_column_names() {
     let project = Fixture::from_project("explain-the-table-fact-once-even-after-renaming-columns");
     let rows = warnings(&project, "53,56,60");

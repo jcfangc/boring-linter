@@ -129,7 +129,7 @@ CREATE TABLE payments (
 | 55 | `CREATE TABLE` 中缺少显式主键。 |
 | 56 | `references` 中的每个列名应出现在同一建表语句的列级或表级外键中。按复合外键的本地成员核对。 |
 | 57 | 本次所选文件中重复出现的 `CASE`、`EXISTS`、SELECT 的 `JOIN ON` 表达式，从第二处开始提示并给出首处位置。比较语法树格式化结果，保留字面量差异。 |
-| 58 | 显式 SQL 事务开始、行锁查询，或同一 SQL 输入中相邻的查询和同名关系的 UPDATE/DELETE。带 `WITH` 的语句按主操作区分查询与写入。复核是否可以使用原子条件写入。同名只是一条语法线索。 |
+| 58 | 显式 SQL 事务开始、行锁查询，或同一 SQL 输入中相邻的查询和同名关系的 UPDATE/DELETE。带 `WITH` 的语句按主操作区分查询与写入。复核是否可以使用原子条件写入，保留事务或锁时说明需要共同维护的不变量和不能再缩小的范围。同名只是一条语法线索。 |
 | 59 | 声明为派生的列、`STORED` 生成列和物化视图需要解释。用文件头声明终态条件，或说明必要性、维护、失效和重建。 |
 | 60 | SQL 解析器未覆盖某条语句。用目标数据库验证，修正 SQL 或说明例外。后续能独立分词的语句继续检查。 |
 
@@ -176,7 +176,7 @@ WITH removed AS (
 UPDATE jobs SET ready = true WHERE id IN (SELECT id FROM removed);
 ```
 
-上例只提醒 `DELETE`。同样，`UPDATE` 赋值子查询或 `DELETE USING` 子查询里的 `WHERE` 只约束子查询本身。`INSERT ... ON CONFLICT DO UPDATE` 和 `MERGE` 的分支不参与检查。普通 `EXPLAIN` 跳过，明确执行的 `EXPLAIN ANALYZE` 会检查其中的写操作。
+上例中规则 83 只提醒 `DELETE`，规则 85 会分别提醒两处写入。`UPDATE` 赋值子查询或 `DELETE USING` 子查询里的 `WHERE` 只约束子查询本身。`INSERT ... ON CONFLICT DO UPDATE` 和 `MERGE` 的分支不参与规则 83。普通 `EXPLAIN` 跳过，明确执行的 `EXPLAIN ANALYZE` 会检查其中的写操作。
 
 SQL 文件定位到操作关键字，Rust 内联 SQL 定位到 SQL 实参起始行。确需全量写入时，在该行正上方用同缩进的独立注释说明理由，例如 `-- boring:reason[83] 每日从事件日志重建全部缓存`，Rust 中使用 `//`。也可使用文件或目录范围豁免。
 
@@ -191,6 +191,7 @@ SQL 文件定位到操作关键字，Rust 内联 SQL 定位到 SQL 实参起始�
 调用者需要修改后的数据时，用 `RETURNING` 返回所需字段。例如，扣减库存后，调用者要展示这次扣减后的剩余数量。
 
 ```sql
+-- boring:reason[85] 库存余额是扣减入口，只改指定商品的可用数量。
 UPDATE stock SET quantity = quantity - 1
 WHERE product_id = $1 AND quantity > 0
 RETURNING quantity;
@@ -202,10 +203,49 @@ RETURNING quantity;
 
 ```sql
 -- boring:reason[84] 批量清理允许删除零行，只统计删除总数。
+-- boring:reason[85] 释放已过期的缓存空间，仍在有效期内的行需要保留。
 DELETE FROM cache WHERE expired_at < $1;
 ```
 
 可用 `boring check --rule 84` 单独检查，也支持指定文件和 `--staged`。[回归项目](tests/projects/check_rule_84) · [断言](tests/check_rule_84.rs)
+
+### 从 Rust 到 PostgreSQL 的审查依据
+
+默认保留原始事实，用查询或视图产生新的结果。确实需要改写、保存结果或让数据库自动执行动作时，在操作旁写明理由。运行 `boring check --rule 85,86,87` 可单独检查这三项，也支持指定路径和 `--staged`。
+
+| Rust 中的习惯 | SQL 中可直接检查的证据 | 需要项目验证的部分 |
+| --- | --- | --- |
+| 限制 `mut` 的范围 | 82 冲突覆盖，83 行筛选，84 写入结果，[85 改写已有行](tests/projects/check_rule_85) | 哪些值可以覆盖，修改是否足够小 |
+| 消费输入，按需计算 | 57 重复表达式，59 派生列和物化视图，[86 显式保存查询结果](tests/projects/check_rule_86) | 数据是否冗余，实际执行计划及成本 |
+| 显式控制流与原子操作 | 58 事务、行锁和相邻读写，[87 触发器和重写规则](tests/projects/check_rule_87) | 并发交错、重试与故障恢复 |
+| 类型、所有权和编译期检查 | 53–56 列声明和约束，70–71 操作目录和关系，65–66、73、75–76 SQLx 检查 | 实际权限、业务含义和动态 SQL |
+| 用性质测试锁定不变量 | 49 提醒使用 proptest，61–63 核对操作和迁移测试的接入 | 例如生成不同库存和扣减量，断言成功时余额守恒、拒绝时余额不变 |
+
+**85 · 说明为什么要改动已有行。** 每条 `UPDATE`、`DELETE`、`TRUNCATE` 和 `MERGE` 中每个更新或删除动作都提醒。已有 `WHERE` 或 `RETURNING` 仍需解释改动的必要性与最小范围。追加、`DO NOTHING` 和只插入的 `MERGE` 分支跳过，冲突覆盖仍归 82。理由紧贴操作关键字所在行，包含 `MERGE` 分支里的 `UPDATE` 或 `DELETE`。[断言](tests/check_rule_85.rs)
+
+**86 · 说明为什么需要保存查询结果。** 检查明确要求的 `AS MATERIALIZED`、带数据的 `CREATE TABLE … AS` 和 `SELECT … INTO`。理由分别放在 CTE 名称、`CREATE`、`SELECT` 所在行的正上方。普通 CTE、`NOT MATERIALIZED` 和只复制结构的 [`WITH NO DATA`](https://www.postgresql.org/docs/current/sql-createtableas.html) 跳过。物化视图本身仍使用 59 的维护声明。[断言](tests/check_rule_86.rs)
+
+```sql
+WITH
+    -- boring:reason[86] 两份统计需要复用同一批随机抽样的订单。
+    sample AS MATERIALIZED (SELECT id FROM orders ORDER BY random() LIMIT 100)
+SELECT count(*) FROM sample
+UNION ALL
+SELECT count(*) FROM payments WHERE order_id IN (SELECT id FROM sample);
+```
+
+**87 · 说明为什么交给数据库自动处理。** 在 `CREATE TRIGGER` 或 `CREATE RULE` 上方解释自动执行或重写的必要性及适用范围。替换声明和 `DO INSTEAD NOTHING` 也检查。删除、重命名和函数体字符串跳过。动作列表内能解析出的写操作仍各自受检。[断言](tests/check_rule_87.rs)
+
+```sql
+-- boring:reason[87] 各写入端都要留下收货地址变更记录，只在地址实际变化时触发。
+CREATE TRIGGER record_address_change AFTER UPDATE OF address ON orders
+FOR EACH ROW WHEN (OLD.address IS DISTINCT FROM NEW.address)
+EXECUTE FUNCTION audit.record_address();
+```
+
+82–87 共用一次 AST 遍历。普通 `EXPLAIN` 和 `CREATE TABLE AS … WITH NO DATA` 内部的操作跳过，后续语句继续检查。嵌套语句缺少 `CREATE` 或 `TRUNCATE` 的位置时使用对象名所在行。解析失败由 60 提醒。
+
+每条理由使用同缩进的独立注释。多个编号可以连续写，相互独立。Rust 内联 SQLx 用实参起始行上方的 `// boring:reason[编号]`。同一行或同一实参里的多处命中分别报告，共用该位置对应编号的理由。文件和目录也可单独豁免。对已冻结的迁移，可用 `boring exempt 85 --file migrations/0001_import.sql --reason '已部署的历史导入只清空临时表，保留原文件校验值'`。
 
 ### 数据库操作分类
 
@@ -392,7 +432,7 @@ boring exempt 72 --repository --reason 'Cargo runner 仅为数据库测试目标
 | 65 | 上面六种宏的 `*_unchecked!` 变体。它们仍检查 SQL，但会跳过部分类型检查。 |
 | 66 | 查询函数的其他输入（包括变量和常量名）、`sqlx::raw_sql`、`sqlx::QueryBuilder::new` 或 `with_arguments`。提示复核运行期接口的必要性。 |
 
-在调用正上方写同缩进的独立理由。规则 16 也接受写在多行调用的 SQL 实参正上方。每条理由只解释对应编号，规则 53–60、82–84 仍独立检查。
+在调用正上方写同缩进的独立理由。规则 16 也接受写在多行调用的 SQL 实参正上方。每条理由只解释对应编号，规则 53–60、82–87 仍独立检查。
 
 ```rust
 let total = sqlx::query_scalar!("SELECT count(*) FROM apples");
