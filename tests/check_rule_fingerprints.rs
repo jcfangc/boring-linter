@@ -51,6 +51,8 @@ fn independent_rules_share_only_their_declared_dependencies() {
         ("src/funcs_for_nesting_cli.rs", 6),
         ("src/database/query_materialization.rs", 86),
         ("src/database/implicit_actions.rs", 87),
+        ("src/database/lock_scope.rs", 90),
+        ("src/rust/funcs_for_database_tests/concurrency.rs", 92),
     ] {
         assert_eq!(changed(&before, &change_file(file)), [expected], "{file}");
     }
@@ -84,12 +86,21 @@ fn transitive_inputs_and_shared_exports_revoke_their_consumers() {
         ("src/funcs_for_source_scan.rs", [6, 67, 68, 69].as_slice()),
         (
             "src/database/actions.rs",
-            [82, 83, 84, 85, 86, 87].as_slice(),
+            [82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92].as_slice(),
+        ),
+        (
+            "src/database/update_evidence.rs",
+            [88, 89, 91, 92].as_slice(),
+        ),
+        ("src/database/shared_writes.rs", [91, 92].as_slice()),
+        (
+            "src/rust/funcs_for_database_tests/test_modules.rs",
+            [61, 62, 63, 92].as_slice(),
         ),
         ("src/database/write_clauses.rs", [83, 84, 85].as_slice()),
         (
             "src/database/operation_path.rs",
-            [70, 71, 73, 84].as_slice(),
+            [70, 71, 73, 84, 91, 92].as_slice(),
         ),
         ("src/rust.rs", [5, 6, 15, 68, 69].as_slice()),
         ("src/python.rs", [6, 7, 23, 31].as_slice()),

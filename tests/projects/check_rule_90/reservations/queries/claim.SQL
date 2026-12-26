@@ -1,0 +1,15 @@
+SELECT id FROM jobs ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED;
+SELECT id FROM jobs WHERE ((/* all */ TrUe)) FOR SHARE NOWAIT;
+SELECT id FROM jobs WHERE 1 = 1 FOR UPDATE OF jobs;
+SELECT id FROM jobs WHERE $1::boolean FOR SHARE;
+SELECT id FROM jobs WHERE coalesce($1, false) FOR SHARE;
+SELECT id FROM jobs WHERE EXISTS (SELECT id FROM queues WHERE active) FOR UPDATE;
+SELECT id FROM jobs j WHERE EXISTS (SELECT 1 FROM queues j WHERE j.active) FOR UPDATE;
+SELECT id FROM jobs j WHERE (SELECT enabled FROM queues q WHERE q.id = $1) FOR SHARE;
+SELECT id FROM jobs WHERE EXISTS (SELECT 1 FROM queues ORDER BY id LIMIT 1) FOR UPDATE;
+SELECT id FROM jobs WHERE ((false)) FOR SHARE;
+SELECT id FROM jobs WHERE active FOR UPDATE;
+SELECT id FROM jobs WHERE id IN (SELECT id FROM scheduled) FOR UPDATE;
+SELECT id FROM jobs j WHERE EXISTS (SELECT 1 FROM queues q WHERE q.id = j.queue_id) FOR UPDATE;
+SELECT id FROM public.jobs WHERE public.jobs.id = $1 FOR SHARE;
+SELECT id FROM jobs "J" WHERE EXISTS (SELECT 1 FROM queues j WHERE j.id = "J".queue_id) FOR SHARE;

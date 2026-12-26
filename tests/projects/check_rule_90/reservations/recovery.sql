@@ -1,0 +1,4 @@
+SELECT id FROM jobs FOR NO KEY UPDATE;
+SELECT id FROM jobs FOR KEY SHARE;
+SELECT j.id FROM jobs j, queues q FOR UPDATE OF j, q;
+SELECT id FROM jobs FOR UPDATE;

@@ -91,6 +91,9 @@ boring-linter 只检查能从源码 AST 直接得到、且足以支撑诊断的�
 | 项目扩展 · 可变范围 | [`check_rule_85.rs`](tests/check_rule_85.rs) | UPDATE、DELETE、MERGE 中的改写和 TRUNCATE |
 | 项目扩展 · 显式物化 | [`check_rule_86.rs`](tests/check_rule_86.rs) | MATERIALIZED CTE、带数据的建表查询和 SELECT INTO |
 | 项目扩展 · 隐式动作 | [`check_rule_87.rs`](tests/check_rule_87.rs) | 触发器、重写规则、动作列表和 SQLx 定位 |
+| 项目扩展 · 写入与保护条件 | [88 参数覆盖](tests/check_rule_88.rs) · [89 原地计算](tests/check_rule_89.rs) | SET 的写入列、各自读取的列和 WHERE 各分支必经的比较 |
+| 项目扩展 · 缩小共享范围 | [90 锁定读取](tests/check_rule_90.rs) · [91 共享列](tests/check_rule_91.rs) | 锁定读取的筛选条件与 OF、不同操作对相同列的赋值 |
+| 项目扩展 · 并发测试 | [92 测试入口](tests/check_rule_92.rs) · [库存对照项目](tests/projects/check_database_adversarial/compare-five-stock-writes) | 按操作核对独立测试镜像与 Cargo 接入。业务不变量、并发交错与性能仍由真实项目验证 |
 
 ## 其他已发布检查与待决配置
 

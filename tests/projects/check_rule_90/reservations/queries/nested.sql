@@ -1,0 +1,20 @@
+WITH pending AS (
+    SELECT id FROM jobs
+    FOR UPDATE
+)
+SELECT id FROM pending WHERE id = $1;
+WITH pending AS (
+    SELECT id FROM jobs WHERE active
+)
+SELECT id FROM pending FOR SHARE;
+SELECT id FROM jobs j WHERE j.id = (
+    SELECT id FROM queues WHERE j.active LIMIT 1 FOR UPDATE
+);
+SELECT id FROM jobs WHERE id IN (
+    SELECT id FROM queues FOR SHARE
+) FOR UPDATE;
+(SELECT id FROM jobs) FOR UPDATE;
+EXPLAIN SELECT id FROM jobs FOR UPDATE;
+EXPLAIN (ANALYZE false) SELECT id FROM jobs FOR UPDATE;
+EXPLAIN ANALYZE SELECT id FROM jobs FOR SHARE;
+CREATE TABLE queue_copy AS SELECT id FROM queues FOR UPDATE WITH NO DATA;

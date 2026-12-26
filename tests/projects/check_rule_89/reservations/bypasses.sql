@@ -1,0 +1,15 @@
+UPDATE stock SET qty = qty - $2 WHERE qty >= $2 OR id = $1;
+UPDATE stock SET qty = qty - $2 WHERE id = $1 AND (qty >= $2 OR TRUE);
+UPDATE stock SET qty = qty - $2 WHERE qty = stock.qty;
+UPDATE stock SET qty = qty - $2 WHERE id = $1 AND EXISTS (SELECT 1 FROM feed WHERE qty >= $2);
+UPDATE stock s SET qty = s.qty - $2 FROM feed f WHERE s.id = f.id AND f.qty >= $2;
+UPDATE stock s SET qty = s.qty - $2 FROM feed f JOIN orders o ON o.id = f.id AND f.qty >= $2;
+UPDATE stock s SET qty = s.qty - $2 FROM feed stock WHERE stock.qty >= $2;
+UPDATE stock SET "Qty" = "Qty" - $2 WHERE qty >= $2;
+UPDATE stock SET qty = qty - $2 WHERE note = 'qty > 0' RETURNING qty;
+UPDATE stock SET qty = qty - $2 WHERE qty IS NOT NULL;
+UPDATE stock SET qty = qty - $2 WHERE qty >= qty - $2;
+UPDATE stock s SET qty = s.qty - (SELECT max(qty) FROM feed WHERE qty > 0);
+UPDATE stock SET qty = qty - $2 WHERE coalesce(qty >= $2, true);
+UPDATE stock SET qty = qty - $2 WHERE (id, qty) >= ($1, $3);
+UPDATE stock SET qty = qty - $2 WHERE ROW(id, qty) <> ROW($1, $3);
