@@ -63,6 +63,33 @@ impl Fixture {
         self.run("check", &[["--rule", "6"].as_slice(), args].concat())
     }
 
+    pub fn stage(&self, paths: &[&str]) {
+        let output = Command::new("git")
+            .current_dir(self.path())
+            .args(["add", "--"])
+            .args(paths)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+
+    pub fn check_json(&self, args: &[&str], status: i32) -> Vec<serde_json::Value> {
+        let output = self.run("check", &[args, &["--format", "json"]].concat());
+        assert_eq!(output.status.code(), Some(status), "{output:?}");
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+
+    pub fn sites(rows: &[serde_json::Value]) -> Vec<(u64, u64)> {
+        rows.iter()
+            .map(|row| {
+                (
+                    row["rule_number"].as_u64().unwrap(),
+                    row["line"].as_u64().unwrap(),
+                )
+            })
+            .collect()
+    }
+
     pub fn run(&self, command: &str, args: &[&str]) -> Output {
         cli()
             .current_dir(self.path())

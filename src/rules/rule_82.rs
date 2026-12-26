@@ -8,6 +8,7 @@ pub(super) const RULE: super::Rule = rule! {
     policy: SourceScoped,
     sources: [
         "src/database.rs",
+        "src/database/actions.rs",
         "src/database/sql_effect.rs",
         "src/database/upsert.rs",
         "src/funcs_for_check_cli.rs",

@@ -1,0 +1,16 @@
+SELECT 'TRUNCATE stock', $$DELETE FROM stock$$, "update" FROM stock;
+SELECT id FROM stock FOR UPDATE;
+-- DELETE FROM stock;
+/* UPDATE stock SET count = 0; */
+INSERT INTO stock (id) VALUES ($1) ON CONFLICT DO NOTHING;
+INSERT INTO stock (id) VALUES ($1) ON CONFLICT (id) DO UPDATE SET count = 1;
+MERGE INTO stock s USING stock_feed f ON s.id = f.id
+WHEN MATCHED THEN DO NOTHING
+WHEN NOT MATCHED THEN INSERT (id) VALUES (f.id);
+EXPLAIN DELETE FROM stock;
+EXPLAIN (ANALYZE FALSE) WITH removed AS (
+    DELETE FROM stock_feed RETURNING id
+)
+UPDATE stock SET count = 0;
+EXPLAIN (ANALYZE 'off') MERGE INTO stock s USING stock_feed f ON s.id = f.id
+WHEN MATCHED THEN DELETE;

@@ -83,6 +83,9 @@ mod rule_81;
 mod rule_82;
 mod rule_83;
 mod rule_84;
+mod rule_85;
+mod rule_86;
+mod rule_87;
 
 pub(crate) const RULES: &[Rule] = &[
     rule_01::RULE,
@@ -168,4 +171,7 @@ pub(crate) const RULES: &[Rule] = &[
     rule_82::RULE,
     rule_83::RULE,
     rule_84::RULE,
+    rule_85::RULE,
+    rule_86::RULE,
+    rule_87::RULE,
 ];

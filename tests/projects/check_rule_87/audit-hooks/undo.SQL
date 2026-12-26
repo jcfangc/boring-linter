@@ -1,0 +1,14 @@
+-- CREATE TRIGGER old_hook AFTER INSERT ON orders EXECUTE FUNCTION record_order();
+/* CREATE RULE keep AS ON DELETE TO orders DO INSTEAD NOTHING; */
+SELECT 'CREATE RULE keep AS ON DELETE TO orders DO INSTEAD NOTHING;';
+SELECT $$CREATE TRIGGER old_hook AFTER INSERT ON orders EXECUTE FUNCTION record_order();$$;
+CREATE FUNCTION install_hook() RETURNS void LANGUAGE plpgsql AS $body$
+BEGIN
+    CREATE RULE keep AS ON DELETE TO orders DO INSTEAD NOTHING;
+END;
+$body$;
+ALTER TRIGGER old_hook ON shop.orders RENAME TO obsolete_hook;
+DROP TRIGGER obsolete_hook ON shop.orders;
+DROP RULE protect_history ON audit.history;
+EXPLAIN CREATE RULE keep AS ON DELETE TO orders DO INSTEAD NOTHING;
+EXPLAIN (ANALYZE FALSE) CREATE TRIGGER sample AFTER INSERT ON orders EXECUTE FUNCTION log_order();
