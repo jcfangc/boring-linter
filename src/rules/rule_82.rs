@@ -4,7 +4,7 @@ pub(super) const RULE: super::Rule = rule! {
     number: 82,
     code: "SQL_UPSERT_OVERWRITE",
     title: "PostgreSQL INSERT with ON CONFLICT DO UPDATE",
-    requirements: "Append a new record or use ON CONFLICT DO NOTHING to preserve existing rows. If overwriting a conflicting row is intentional, explain why with boring:reason[82] above the INSERT or SQLx argument, or use a file or directory exemption.",
+    requirements: "Append a new record or specify a conflict target with DO NOTHING to preserve existing rows. If overwriting a conflicting row is intentional, explain why with boring:reason[82] above the INSERT or SQLx argument, or use a file or directory exemption.",
     policy: SourceScoped,
     sources: [
         "src/database.rs",

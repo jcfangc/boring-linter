@@ -45,7 +45,7 @@ pub(crate) const RULES: &[u16] = &[
     sql_pairing::RULE,
     sqlx_offline::RULE,
     migration_structure::RULE,
-    upsert::RULE,
+    upsert::OVERWRITE_RULE,
     write_clauses::FILTER_RULE,
     write_clauses::RETURNING_RULE,
     write_clauses::MUTATION_RULE,
@@ -56,6 +56,7 @@ pub(crate) const RULES: &[u16] = &[
     lock_scope::RULE,
     shared_writes::SHARED_RULE,
     shared_writes::TEST_RULE,
+    upsert::TARGET_RULE,
 ];
 
 #[derive(Default)]

@@ -25,7 +25,8 @@ impl<'a> Review<'a, '_> {
             && !shared
             && !updates
             && ![
-                upsert::RULE,
+                upsert::OVERWRITE_RULE,
+                upsert::TARGET_RULE,
                 write_clauses::FILTER_RULE,
                 write_clauses::MUTATION_RULE,
                 query_materialization::RULE,
