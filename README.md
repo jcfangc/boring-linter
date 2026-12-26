@@ -153,7 +153,7 @@ CREATE MATERIALIZED VIEW daily_sales AS SELECT sum(amount) FROM payments;
 
 ### PostgreSQL 冲突更新
 
-规则 82 默认逐处提醒 `INSERT … ON CONFLICT … DO UPDATE`，因为它可能改写已有记录。需要保留历史时可以追加记录，冲突时应保留原值则用 `DO NOTHING`。确实需要覆盖时，在对应 `INSERT` 行正上方用同缩进的独立注释说明理由，也可按文件或目录豁免。
+规则 82 默认逐处提醒 `INSERT … ON CONFLICT … DO UPDATE`，因为它可能改写已有记录。需要保留历史时可以追加记录，冲突时应保留原值则指定冲突目标并用 `DO NOTHING`。确实需要覆盖时，在对应 `INSERT` 行正上方用同缩进的独立注释说明理由，也可按文件或目录豁免。
 
 ```sql
 -- boring:reason[82] 每次盘点都已追加到历史表，这张表只保存最近一次盘点结果。
@@ -164,6 +164,21 @@ ON CONFLICT (item_id) DO UPDATE SET quantity = excluded.quantity;
 同一条语句的多个写入 CTE 和主语句分别检查，带 `WHERE` 的冲突更新也会提醒。`EXPLAIN` 仅在明确开启 `ANALYZE` 时检查其内部写入。规则只看已解析的 SQL 结构，不根据表名推断业务含义或判断运行时是否发生冲突。
 
 Rust 内联 SQLx 定位到 SQL 实参的起始行，理由用 `// boring:reason[82]`。同一实参里的多处更新分别报告，诊断会标出 SQL 中的行和列。执行 `boring check --rule 82` 可单独检查，加 `--staged` 可检查暂存区。[回归项目](tests/projects/check_rule_82) · [断言](tests/check_rule_82.rs)
+
+### PostgreSQL 忽略冲突的范围
+
+规则 93 默认逐处提醒省略冲突目标的 `INSERT … ON CONFLICT DO NOTHING`。假设购买记录的请求号和发票号各自唯一。重试时可以忽略重复请求号，但新请求误用已有发票号时，调用方需要知道这次写入失败。省略目标会让这两种冲突都跳过插入。以后新增的唯一索引也可能改变哪些写入被跳过。
+
+```sql
+INSERT INTO purchases (request_id, invoice_no) VALUES ($1, $2)
+ON CONFLICT (request_id) DO NOTHING;
+```
+
+单列、多列、带索引谓词的列目标和 `ON CONFLICT ON CONSTRAINT purchases_request_key DO NOTHING` 都显式指定了范围。检查直接读取 PostgreSQL AST 的冲突动作和目标，无法判断目标是否符合业务幂等要求。解析缺口由 60 提醒。
+
+确实允许任一适用冲突跳过写入时，在 `INSERT` 正上方写同缩进的 `-- boring:reason[93] 任一唯一键都能独立标识同一个事件，重放时保留首次记录。`。Rust 内联 SQLx 在实参正上方使用 `// boring:reason[93]` 加理由。也可按文件或目录豁免。82 和 93 的理由与豁免互相独立。
+
+运行 `boring check --rule 60,82,93` 可一并检查解析缺口和两种冲突动作，加 `--staged` 检查暂存区。[事件导入项目](tests/projects/check_rule_93/event-import) · [断言](tests/check_rule_93.rs)
 
 ### UPDATE 与 DELETE 的行筛选
 
@@ -243,7 +258,7 @@ FOR EACH ROW WHEN (OLD.address IS DISTINCT FROM NEW.address)
 EXECUTE FUNCTION audit.record_address();
 ```
 
-82–92 共用同一个 SQL 语句访问器。普通 `EXPLAIN` 和 `CREATE TABLE AS … WITH NO DATA` 内部的操作跳过，后续语句继续检查。嵌套语句缺少 `CREATE` 或 `TRUNCATE` 的位置时使用对象名所在行。解析失败由 60 提醒。
+82–93 共用同一个 SQL 语句访问器。普通 `EXPLAIN` 和 `CREATE TABLE AS … WITH NO DATA` 内部的操作跳过，后续语句继续检查。嵌套语句缺少 `CREATE` 或 `TRUNCATE` 的位置时使用对象名所在行。解析失败由 60 提醒。
 
 每条理由使用同缩进的独立注释。多个编号可以连续写，相互独立。Rust 内联 SQLx 用实参起始行上方的 `// boring:reason[编号]`。同一行或同一实参里的多处命中分别报告，共用该位置对应编号的理由。文件和目录也可单独豁免。对已冻结的迁移，可用 `boring exempt 85 --file migrations/0001_import.sql --reason '已部署的历史导入只清空临时表，保留原文件校验值'`。
 
@@ -473,7 +488,7 @@ boring exempt 72 --repository --reason 'Cargo runner 仅为数据库测试目标
 | 65 | 上面六种宏的 `*_unchecked!` 变体。它们仍检查 SQL，但会跳过部分类型检查。 |
 | 66 | 查询函数的其他输入（包括变量和常量名）、`sqlx::raw_sql`、`sqlx::QueryBuilder::new` 或 `with_arguments`。提示复核运行期接口的必要性。 |
 
-在调用正上方写同缩进的独立理由。规则 16 也接受写在多行调用的 SQL 实参正上方。每条理由只解释对应编号，规则 53–60、82–92 仍独立检查。
+在调用正上方写同缩进的独立理由。规则 16 也接受写在多行调用的 SQL 实参正上方。每条理由只解释对应编号，规则 53–60、82–93 仍独立检查。
 
 ```rust
 let total = sqlx::query_scalar!("SELECT count(*) FROM apples");

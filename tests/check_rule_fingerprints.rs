@@ -86,8 +86,9 @@ fn transitive_inputs_and_shared_exports_revoke_their_consumers() {
         ("src/funcs_for_source_scan.rs", [6, 67, 68, 69].as_slice()),
         (
             "src/database/actions.rs",
-            [82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92].as_slice(),
+            [82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93].as_slice(),
         ),
+        ("src/database/upsert.rs", [82, 93].as_slice()),
         (
             "src/database/update_evidence.rs",
             [88, 89, 91, 92].as_slice(),
