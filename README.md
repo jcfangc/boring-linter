@@ -243,9 +243,50 @@ FOR EACH ROW WHEN (OLD.address IS DISTINCT FROM NEW.address)
 EXECUTE FUNCTION audit.record_address();
 ```
 
-82–87 共用一次 AST 遍历。普通 `EXPLAIN` 和 `CREATE TABLE AS … WITH NO DATA` 内部的操作跳过，后续语句继续检查。嵌套语句缺少 `CREATE` 或 `TRUNCATE` 的位置时使用对象名所在行。解析失败由 60 提醒。
+82–92 共用同一个 SQL 语句访问器。普通 `EXPLAIN` 和 `CREATE TABLE AS … WITH NO DATA` 内部的操作跳过，后续语句继续检查。嵌套语句缺少 `CREATE` 或 `TRUNCATE` 的位置时使用对象名所在行。解析失败由 60 提醒。
 
 每条理由使用同缩进的独立注释。多个编号可以连续写，相互独立。Rust 内联 SQLx 用实参起始行上方的 `// boring:reason[编号]`。同一行或同一实参里的多处命中分别报告，共用该位置对应编号的理由。文件和目录也可单独豁免。对已冻结的迁移，可用 `boring exempt 85 --file migrations/0001_import.sql --reason '已部署的历史导入只清空临时表，保留原文件校验值'`。
+
+### PostgreSQL 并发写入与锁范围
+
+默认的 `boring check` 包含 88–92。可在仓库根目录运行 `boring check --rule 60,88,89,90,91,92` 同时看解析缺口和并发相关证据。检查使用 `sqlparser` 的 PostgreSQL AST 和 Rust 的静态 SQLx 实参，不连接数据库。
+
+**88 和 89 按每条 UPDATE 分析。** W 是 `SET` 写入的列，R 是每个赋值右侧读取的目标列，G 是这条语句自己的 `WHERE` 提供的必要比较。比如下面 W 和 R 都有 `quantity`，G 包括对 `quantity` 的下界检查。规则 85 仍独立复核为什么需要改写。
+
+```sql
+-- boring:reason[85] 只扣减指定商品的可用数量，库存不足时保持原值。
+UPDATE stock SET quantity = quantity - $2
+WHERE id = $1 AND $2 > 0 AND quantity >= $2
+RETURNING quantity;
+```
+
+| 规则 | 提醒的依据 | 可以提供的证据 |
+| --- | --- | --- |
+| [88 参数覆盖](tests/projects/check_rule_88) | `SET quantity = $2 WHERE id = $1` 只定位商品，未核对旧值 | 对被覆盖列或同步修改的列做等值检查。例如 `SET quantity = $2, stamp = stamp + 1 WHERE id = $1 AND stamp = $3` |
+| [89 原地计算](tests/projects/check_rule_89) | `SET quantity = quantity - $2` 读取并替换同一列，缺少对该列的比较 | 直接比较、范围或值列表约束。无须限制的累计计数器可以写 `boring:reason[89]` |
+| [90 锁定读取](tests/projects/check_rule_90) | 锁定的 SELECT 缺少自身行筛选，或多来源查询的锁子句未写 `OF` | 在 WHERE 中引用本层行，联表时明确锁定目标，如 `FOR UPDATE OF s` |
+| [91 共享列](tests/projects/check_rule_91) | 不同业务操作显式修改同一关系的同一列 | 集中写入、拆分独立记录，或在写入点说明协调方式。诊断给出另一处操作路径 |
+| [92 并发测试入口](tests/projects/check_rule_92) | 涉及共享列的 Cargo 操作缺少独立、已接入的并发测试 | 在同包的测试镜像中声明可被 Cargo 发现的测试，或解释例外 |
+
+88 识别直接参数、括号和显式转换。等值检查接受 `=` 和 `IS NOT DISTINCT FROM`。把定位键按原值写回不能保护其他列。89 逐列核对原地计算的比较条件。对同一列的检查在 `AND` 中取并集，在 `OR` 中取交集，所以 `quantity >= $2 OR TRUE` 不能提供必要条件。外表同名列、子查询内部的条件和字符串内容不能替代外层比较。88、89 只检查独立 UPDATE 节点，包括 CTE 内的 UPDATE。静态检查无法判断比较方向、阈值或被用作版本的列是否真的满足业务要求。
+
+90 检查当前解析库支持的 `FOR UPDATE` 和 `FOR SHARE`。单独使用 `LIMIT`、连接条件或参数无法说明哪些行可被锁定。目标写在 `OF` 中，理由写在对应 `SELECT` 上方。当前 `sqlparser 0.64` 对 `FOR NO KEY UPDATE`、`FOR KEY SHARE` 和逗号分隔的多目标 `OF` 会给出解析缺口，默认由 60 提醒。规则 58 仍独立复核事务和锁的必要性。
+
+**共享写入按操作归属。** 在同一个包的常规目录下，91 比较 `databases/{query,mutation}/<relations>/<operation>` 中的 UPDATE、冲突更新和 MERGE 更新分支。相同路径去掉扩展名后，Rust 文件与 SQL 文件合计为一个操作。限定名保留显式 schema 和引号语义，`stock`、`public.stock` 和 `"Stock"` 不合并。只追加、删除、测试镜像和迁移不产生 SET 证据。共享列说明操作有潜在交集，实际行可能不同。
+
+**并发测试独立于普通操作测试。** 例如 `reserve` 与 `release` 都修改 `stock.quantity`，92 在同包中分别查找以下文件。
+
+```text
+tests/databases/mutation/stock/
+├── concurrency_tests_for_reserve.rs
+└── concurrency_tests_for_release.rs
+```
+
+92 复用 61 的 Cargo 测试目标和模块链检查。空文件、未接入、忽略或条件不确定的测试会提醒。每个操作只在首个共享写入点报告一次。91 的说明不会消除另一方的提醒，也不会免除 92。操作测试应在真实测试库里验证成功扣减总量与最终库存相符、拒绝写入不改变余额等不变量。锁等待、重试和吞吐量需要实际测量。
+
+88–92 均支持同缩进的 `-- boring:reason[编号] 理由`、SQLx 实参正上方的 Rust 理由以及文件或目录豁免。指定文件或使用 `--staged` 时，91 只比较同一 `databases/` 根目录中本次可见的操作。92 需要完整 Cargo 工作树，部分扫描默认跳过，显式请求会提示改用完整扫描。普通 SQL 项目可独立使用 88–91。
+
+[五种库存写法的对照项目](tests/projects/check_database_adversarial/compare-five-stock-writes) · [跨规则断言](tests/check_database_adversarial.rs)
 
 ### 数据库操作分类
 
@@ -432,7 +473,7 @@ boring exempt 72 --repository --reason 'Cargo runner 仅为数据库测试目标
 | 65 | 上面六种宏的 `*_unchecked!` 变体。它们仍检查 SQL，但会跳过部分类型检查。 |
 | 66 | 查询函数的其他输入（包括变量和常量名）、`sqlx::raw_sql`、`sqlx::QueryBuilder::new` 或 `with_arguments`。提示复核运行期接口的必要性。 |
 
-在调用正上方写同缩进的独立理由。规则 16 也接受写在多行调用的 SQL 实参正上方。每条理由只解释对应编号，规则 53–60、82–87 仍独立检查。
+在调用正上方写同缩进的独立理由。规则 16 也接受写在多行调用的 SQL 实参正上方。每条理由只解释对应编号，规则 53–60、82–92 仍独立检查。
 
 ```rust
 let total = sqlx::query_scalar!("SELECT count(*) FROM apples");

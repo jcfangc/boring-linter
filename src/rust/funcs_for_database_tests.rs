@@ -1,5 +1,6 @@
 //! theme: database_tests
 //! Match Rust database operations and SQL migrations with integration tests in the same crate.
+mod concurrency;
 mod test_modules;
 
 use std::collections::{BTreeMap, BTreeSet};

@@ -1,27 +1,36 @@
 //! Share one traversal and the same execution boundaries across SQL action checks.
 
+use std::collections::HashSet;
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{Query, Select, Statement, Visit, Visitor};
 use sqlparser::tokenizer::Location;
 
 use super::{
-    Review, Site, implicit_actions, operation_path::is_business_operation, query_materialization,
-    sql_effect::executes_explain, upsert, write_clauses,
+    Review, Site, implicit_actions, lock_scope, operation_path::is_business_operation,
+    query_materialization, shared_writes, sql_effect::executes_explain, update_evidence, upsert,
+    write_clauses,
 };
 
 impl<'a> Review<'a, '_> {
     pub(super) fn actions(&mut self, site: &Site<'a, '_>, start: Location, statement: &Statement) {
-        let returning =
-            self.enabled(write_clauses::RETURNING_RULE) && is_business_operation(site.path);
+        let business = is_business_operation(site.path);
+        let returning = self.enabled(write_clauses::RETURNING_RULE) && business;
+        let shared = business
+            && (self.enabled(shared_writes::SHARED_RULE) || self.enabled(shared_writes::TEST_RULE));
+        let updates = self.enabled(update_evidence::OVERWRITE_RULE)
+            || self.enabled(update_evidence::UNGUARDED_RULE);
         // A targeted schema or layout check has no reason to walk these expressions.
         if !returning
+            && !shared
+            && !updates
             && ![
                 upsert::RULE,
                 write_clauses::FILTER_RULE,
                 write_clauses::MUTATION_RULE,
                 query_materialization::RULE,
                 implicit_actions::RULE,
+                lock_scope::RULE,
             ]
             .into_iter()
             .any(|number| self.enabled(number))
@@ -33,6 +42,9 @@ impl<'a> Review<'a, '_> {
             site,
             root: Some(start),
             returning,
+            shared,
+            updates,
+            seen_lock_selects: HashSet::new(),
             skipped_depth: 0,
         });
     }
@@ -57,6 +69,9 @@ struct Actions<'a, 'cfg, 's> {
     site: &'s Site<'a, 's>,
     root: Option<Location>,
     returning: bool,
+    shared: bool,
+    updates: bool,
+    seen_lock_selects: HashSet<Location>,
     skipped_depth: usize,
 }
 
@@ -75,6 +90,16 @@ impl Visitor for Actions<'_, '_, '_> {
             .write_clauses(self.site, root, statement, self.returning);
         self.review.table_as(self.site, root, statement);
         self.review.implicit_actions(self.site, root, statement);
+        // Local guard analysis is independent of which other operations are visible.
+        if self.updates
+            && let Statement::Update(update) = statement
+        {
+            self.review.update_evidence(self.site, update);
+        }
+        // A local reason never removes evidence needed by another operation.
+        if self.shared {
+            self.review.shared_writes.observe(self.site, statement);
+        }
         ControlFlow::Continue(())
     }
 
@@ -85,6 +110,11 @@ impl Visitor for Actions<'_, '_, '_> {
     }
 
     fn pre_visit_query(&mut self, query: &Query) -> ControlFlow<()> {
+        // Each locking read has its own filter and relation scope.
+        if self.skipped_depth == 0 && self.review.enabled(lock_scope::RULE) {
+            self.review
+                .lock_scope(self.site, query, &mut self.seen_lock_selects);
+        }
         // A subquery may introduce a new set of materialized CTEs.
         if self.skipped_depth == 0 && self.review.enabled(query_materialization::RULE) {
             self.review.materialized_ctes(self.site, query);

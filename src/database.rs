@@ -3,15 +3,18 @@ mod actions;
 mod columns;
 mod document;
 mod implicit_actions;
+mod lock_scope;
 mod migration_structure;
 mod operation_kind;
 mod operation_path;
 mod queries;
 mod query_materialization;
 mod relation_signature;
+mod shared_writes;
 mod sql_effect;
 mod sql_pairing;
 mod sqlx_offline;
+mod update_evidence;
 mod upsert;
 mod write_clauses;
 
@@ -48,6 +51,11 @@ pub(crate) const RULES: &[u16] = &[
     write_clauses::MUTATION_RULE,
     query_materialization::RULE,
     implicit_actions::RULE,
+    update_evidence::OVERWRITE_RULE,
+    update_evidence::UNGUARDED_RULE,
+    lock_scope::RULE,
+    shared_writes::SHARED_RULE,
+    shared_writes::TEST_RULE,
 ];
 
 #[derive(Default)]
@@ -56,6 +64,7 @@ pub(crate) struct DatabaseSources {
     pub sqlx: bool,
     pub operation_sql: bool,
     pub business_sql: bool,
+    pub concurrency_tests: bool,
     pub sql_pairing: bool,
     pub sqlx_offline: bool,
 }
@@ -66,8 +75,10 @@ impl DatabaseSources {
         match number {
             // Operation layout comes from the declared path.
             OPERATION_KIND_RULE | RELATION_SIGNATURE_RULE => Some(self.operation_sql),
-            // Tests and migrations do not determine a caller's return contract.
-            write_clauses::RETURNING_RULE => Some(self.business_sql),
+            // Return contracts and shared writes concern production operations.
+            write_clauses::RETURNING_RULE | shared_writes::SHARED_RULE => Some(self.business_sql),
+            // Only a full Cargo worktree can establish that a test is missing.
+            shared_writes::TEST_RULE => Some(self.concurrency_tests),
             // A missing companion can only be assessed with an eligible source.
             sql_pairing::RULE => Some(self.sql_pairing),
             // Offline checks require a matching Cargo context.
@@ -88,10 +99,17 @@ pub(crate) fn scan<'a>(
     read: impl Fn(usize) -> io::Result<String>,
 ) -> io::Result<(Vec<Diagnostic<'a>>, DatabaseSources)> {
     let full_scope = full_root.is_some();
+    // Partial inputs can show overlapping writes but cannot establish test coverage.
+    if !full_scope && selected.contains(&shared_writes::TEST_RULE) {
+        return Err(io::Error::other(
+            "Rule 92 needs the complete worktree. Run without --staged or file selectors.",
+        ));
+    }
     let mut review = Review {
         selected,
         seen: HashMap::new(),
         findings: Vec::new(),
+        shared_writes: shared_writes::SharedWrites::new(full_root),
         operation_kinds: operation_kind::OperationKinds::new(
             full_scope && (selected.is_empty() || selected.contains(&operation_kind::RULE)),
         ),
@@ -192,6 +210,7 @@ pub(crate) fn scan<'a>(
     }
     review.finish_operation_kinds();
     review.finish_relation_signatures();
+    sources.concurrency_tests = review.finish_shared_writes(full_root, paths)?;
     Ok((review.findings, sources))
 }
 
@@ -201,6 +220,7 @@ struct Review<'a, 'cfg> {
     findings: Vec<Diagnostic<'a>>,
     operation_kinds: operation_kind::OperationKinds<'a>,
     relation_signatures: relation_signature::RelationSignatures<'a>,
+    shared_writes: shared_writes::SharedWrites<'a, 'cfg>,
 }
 
 struct Site<'a, 's> {

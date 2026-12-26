@@ -25,6 +25,28 @@ fn assert_sites(project: &Fixture, rules: &str, expected: &[(u64, u64)]) {
 }
 
 #[test]
+fn five_stock_operations_expose_distinct_local_and_shared_write_evidence() {
+    let project = Fixture::from_project("compare-five-stock-writes");
+    let rows = project.check_json(&["--rule", "58,60,82,83,84,85,88,89,90,91,92"], 1);
+    // Compare evidence per operation so swapping the blind and guarded cases fails.
+    for (file, expected) in [
+        ("a_replace.sql", vec![58, 85, 88, 91, 92]),
+        ("b_reserve.sql", vec![85, 91, 92]),
+        ("c_compare.sql", vec![58, 85, 91, 92]),
+        ("d_lock.sql", vec![58, 58, 58, 85, 91, 92]),
+        ("e_append.sql", vec![]),
+    ] {
+        let mut actual: Vec<_> = rows
+            .iter()
+            .filter(|row| row["path"].as_str().unwrap().ends_with(file))
+            .map(|row| row["rule_number"].as_u64().unwrap())
+            .collect();
+        actual.sort_unstable();
+        assert_eq!(actual, expected, "{file}: {rows:#?}");
+    }
+}
+
+#[test]
 fn a_rewrite_reason_does_not_explain_the_writes_in_its_action_list() {
     let project = Fixture::from_project("keep-rewrite-actions-and-write-reasons-separate");
     assert_sites(&project, "60,83,85,87", &[(85, 3), (87, 7)]);
