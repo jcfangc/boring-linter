@@ -476,6 +476,28 @@ boring exempt 72 --repository --reason 'Cargo runner 仅为数据库测试目标
 
 即使已有 runner 配置，仍需要确认其行为。规则 72 不执行项目脚本或 Podman，也不参与暂存区检查。[回归项目](tests/projects/check_rule_72)
 
+### 每个 SQLx 集成测试独占数据库
+
+规则 96 随 `boring check` 默认执行。一次测试任务可以共用一个隔离的 PostgreSQL 实例，每个测试通过 SQLx 请求自己的数据库。规则 72 负责提醒项目准备实例与兜底清理，96 逐个检查 Rust 测试声明，两者分别豁免。
+
+```rust
+#[sqlx::test]
+async fn reserve(pool: sqlx::PgPool) -> sqlx::Result<()> {
+    let current: String = sqlx::query_scalar("SELECT current_database()")
+        .fetch_one(&pool)
+        .await?;
+    assert!(!current.is_empty());
+    Ok(())
+}
+```
+
+- 在 `tests/databases/`、`tests/migrations/` 及同名 `.rs` 集成入口中，识别 `#[test]`、`#[tokio::test]`、`#[async_std::test]`、`#[sqlx::test]`，包括工作区成员、内联模块和并发测试。按源码检查声明，包含被忽略和条件编译的声明。普通辅助函数和其他测试目录不触发。
+- 零参数 `#[sqlx::test]` 只提供异步运行环境。96 要求显式的 `#[sqlx::test]`、`async fn` 和非空的类型化参数列表。参数可以使用项目别名，具体类型和数量由 SQLx 与编译器校验。测试可接收连接池、池连接或一对连接配置参数。迁移测试可以用 `#[sqlx::test(migrations = false)]` 自己执行迁移。
+- 这条检查不连接数据库，不展开别名宏，也无法证明测试代码实际使用了传入的数据库。测试应使用独立测试实例的管理连接。SQLx 成功后回收测试库，失败后可能保留数据库，外层运行器负责清理自己创建的实例与卷。参见 [SQLx 测试宏](https://docs.rs/sqlx/0.8.6/sqlx/attr.test.html)。
+- 其他隔离方式可在测试属性正上方写同缩进的 `// boring:reason[96] 测试运行器为每个测试分别创建和销毁独立数据库。`，也可按文件或目录豁免。使用 `boring check --rule 96` 单独检查，支持文件选择和 `--staged`。
+
+[可运行的 PostgreSQL 示例](tests/projects/check_rule_96/isolated) 在两个独立测试里创建同名表并插入相同主键。在已配置临时测试实例的 `DATABASE_URL` 后，进入示例目录运行 `cargo test -- --nocapture --test-threads=2`，比较打印的两个数据库名。[诊断样例](tests/projects/check_rule_96/review) · [回归断言](tests/check_rule_96.rs)
+
 ### SQLx 源码查询
 
 优先使用 SQLx 受检宏 `query!`、`query_as!`、`query_scalar!` 和对应的

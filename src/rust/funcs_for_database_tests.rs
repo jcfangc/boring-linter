@@ -1,6 +1,7 @@
 //! theme: database_tests
 //! Match database operations and migrations with integration tests in the same crate.
 mod concurrency;
+mod isolation;
 pub(super) mod test_modules;
 
 use std::collections::{BTreeMap, BTreeSet};

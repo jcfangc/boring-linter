@@ -53,6 +53,7 @@ fn independent_rules_share_only_their_declared_dependencies() {
         ("src/database/implicit_actions.rs", 87),
         ("src/database/lock_scope.rs", 90),
         ("src/rust/funcs_for_database_tests/concurrency.rs", 92),
+        ("src/rust/funcs_for_database_tests/isolation.rs", 96),
     ] {
         assert_eq!(changed(&before, &change_file(file)), [expected], "{file}");
     }
@@ -101,7 +102,7 @@ fn transitive_inputs_and_shared_exports_revoke_their_consumers() {
         ),
         (
             "src/rust/funcs_for_database_tests/test_modules.rs",
-            [61, 62, 63, 92, 94, 95].as_slice(),
+            [61, 62, 63, 92, 94, 95, 96].as_slice(),
         ),
         ("src/database/write_clauses.rs", [83, 84, 85].as_slice()),
         (
