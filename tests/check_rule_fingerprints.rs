@@ -54,6 +54,9 @@ fn independent_rules_share_only_their_declared_dependencies() {
         ("src/database/lock_scope.rs", 90),
         ("src/rust/funcs_for_database_tests/concurrency.rs", 92),
         ("src/rust/funcs_for_database_tests/isolation.rs", 96),
+        ("templates/cargo_runner.py", 97),
+        ("templates/cargo_config.toml", 97),
+        ("src/funcs_for_init.rs", 97),
     ] {
         assert_eq!(changed(&before, &change_file(file)), [expected], "{file}");
     }
@@ -139,6 +142,10 @@ fn literal_policy_and_default_parameters_are_bound_to_the_rule() {
     let index = catalog::RULES.iter().position(|r| r.number == 6).unwrap();
     let original = catalog::RULES[index];
     for altered in [
+        Rule {
+            init: "changed_initializer",
+            ..original
+        },
         Rule {
             requirements: "A changed requirement.",
             ..original

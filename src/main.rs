@@ -28,6 +28,7 @@ use funcs_for_python_types_cli::run_python_types;
 
 mod database;
 mod funcs_for_check_cli;
+mod funcs_for_init;
 mod funcs_for_native_type_policy;
 mod funcs_for_pytest;
 mod funcs_for_review_workflow_cli;
@@ -72,6 +73,12 @@ enum Boundary {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Install missing standard files for applicable rules without overwriting existing files.
+    Init {
+        /// Limit initialization to one supported rule.
+        #[arg(long)]
+        rule: Option<u16>,
+    },
     /// Verify the project rejects the standard Rust Any trait.
     CheckRustTypes {
         files: Vec<PathBuf>,
@@ -344,6 +351,7 @@ fn validate_file(path: &Path) -> io::Result<()> {
 
 fn run(command: Command) -> io::Result<bool> {
     match command {
+        Command::Init { rule } => funcs_for_init::run(rule),
         Command::RuffConfig => {
             writeln!(
                 io::stdout().lock(),
