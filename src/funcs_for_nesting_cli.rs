@@ -1,5 +1,7 @@
-use crate::funcs_for_review_workflow_cli::render_source;
-use std::fs;
+//! theme: nesting_cli
+//! Apply one requested depth to both language visitors and report findings in source order.
+
+use crate::source_selection;
 use std::io;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
@@ -9,13 +11,16 @@ use boring_linter::Diagnostic;
 use boring_linter::git_worktree::Worktree;
 use clap::Args;
 
-use crate::{Format, human_path, validate_file};
+use crate::Format;
 
 pub(crate) const DEFAULT_DEPTH: usize = 2;
 
+const PYTHON: &str = "py";
+
+// One explicit limit applies to both parsers.
 #[derive(Args)]
 pub(crate) struct NestingArgs {
-    files: Vec<PathBuf>,
+    pub(crate) files: Vec<PathBuf>,
     /// Maximum control-flow depth before reporting a review finding.
     #[arg(long, default_value_t = NonZeroUsize::new(DEFAULT_DEPTH).unwrap())]
     max_depth: NonZeroUsize,
@@ -23,25 +28,16 @@ pub(crate) struct NestingArgs {
     format: Format,
 }
 
-pub(crate) fn run_nesting(args: NestingArgs) -> io::Result<bool> {
-    let worktree = Worktree::discover((!args.files.is_empty()).then_some(args.files.as_slice()))?;
-    let mut findings = Vec::new();
-    for path in worktree
-        .sources
-        .iter()
-        .filter(|path| !boring_linter::git_worktree::is_sql(path))
-    {
-        let full_path = worktree.root.join(path);
-        let checked = (|| {
-            validate_file(&full_path)?;
-            let source = fs::read_to_string(full_path)?;
-            source_nesting(path, &source, args.max_depth.get())
-        })();
-        findings.extend(
-            checked.map_err(|error| io::Error::other(format!("{}: {error}", human_path(path))))?,
-        );
-    }
-    render_source(args.format, findings, &worktree.root, Some(&worktree.root))
+pub(crate) fn run_nesting(tree: &Worktree, args: &NestingArgs) -> io::Result<bool> {
+    source_selection::run(
+        tree,
+        args.format,
+        |_| true,
+        |path, source| {
+            // Respect the caller's explicit limit for both source languages.
+            source_nesting(path, source, args.max_depth.get())
+        },
+    )
 }
 
 pub(crate) fn source_nesting<'a>(
@@ -49,9 +45,13 @@ pub(crate) fn source_nesting<'a>(
     source: &str,
     limit: usize,
 ) -> io::Result<Vec<Diagnostic<'a>>> {
-    if path.extension().is_some_and(|ext| ext == "py") {
+    // Choose the parser from the selected source extension.
+    if path.extension().is_some_and(|ext| ext == PYTHON) {
+        // Python suites use indentation rather than braces.
         boring_linter::python::check_nesting(path, source, limit).map_err(io::Error::other)
+    // SQL was excluded by the common source selection.
     } else {
+        // Rust nesting follows expression and statement blocks.
         boring_linter::rust::check_nesting(path, source, limit).map_err(io::Error::other)
     }
 }
@@ -62,3 +62,12 @@ pub(crate) fn default_source_nesting<'a>(
 ) -> io::Result<Vec<Diagnostic<'a>>> {
     source_nesting(path, source, DEFAULT_DEPTH)
 }
+
+#[cfg(test)]
+mod tests_for_default_source_nesting;
+
+#[cfg(test)]
+mod tests_for_run_nesting;
+
+#[cfg(test)]
+mod tests_for_source_nesting;

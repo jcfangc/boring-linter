@@ -7,7 +7,8 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "For workspace packages under crates/<group>/, require a package name starting with <group>- followed by a name.",
     policy: SourceScoped,
     sources: [
-        "src/funcs_for_check_cli.rs",
+        "src/rust_selection.rs",
+        "@worktree",
         "src/rust.rs",
         "src/rust/funcs_for_cargo_metadata.rs",
         "src/rust/funcs_for_cargo_project.rs",

@@ -7,12 +7,14 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Review direct numeric and string literals in Python syntax outside named constants, recognizable enum members, annotations and documentation strings.",
     policy: SourceScoped,
     sources: [
-        "src/funcs_for_check_cli.rs",
+        "src/source_selection.rs",
+        "@snapshot",
         "src/funcs_for_source_checks_cli.rs",
         "src/funcs_for_source_scan.rs",
         "src/general.rs",
         "src/general/funcs_for_literals.rs",
         "src/python.rs",
+        "src/python/source_lines.rs",
         "src/python/funcs_for_literals.rs",
     ],
     source_check: source_check! {

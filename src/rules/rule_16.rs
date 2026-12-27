@@ -7,7 +7,8 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Prefer a checked SQLx query! or query_file! family macro. Explain why this static SQL needs a runtime call with boring:reason[16].",
     policy: SourceScoped,
     sources: [
-        "src/funcs_for_check_cli.rs",
+        "src/source_selection.rs",
+        "@snapshot",
         "src/funcs_for_source_scan.rs",
         "src/funcs_for_sqlx_queries_cli.rs",
         "src/general.rs",

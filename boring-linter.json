@@ -1,0 +1,3 @@
+{
+  "skip_directories": ["tests/projects"]
+}

@@ -7,11 +7,12 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Append a new record or specify a conflict target with DO NOTHING to preserve existing rows. If overwriting a conflicting row is intentional, explain why with boring:reason[82] above the INSERT or SQLx argument, or use a file or directory exemption.",
     policy: SourceScoped,
     sources: [
+        "src/consts.rs",
         "src/database.rs",
         "src/database/actions.rs",
         "src/database/sql_effect.rs",
         "src/database/upsert.rs",
-        "src/funcs_for_check_cli.rs",
+        "@snapshot",
         "src/funcs_for_source_scan.rs",
         "src/general.rs",
         "src/general/funcs_for_reason_number.rs",

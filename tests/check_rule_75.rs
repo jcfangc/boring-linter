@@ -1,18 +1,31 @@
-mod test_support_for_cli;
+pub mod cli;
 
+use cli::Fixture;
 use serde_json::Value;
 use sha2::Digest;
 use std::process::Command;
-use test_support_for_cli::Fixture;
+
+const CASE_TRACKED_EXACT_QUERY_METADATA: &str = "tracked-exact-query-metadata";
+const ORCHARD_SRC_FIND_SQL: &str = "orchard/src/find.sql";
+const ORCHARD_SRC_LIB_RS: &str = "orchard/src/lib.rs";
+const ORIGINAL_QUERY: &str = "SELECT 1";
+const REVISED_QUERY: &str = "SELECT 2";
+const RULE_75: &str = "75";
+const SQLX: &str = ".sqlx";
+const SRC_FIND_SQL: &str = "src/find.sql";
+const SRC_MISSING_SQL: &str = "src/missing.sql";
 
 fn check(project: &Fixture, status: i32) -> Vec<Value> {
-    let output = project.run("check", &["--rule", "75", "--format", "json"]);
+    let output = project.run(
+        cli::CHECK,
+        &[cli::RULE_FLAG, RULE_75, cli::FORMAT_FLAG, cli::JSON],
+    );
     assert_eq!(output.status.code(), Some(status), "{output:?}");
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
 fn git(project: &Fixture, args: &[&str]) {
-    let result = Command::new("git")
+    let result = Command::new(cli::GIT)
         .current_dir(project.path())
         .args(args)
         .output()
@@ -20,24 +33,18 @@ fn git(project: &Fixture, args: &[&str]) {
     assert!(result.status.success(), "{result:?}");
 }
 
-fn lines(rows: &[Value]) -> Vec<u64> {
-    rows.iter()
-        .map(|row| row["line"].as_u64().unwrap())
-        .collect()
-}
+const CHECKED_RULE: u64 = 75;
 
+const MISSING_METADATA: &[u64] = &[2, 3, 6, 7];
+const MISSING_QUERY_FILE: &[u64] = &[6];
+const EDITED_SQL: &[u64] = &[2, 6];
+const STALE_METADATA: &[u64] = &[3, 7];
 #[test]
 fn exact_query_hashes_require_current_tracked_metadata() {
-    let project = Fixture::from_project("tracked-exact-query-metadata");
-    assert_eq!(lines(&check(&project, 1)), [2, 3, 6, 7]);
-    let output = project.run("check", &["--format", "json"]);
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
-    let rows: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
-    let findings = rows
-        .into_iter()
-        .filter(|row| row["rule_number"] == 75)
-        .collect::<Vec<_>>();
-    assert_eq!(lines(&findings), [2, 3, 6, 7]);
+    let project = Fixture::from_project(CASE_TRACKED_EXACT_QUERY_METADATA);
+    let selected = check(&project, cli::FINDINGS);
+    cli::assert_lines(&selected, MISSING_METADATA);
+    project.assert_default_findings(&[], CHECKED_RULE, &selected);
     assert_eq!(
         project
             .run("check", &["--rule", "75", "--staged"])
@@ -45,27 +52,27 @@ fn exact_query_hashes_require_current_tracked_metadata() {
             .code(),
         Some(2)
     );
-    git(&project, &["add", ".sqlx"]);
-    assert_eq!(lines(&check(&project, 1)), [6]);
+    git(&project, &[cli::GIT_ADD, SQLX]);
+    cli::assert_lines(&check(&project, cli::FINDINGS), MISSING_QUERY_FILE);
     project.write(
-        "orchard/src/lib.rs",
+        ORCHARD_SRC_LIB_RS,
         project
-            .read("orchard/src/lib.rs")
-            .replace("src/missing.sql", "src/find.sql"),
+            .read(ORCHARD_SRC_LIB_RS)
+            .replace(SRC_MISSING_SQL, SRC_FIND_SQL),
     );
     assert!(check(&project, 0).is_empty());
-    let sql = project.read("orchard/src/find.sql");
-    project.write("orchard/src/find.sql", format!("{sql} "));
-    assert_eq!(lines(&check(&project, 1)), [2, 6]);
-    project.write("orchard/src/find.sql", sql);
+    let sql = project.read(ORCHARD_SRC_FIND_SQL);
+    project.write(ORCHARD_SRC_FIND_SQL, format!("{sql} "));
+    cli::assert_lines(&check(&project, cli::FINDINGS), EDITED_SQL);
+    project.write(ORCHARD_SRC_FIND_SQL, sql);
     let digest = format!("{:x}", sha2::Sha256::digest(b"SELECT 1"));
     let metadata = format!(".sqlx/query-{digest}.json");
     let original = project.read(&metadata);
-    project.write(&metadata, original.replace("SELECT 1", "SELECT 2"));
-    assert_eq!(lines(&check(&project, 1)), [3, 7]);
-    project.write(&metadata, [0xff]);
-    assert_eq!(lines(&check(&project, 1)), [3, 7]);
+    project.write(&metadata, original.replace(ORIGINAL_QUERY, REVISED_QUERY));
+    cli::assert_lines(&check(&project, cli::FINDINGS), STALE_METADATA);
+    project.write(&metadata, [cli::INVALID_UTF8]);
+    cli::assert_lines(&check(&project, cli::FINDINGS), STALE_METADATA);
     project.write(&metadata, original);
-    git(&project, &["rm", "--cached", &metadata]);
-    assert_eq!(lines(&check(&project, 1)), [3, 7]);
+    git(&project, &[cli::GIT_REMOVE, cli::CACHED_FLAG, &metadata]);
+    cli::assert_lines(&check(&project, cli::FINDINGS), STALE_METADATA);
 }

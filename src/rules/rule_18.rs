@@ -7,12 +7,15 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Review configured AST-anchored intent comment boundaries in Python.",
     policy: SourceScoped,
     sources: [
-        "src/funcs_for_check_cli.rs",
+        "src/source_selection.rs",
+        "@snapshot",
         "src/funcs_for_intent_comments_cli.rs",
         "src/funcs_for_source_scan.rs",
         "src/general.rs",
         "src/general/type_intent_boundaries.rs",
+        "src/general/funcs_for_comment_intent.rs",
         "src/python.rs",
+        "src/python/source_lines.rs",
         "src/python/funcs_for_intent_comments.rs",
     ],
     source_check: source_check! {

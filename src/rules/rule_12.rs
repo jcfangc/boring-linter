@@ -7,7 +7,8 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Require a corresponding visible PascalCase type in an explicitly named type owner file.",
     policy: SourceScoped,
     sources: [
-        "src/funcs_for_check_cli.rs",
+        "src/source_selection.rs",
+        "@snapshot",
         "src/funcs_for_rust_layout_cli.rs",
         "src/funcs_for_source_scan.rs",
         "src/general.rs",

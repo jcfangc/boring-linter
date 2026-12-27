@@ -7,8 +7,9 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Verify Ruff ANN401 reports explicit Any in the project policy probe and review Ruff findings.",
     policy: SourceScoped,
     sources: [
+        "src/source_selection.rs",
         "scripts/check_native_policy.py",
-        "src/funcs_for_check_cli.rs",
+        "@worktree",
         "src/funcs_for_native_type_policy.rs",
         "src/funcs_for_python_types_cli.rs",
         "src/funcs_for_ruff.rs",

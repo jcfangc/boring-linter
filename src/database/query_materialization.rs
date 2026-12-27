@@ -5,12 +5,13 @@ use sqlparser::tokenizer::Location;
 
 use super::{Review, Site};
 
-pub(super) const RULE: u16 = 86;
+pub(super) use boring_linter::consts::QUERY_MATERIALIZATION_RULE as RULE;
 
 impl<'a> Review<'a, '_> {
     pub(super) fn table_as(
         &mut self,
         site: &Site<'a, '_>,
+        // boring:reason[50] Copy the optional outer keyword position when available.
         root: Option<Location>,
         statement: &Statement,
     ) {
@@ -36,6 +37,7 @@ impl<'a> Review<'a, '_> {
     pub(super) fn materialized_ctes(&mut self, site: &Site<'a, '_>, query: &Query) {
         // A subquery can have its own WITH even when its parent has none.
         let Some(with) = &query.with else {
+            // No CTE declarations are present.
             return;
         };
         let explicit = with
@@ -44,8 +46,11 @@ impl<'a> Review<'a, '_> {
             .filter(|cte| cte.materialized == Some(CteAsMaterialized::Materialized));
         // Each explicitly materialized CTE can have a separate reason.
         for cte in explicit {
-            let name = &cte.alias.name;
-            let at = name.span.start;
+            // The alias is the parser’s stable anchor for this CTE.
+            let alias = &cte.alias;
+            let name = &alias.name;
+            let span = name.span;
+            let at = span.start;
             self.report(
                 site,
                 at.line as usize,
@@ -61,7 +66,8 @@ impl<'a> Review<'a, '_> {
     pub(super) fn select_into(&mut self, site: &Site<'a, '_>, select: &Select) {
         // SELECT INTO stores rows in a new table even without a CREATE statement.
         if select.into.is_some() {
-            let at = select.select_token.0.span.start;
+            // Anchor the materialization on its own SELECT.
+            let at = super::actions::keyword(&select.select_token);
             self.report(
                 site,
                 at.line as usize,
@@ -74,3 +80,9 @@ impl<'a> Review<'a, '_> {
         }
     }
 }
+#[cfg(test)]
+mod tests_for_materialized_ctes;
+#[cfg(test)]
+mod tests_for_select_into;
+#[cfg(test)]
+mod tests_for_table_as;

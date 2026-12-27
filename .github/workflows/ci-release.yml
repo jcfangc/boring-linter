@@ -15,11 +15,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - run: rustup toolchain install 1.92 --profile minimal --component rustfmt --component clippy --component rust-analyzer --component rust-src
       - name: Prepare verification environment
         run: |
           python3 -m venv "$RUNNER_TEMP/linter-python-tests"
           "$RUNNER_TEMP/linter-python-tests/bin/python" -m pip install -r scripts/check-requirements.txt
+      - name: Verify the complete checkout with boring
+        env:
+          BORING_LINTER_CHECK_RUFF: ${{ runner.temp }}/linter-python-tests/bin/ruff
+          RUSTUP_TOOLCHAIN: '1.92'
+        run: '"$RUNNER_TEMP/linter-python-tests/bin/python" scripts/gate.py ci'
       - id: repository-checks
         name: Run repository checks
         env:
@@ -27,7 +34,7 @@ jobs:
         run: '"$RUNNER_TEMP/linter-python-tests/bin/python" scripts/check.py'
 
       - name: Verify Rust module ownership against rust-analyzer
-        run: cargo +1.92 test --locked --test check_rust_owner_modules --test check_rust_crate_structure --test check_source_adversarial --test check_database_tests --test check_rule_94 -- --ignored
+        run: cargo +1.92 test --locked --test check_rust_owner_modules --test check_rust_crate_structure --test check_source_adversarial --test check_database_tests --test check_rule_46 --test check_rule_94 -- --ignored
 
   pin-version:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

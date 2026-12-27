@@ -1,0 +1,10 @@
+WITH jobs AS (SELECT 1 AS id) SELECT * FROM jobs;
+DELETE FROM jobs WHERE id = 1;
+TABLE queue.jobs;
+UPDATE queue.jobs SET active = true WHERE id = 2;
+WITH jobs AS (SELECT * FROM jobs) SELECT * FROM jobs;
+DELETE FROM jobs WHERE id = 3;
+WITH jobs AS (SELECT * FROM archive.jobs) TABLE jobs;
+DELETE FROM jobs WHERE id = 4;
+TABLE jobs UNION ALL TABLE archive.jobs;
+UPDATE archive.jobs SET active = false WHERE id = 5;

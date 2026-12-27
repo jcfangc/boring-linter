@@ -1,3 +1,6 @@
+//! theme: script_probes
+//! Use paired scripts to distinguish active Ruff rules from a broken tool or configuration.
+
 use std::collections::BTreeSet;
 use std::io::{self, Write};
 use std::path::Path;
@@ -5,20 +8,9 @@ use std::process::{Command, Stdio};
 
 use boring_linter::{Diagnostic, Severity};
 
-use crate::funcs_for_ruff::RuffFinding;
+use crate::funcs_for_ruff::{RuffFinding, decode};
 
-pub(crate) const RUFF_PROBES: &[(u16, &str)] = &[
-    (34, "ANN001"),
-    (35, "ANN002"),
-    (36, "ANN003"),
-    (37, "ANN201"),
-    (38, "ANN202"),
-    (39, "ANN204"),
-    (40, "ANN205"),
-    (41, "ANN206"),
-    (42, "ANN401"),
-    (43, "SIM115"),
-];
+use boring_linter::consts::{RUFF_PROBES, RuffProbe};
 
 const SAMPLE: &str = r#"from typing import Any
 
@@ -75,27 +67,43 @@ def managed() -> None:
         handle.read()
 "#;
 
+const RUFF_ENV: &str = "BORING_LINTER_CHECK_RUFF";
+const RUFF: &str = "ruff";
+const STDIN: &str = "-";
+const PROBE_OPTIONS: &[&str] = &[
+    "check",
+    "--no-fix",
+    "--no-fix-only",
+    "--no-cache",
+    "--force-exclude",
+    "--output-format",
+    "json",
+    "--stdin-filename",
+];
+const SUCCESS: i32 = 0;
+const FINDINGS: i32 = 1;
+const MARKER: char = '#';
+const FIRST_LINE: usize = 1;
+
 pub(crate) fn probe_script_policy<'a>(
     root: &Path,
     path: &'a Path,
     numbers: &[u16],
 ) -> io::Result<Vec<Diagnostic<'a>>> {
-    let executable = std::env::var_os("BORING_LINTER_CHECK_RUFF").unwrap_or_else(|| "ruff".into());
-    let mut command = Command::new(executable);
-    let mut child = command
+    // An unrelated rule selection needs no executable or project configuration.
+    if !RUFF_PROBES
+        .iter()
+        .any(|probe| numbers.contains(&probe.number))
+    {
+        // Keep unrelated scans independent of tool availability.
+        return Ok(Default::default());
+    }
+    let executable = std::env::var_os(RUFF_ENV).unwrap_or_else(|| RUFF.into());
+    let mut child = Command::new(executable)
         .current_dir(root)
-        .args([
-            "check",
-            "--no-fix",
-            "--no-fix-only",
-            "--no-cache",
-            "--force-exclude",
-            "--output-format",
-            "json",
-            "--stdin-filename",
-        ])
+        .args(PROBE_OPTIONS)
         .arg(root.join(path))
-        .arg("-")
+        .arg(STDIN)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -107,40 +115,58 @@ pub(crate) fn probe_script_policy<'a>(
         .unwrap()
         .write_all(format!("{SAMPLE}{CONTROL}").as_bytes());
     let output = child.wait_with_output()?;
-    if !matches!(output.status.code(), Some(0 | 1)) {
+    // Prefer the configuration error from Ruff when the process closed its input early.
+    if !matches!(output.status.code(), Some(SUCCESS | FINDINGS)) {
+        // Include the target path because per-file settings may differ across scripts.
         return Err(io::Error::other(format!(
             "Ruff failed for {path:?}: {}",
             String::from_utf8_lossy(&output.stderr).trim()
         )));
     }
     submitted?;
-    let actual: Vec<RuffFinding> = serde_json::from_slice(&output.stdout)?;
-    Ok(RUFF_PROBES
+    let actual = decode(&output.stdout, output.status.success())
+        .map_err(|e| io::Error::other(format!("Ruff probe for {path:?}: {e}")))?;
+    Ok(compare(path, numbers, &actual))
+    // boring:reason[51] Close stdin after submission and reap the same process before interpreting its exit status.
+}
+
+fn compare<'a>(path: &'a Path, numbers: &[u16], actual: &[RuffFinding]) -> Vec<Diagnostic<'a>> {
+    // boring:reason[24] Return one independently actionable diagnostic per mismatched probe in the finite catalog.
+    RUFF_PROBES
         .iter()
-        .filter(|(number, _)| numbers.contains(number))
-        .filter_map(|&(number, code)| {
+        .filter(|probe| numbers.contains(&probe.number))
+        .filter_map(|&RuffProbe { number, code }| {
+            // boring:reason[24] Record the marked sample rows to distinguish expected omissions from reports on the control.
             let expected: BTreeSet<_> = SAMPLE
                 .lines()
                 .enumerate()
+                // boring:reason[26] enumerate supplies each sample line together with its zero-based index.
                 .filter_map(|(line, text)| {
-                    let (_, marker) = text.split_once('#')?;
+                    // Only markers after the comment delimiter declare an expected violation.
+                    let marker = text.split_once(MARKER)?.1;
                     marker
                         .split_whitespace()
                         .any(|word| word == code)
-                        .then_some(line + 1)
+                        .then_some(line + FIRST_LINE)
                 })
                 .collect();
+            // boring:reason[24] Compare distinct rows because Ruff may emit several messages for the same declaration.
             let matched: BTreeSet<_> = actual
                 .iter()
                 .filter(|finding| finding.code == code)
-                .map(|finding| finding.location.row.get())
+                .map(|finding| {
+                    // Only the marker row matters when Ruff reports several columns.
+                    let location = &finding.location;
+                    location.row.get()
+                })
                 .collect();
             (matched != expected).then(|| {
+                // Retain the public rule identity for file-specific confirmations.
                 let rule = crate::rules::by_number(number).unwrap();
                 Diagnostic {
                     rule: rule.code,
                     path,
-                    line: 1,
+                    line: FIRST_LINE,
                     severity: Severity::Review,
                     cause: format!(
                         "Ruff {code} probe expected lines {expected:?} and reported {matched:?}."
@@ -150,5 +176,11 @@ pub(crate) fn probe_script_policy<'a>(
                 }
             })
         })
-        .collect())
+        .collect()
 }
+
+#[cfg(test)]
+mod tests_for_compare;
+
+#[cfg(test)]
+mod tests_for_probe_script_policy;

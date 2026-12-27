@@ -7,7 +7,8 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Review distinct unguarded string literals in one Rust match above the configured threshold.",
     policy: SourceScoped,
     sources: [
-        "src/funcs_for_check_cli.rs",
+        "src/source_selection.rs",
+        "@snapshot",
         "src/funcs_for_source_checks_cli.rs",
         "src/funcs_for_source_scan.rs",
         "src/rust.rs",

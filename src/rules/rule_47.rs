@@ -7,7 +7,8 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Place error types used by at least two modules in the entry-level errors.rs.",
     policy: SourceScoped,
     sources: [
-        "src/funcs_for_check_cli.rs",
+        "src/rust_selection.rs",
+        "@worktree",
         "src/general.rs",
         "src/general/type_intent_boundaries.rs",
         "src/rust.rs",

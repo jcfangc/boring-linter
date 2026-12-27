@@ -7,7 +7,8 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Review configured AST-anchored intent comment boundaries in Rust.",
     policy: SourceScoped,
     sources: [
-        "src/funcs_for_check_cli.rs",
+        "src/source_selection.rs",
+        "@snapshot",
         "src/funcs_for_intent_comments_cli.rs",
         "src/funcs_for_source_scan.rs",
         "src/general.rs",

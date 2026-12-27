@@ -7,6 +7,7 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Report file calls lacking a context manager under Ruff SIM115.",
     policy: SourceScoped,
     sources: [
+        "@worktree",
         "src/funcs_for_python_scripts_cli.rs",
         "src/funcs_for_ruff.rs",
     ],

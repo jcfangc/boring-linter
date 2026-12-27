@@ -1,84 +1,105 @@
-mod test_support_for_cli;
+pub mod cli;
 
 use std::process::Command;
 
-use serde_json::Value;
-use test_support_for_cli::Fixture;
+use cli::Fixture;
 
-fn check(project: &Fixture, args: &[&str], status: i32) -> Vec<Value> {
-    let result = project.run("check", &[args, &["--format", "json"]].concat());
-    assert_eq!(result.status.code(), Some(status), "{result:?}");
-    serde_json::from_slice(&result.stdout).unwrap()
-}
-
-fn sites(rows: &[Value]) -> Vec<(u64, u64)> {
-    rows.iter()
-        .map(|row| {
-            (
-                row["rule_number"].as_u64().unwrap(),
-                row["line"].as_u64().unwrap(),
-            )
-        })
-        .collect()
-}
+const ADAPTER_RS: &str = "adapter.rs";
+const CASE_DIRECT_FORWARDING_ONLY: &str = "direct-forwarding-only";
+const CASE_REASONS_AND_INDEX: &str = "reasons-and-index";
+const CASE_SINGLE_FIELD_STRUCTURES: &str = "single-field-structures";
+const REASON_THE_COMPATIBILITY_METHODS_PRESERVE_A_STABLE_EXTERNAL_INTERFACE: &str =
+    "The compatibility methods preserve a stable external interface.";
+const RULES_68_69: &str = "68,69";
+const RULE_68: &str = "68";
+const RULE_69: &str = "69";
+const STRUCT_NOFIELDS: &str = "struct NoFields;\n";
+const UNRELATED_PY: &str = "unrelated.py";
 
 #[test]
 fn forwards_only_one_call_and_uses_each_parameter_once() {
-    let project = Fixture::from_project("direct-forwarding-only");
-    let rows = check(&project, &["--rule", "68,69"], 1);
+    let project = Fixture::from_project(CASE_DIRECT_FORWARDING_ONLY);
+    let rows = project.check_json(&[cli::RULE_FLAG, RULES_68_69], cli::FINDINGS);
     assert_eq!(
-        sites(&rows),
-        [4, 7, 10, 41, 48, 62, 67, 74, 92, 95].map(|line| (68, line)),
+        Fixture::sites(&rows),
+        [4, 7, 10, 41, 48, 62, 67, 74, 92, 95].map(|line| cli::site(68, line)),
         "{rows:#?}"
     );
 }
 
 #[test]
 fn only_struct_declarations_with_one_visible_field_are_reviewed() {
-    let project = Fixture::from_project("single-field-structures");
-    let rows = check(&project, &["--rule", "68,69"], 1);
-    assert_eq!(sites(&rows), [8, 9, 10, 14].map(|line| (69, line)));
+    let project = Fixture::from_project(CASE_SINGLE_FIELD_STRUCTURES);
+    let rows = project.check_json(&[cli::RULE_FLAG, RULES_68_69], cli::FINDINGS);
+    assert_eq!(
+        Fixture::sites(&rows),
+        [8, 9, 10, 14].map(|line| cli::site(69, line))
+    );
 }
 
-const UNEXPLAINED: [(u64, u64); 5] = [(68, 10), (69, 12), (69, 14), (68, 22), (69, 24)];
+const UNEXPLAINED: [cli::Site; 5] = [
+    cli::site(68, 10),
+    cli::site(69, 12),
+    cli::site(69, 14),
+    cli::site(68, 22),
+    cli::site(69, 24),
+];
 
 #[test]
 fn inline_reasons_are_local_and_rule_specific() {
-    let project = Fixture::from_project("reasons-and-index");
-    let rows = check(&project, &["--rule", "68,69"], 1);
-    assert_eq!(sites(&rows), UNEXPLAINED);
-    for number in ["68", "69"] {
+    let project = Fixture::from_project(CASE_REASONS_AND_INDEX);
+    let rows = project.check_json(&[cli::RULE_FLAG, RULES_68_69], cli::FINDINGS);
+    assert_eq!(Fixture::sites(&rows), UNEXPLAINED);
+    // Compare each rule in isolation with its portion of the combined report.
+    for number in [RULE_68, RULE_69] {
+        // boring:reason[24] Keep the selected sites for an exact diff against the combined wrapper report.
         let expected: Vec<_> = UNEXPLAINED
             .iter()
             .copied()
-            .filter(|(rule, _)| rule.to_string() == number)
+            .filter(|site| site.rule.to_string() == number)
             .collect();
-        assert_eq!(sites(&check(&project, &["--rule", number], 1)), expected);
+        assert_eq!(
+            Fixture::sites(&project.check_json(&["--rule", number], 1)),
+            expected
+        );
     }
-    let rows = check(&project, &[], 1);
+    let rows = project.check_json(&[], cli::FINDINGS);
+    // boring:reason[24] Retain wrapper rows in report order to compare repeated occurrences with the targeted scan.
     let wrappers: Vec<_> = rows
         .into_iter()
         .filter(|row| matches!(row["rule_number"].as_u64(), Some(68 | 69)))
         .collect();
-    assert_eq!(sites(&wrappers), UNEXPLAINED);
-    assert!(check(&project, &["--rule", "68,69", "unrelated.py"], 0).is_empty());
-    let output = project.run("check", &["--rule", "68,69", "unrelated.py"]);
+    assert_eq!(Fixture::sites(&wrappers), UNEXPLAINED);
+    assert!(
+        project
+            .check_json(&["--rule", "68,69", "unrelated.py"], 0)
+            .is_empty()
+    );
+    let output = project.run(cli::CHECK, &[cli::RULE_FLAG, RULES_68_69, UNRELATED_PY]);
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(!text.contains("[68]") && !text.contains("[69]"), "{text}");
 }
 
 #[test]
 fn file_exemptions_and_staged_reasons_use_the_same_snapshot() {
-    let project = Fixture::from_project("reasons-and-index");
-    let reason = "The compatibility methods preserve a stable external interface.";
+    let project = Fixture::from_project(CASE_REASONS_AND_INDEX);
+    let reason = REASON_THE_COMPATIBILITY_METHODS_PRESERVE_A_STABLE_EXTERNAL_INTERFACE;
     let result = project.run(
-        "exempt",
-        &["68", "--file", "adapter.rs", "--reason", reason],
+        cli::EXEMPT,
+        &[
+            RULE_68,
+            cli::FILE_FLAG,
+            ADAPTER_RS,
+            cli::REASON_FLAG,
+            reason,
+        ],
     );
     assert!(result.status.success(), "{result:?}");
-    let rows = check(&project, &["--rule", "68,69"], 1);
-    assert_eq!(sites(&rows), UNEXPLAINED);
+    let rows = project.check_json(&[cli::RULE_FLAG, RULES_68_69], cli::FINDINGS);
+    assert_eq!(Fixture::sites(&rows), UNEXPLAINED);
+    // Only the forwarding rule should inherit the file decision.
     for row in rows {
+        // Check the severity on every occurrence, including neighboring single-field declarations.
         assert_eq!(
             row["severity"],
             if row["rule_number"] == 68 {
@@ -90,9 +111,9 @@ fn file_exemptions_and_staged_reasons_use_the_same_snapshot() {
     }
 
     // Store the original explanations with CRLF and a BOM in the index.
-    project.use_crlf("adapter.rs");
-    let original = project.read("adapter.rs");
-    project.write("adapter.rs", format!("\u{feff}{original}"));
+    project.use_crlf(ADAPTER_RS);
+    let original = project.read(ADAPTER_RS);
+    project.write(ADAPTER_RS, format!("\u{feff}{original}"));
     assert!(
         Command::new("git")
             .current_dir(project.path())
@@ -109,10 +130,13 @@ fn file_exemptions_and_staged_reasons_use_the_same_snapshot() {
     );
 
     // Worktree changes cannot suppress diagnostics from the staged source.
-    project.write("adapter.rs", "struct NoFields;\n");
-    assert!(check(&project, &["--rule", "68,69"], 0).is_empty());
-    let staged = check(&project, &["--staged", "--rule", "68,69"], 1);
-    assert_eq!(sites(&staged), UNEXPLAINED);
+    project.write(ADAPTER_RS, STRUCT_NOFIELDS);
+    assert!(project.check_json(&["--rule", "68,69"], 0).is_empty());
+    let staged = project.check_json(
+        &[cli::STAGED_FLAG, cli::RULE_FLAG, RULES_68_69],
+        cli::FINDINGS,
+    );
+    assert_eq!(Fixture::sites(&staged), UNEXPLAINED);
     assert_eq!(staged[0]["exemption_reason"], reason);
     assert_eq!(staged[1]["severity"], "review");
 }

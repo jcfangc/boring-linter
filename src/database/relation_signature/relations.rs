@@ -1,11 +1,15 @@
 //! Extract real relation names from the parsed SQL syntax.
 
+use crate::database::read_scope::{CteScope, physical, table_commands};
 use std::collections::BTreeSet;
+const SCHEMA: &str = ".";
+const DELIMITER: &str = "__";
+const RESERVED: [char; 4] = ['.', '/', '\\', '\0'];
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
     CopySource, Expr, FromTable, Ident, ObjectName, ObjectNamePart, ObjectType, Query, Select,
-    SetExpr, Statement, Table, TableFactor, TableObject, Visit, Visitor,
+    Statement, TableFactor, TableObject, Visit, Visitor,
 };
 
 use super::super::{
@@ -13,37 +17,52 @@ use super::super::{
     sql_effect::{Effect, effect},
 };
 
+// Distinct visible names and evidence that prevents an exact comparison.
 #[derive(Default)]
 pub(super) struct Relations {
+    // boring:reason[24] Deduplicate repeated reads per statement before merging companion sources.
     pub(super) names: BTreeSet<String>,
+    // boring:reason[24] Retain each ambiguous name once for a separate diagnostic.
     pub(super) unrepresentable: BTreeSet<String>,
     pub(super) incomplete: bool,
 }
 
 impl Relations {
     fn add(&mut self, name: &ObjectName) {
+        // boring:reason[24] Validate all components of one qualified name before joining them.
         let parts = name
             .0
             .iter()
+            // Reject the entire name if any component is ambiguous.
             .map(|part| match part {
+                // Only literal identifier parts have a directory spelling.
+                // Check reserved separators before joining schema components.
                 ObjectNamePart::Identifier(id) if representable(&id.value) => {
+                    // Borrow the validated spelling until the join.
                     Some(id.value.as_str())
                 }
+                // Dynamic names cannot be encoded.
                 _ => None,
             })
             .collect::<Option<Vec<_>>>();
+        // An empty name is not a table.
         if let Some(parts) = parts.filter(|parts| !parts.is_empty()) {
-            self.names.insert(parts.join("."));
+            // Store the canonical schema-qualified form.
+            self.names.insert(parts.join(SCHEMA));
         } else {
+            // Keep the original SQL spelling for review.
             self.unrepresentable.insert(name.to_string());
         }
     }
 
     fn add_factor(&mut self, factor: &TableFactor) {
+        // Only a direct table factor proves a write target.
         match factor {
+            // Exclude table-valued functions.
             TableFactor::Table {
                 name, args: None, ..
             } => self.add(name),
+            // Unrecognized target shapes make the summary partial.
             _ => self.incomplete = true,
         }
     }
@@ -52,37 +71,64 @@ impl Relations {
 // The directory syntax uses "." for an explicit schema and "__" to separate
 // relations. Do not silently conflate an identifier containing a separator.
 fn representable(value: &str) -> bool {
-    !value.is_empty() && !value.contains("__") && !value.contains(['.', '/', '\\', '\0'])
+    !value.is_empty() && !value.contains(DELIMITER) && !value.contains(RESERVED)
 }
 
+// boring:reason[50] OperationKind is a Copy selector supplied by the directory.
 pub(super) fn collect(kind: OperationKind, statement: &Statement) -> Relations {
     let mut result = Relations::default();
-    match (kind, effect(statement)) {
-        (OperationKind::Query, Effect::Read) => collect_reads(statement, &mut result),
-        (OperationKind::Mutation, Effect::Write(_)) => {
-            let _ = statement.visit(&mut Writes(&mut result));
+    // Select the relevant side of the statement using its proven effect.
+    match effect(statement) {
+        // Reads contribute only to query signatures.
+        Effect::Read => {
+            // Mutation helpers can read without adding a target.
+            if kind == OperationKind::Query {
+                // Resolve local aliases before adding relation names.
+                collect_reads(statement, &mut result);
+            }
         }
-        (_, Effect::Unknown) | (OperationKind::Query, Effect::Write(_)) => {
-            result.incomplete = true;
+        // Writes contribute their explicit targets, including nested writes.
+        Effect::Write(_) => {
+            // A write in a query prevents an exact read signature.
+            match kind {
+                // Visit only target-bearing nodes.
+                OperationKind::Mutation => {
+                    // Accumulate writes from every executed descendant.
+                    let _ = statement.visit(&mut result);
+                }
+                // Keep any evidence gathered from other statements.
+                OperationKind::Query => result.incomplete = true,
+                // No direction was declared.
+                OperationKind::Other => {}
+            }
         }
+        // An unclassified effect cannot prove the absence of other relations.
+        Effect::Unknown => result.incomplete = true,
+        // Non-executing statements contribute no data access.
         _ => {}
     }
     result
+    // boring:reason[51] Each effect populates the same returned summary until the match finishes.
 }
 
 fn collect_reads(statement: &Statement, result: &mut Relations) {
+    // COPY and EXPLAIN may wrap the query to traverse.
     match statement {
+        // Visit the inner query once with its own alias stack.
         Statement::Query(query)
         | Statement::Copy {
             source: CopySource::Query(query),
             to: true,
             ..
         } => {
+            // Start with no enclosing aliases.
             let _ = query.visit(&mut Reads {
                 result,
+                // boring:reason[24] Retain one frame per active query to resolve outer references.
                 scopes: Vec::new(),
             });
         }
+        // COPY table TO reads the table directly.
         Statement::Copy {
             source: CopySource::Table { table_name, .. },
             to: true,
@@ -90,46 +136,12 @@ fn collect_reads(statement: &Statement, result: &mut Relations) {
         } => result.add(table_name),
         // effect already established that EXPLAIN executes its child.
         Statement::Explain { statement, .. } => collect_reads(statement, result),
+        // Unsupported reads cannot establish an exact signature.
         _ => result.incomplete = true,
     }
 }
 
-#[derive(Default)]
-struct CteScope {
-    visible: BTreeSet<String>,
-    // Pointer identity is used only to identify which AST child has finished.
-    // We never dereference a stored pointer.
-    pending: Vec<(*const Query, String)>,
-}
-
-impl CteScope {
-    fn new(query: &Query) -> Self {
-        let mut scope = Self::default();
-        let Some(with) = &query.with else {
-            return scope;
-        };
-        for cte in &with.cte_tables {
-            let name = cte.alias.name.value.clone();
-            if with.recursive {
-                scope.visible.insert(name);
-            } else {
-                scope
-                    .pending
-                    .push((std::ptr::from_ref(cte.query.as_ref()), name));
-            }
-        }
-        scope
-    }
-
-    fn complete(&mut self, query: &Query) {
-        let pointer = std::ptr::from_ref(query);
-        if let Some(index) = self.pending.iter().position(|(child, _)| *child == pointer) {
-            let (_, name) = self.pending.remove(index);
-            self.visible.insert(name);
-        }
-    }
-}
-
+/// Resolve table factors against the active query ancestry.
 struct Reads<'a> {
     result: &'a mut Relations,
     scopes: Vec<CteScope>,
@@ -137,43 +149,10 @@ struct Reads<'a> {
 
 impl Reads<'_> {
     fn add(&mut self, name: &ObjectName) {
-        // A qualified name cannot denote an unqualified CTE alias.
-        if let [ObjectNamePart::Identifier(id)] = name.0.as_slice()
-            && self
-                .scopes
-                .iter()
-                .any(|scope| scope.visible.contains(&id.value))
-        {
-            return;
-        }
-        self.result.add(name);
-    }
-
-    fn table(&mut self, table: &Table) {
-        let Some(name) = table.table_name.as_ref() else {
-            self.result.incomplete = true;
-            return;
-        };
-        let parts = table
-            .schema_name
-            .iter()
-            .chain([name])
-            .cloned()
-            .map(ObjectNamePart::Identifier)
-            .collect();
-        self.add(&ObjectName(parts));
-    }
-
-    // TABLE is a SetExpr rather than a TableFactor. Visit only the local set
-    // expression tree here, since nested queries get their own CTE scopes.
-    fn table_commands(&mut self, body: &SetExpr) {
-        match body {
-            SetExpr::Table(table) => self.table(table),
-            SetExpr::SetOperation { left, right, .. } => {
-                self.table_commands(left);
-                self.table_commands(right);
-            }
-            _ => {}
+        // CTE aliases are local names, not physical relation dependencies.
+        if physical(&self.scopes, name) {
+            // Keep the original identifier spelling for directory validation.
+            self.result.add(name);
         }
     }
 }
@@ -187,28 +166,41 @@ impl Visitor for Reads<'_> {
     }
 
     fn post_visit_query(&mut self, query: &Query) -> ControlFlow<()> {
-        self.table_commands(&query.body);
+        // Resolve TABLE commands after all nonrecursive aliases have become visible.
+        table_commands(&query.body, &mut |name| {
+            // An absent operand prevents a complete signature.
+            if let Some(name) = name {
+                // Apply the same alias rules as a FROM clause.
+                self.add(&name);
+            } else {
+                // Preserve any already known names.
+                let result = &mut self.result;
+                result.incomplete = true;
+            }
+        });
         self.scopes.pop();
+        // Only nested queries can complete an alias in a parent scope.
         if let Some(parent) = self.scopes.last_mut() {
+            // Let the parent verify the child identity.
             parent.complete(query);
         }
         ControlFlow::Continue(())
     }
 
     fn pre_visit_table_factor(&mut self, factor: &TableFactor) -> ControlFlow<()> {
+        // Function arguments distinguish calls from physical relations.
         if let TableFactor::Table {
             name, args: None, ..
         } = factor
         {
+            // Resolve this name before recording it.
             self.add(name);
         }
         ControlFlow::Continue(())
     }
 }
 
-struct Writes<'a>(&'a mut Relations);
-
-impl Writes<'_> {
+impl Relations {
     fn delete_target(&mut self, delete: &sqlparser::ast::Delete) {
         let (FromTable::WithFromKeyword(from) | FromTable::WithoutKeyword(from)) = &delete.from;
         // PostgreSQL DELETE has exactly one explicit target. USING is a read.
@@ -216,22 +208,30 @@ impl Writes<'_> {
             && table.joins.is_empty()
             && delete.tables.is_empty()
         {
-            self.0.add_factor(&table.relation);
+            // Record the target without USING sources.
+            self.add_factor(&table.relation);
         } else {
-            self.0.incomplete = true;
+            // Multi-target DELETE cannot prove one PostgreSQL target.
+            self.incomplete = true;
         }
     }
 
     fn add_select_into_target(&mut self, target: &Expr) {
+        // SELECT INTO stores its target as an expression.
         let parts: &[Ident] = match target {
+            // A bare target needs one component.
             Expr::Identifier(id) => std::slice::from_ref(id),
+            // Keep schema qualification intact.
             Expr::CompoundIdentifier(ids) => ids,
+            // Reject targets that would require expression evaluation.
             _ => {
-                self.0.incomplete = true;
+                // Computed expressions have no definite identifier.
+                self.incomplete = true;
                 return;
             }
         };
-        self.0.add(&ObjectName(
+        self.add(&ObjectName(
+            // boring:reason[24] ObjectName owns the parts of this single INTO target.
             parts
                 .iter()
                 .cloned()
@@ -241,35 +241,61 @@ impl Writes<'_> {
     }
 }
 
-impl Visitor for Writes<'_> {
+impl Visitor for Relations {
     type Break = ();
 
     fn pre_visit_statement(&mut self, statement: &Statement) -> ControlFlow<()> {
+        // Read-side factors never add implicit targets.
         match statement {
+            // INSERT SELECT writes only the destination.
+            // Distinguish named relations from function destinations.
             Statement::Insert(insert) => match &insert.table {
-                TableObject::TableName(name) => self.0.add(name),
-                _ => self.0.incomplete = true,
+                // Named destinations identify exact targets.
+                TableObject::TableName(name) => self.add(name),
+                // Function destinations do not identify a physical table.
+                _ => self.incomplete = true,
             },
-            Statement::Update(update) if update.table.joins.is_empty() => {
-                self.0.add_factor(&update.table.relation)
+            // PostgreSQL UPDATE names its target separately from FROM.
+            Statement::Update(update) => {
+                // A joined target cannot be reduced to its leading factor.
+                let table = &update.table;
+                // Only the single-table form has a definite target.
+                if table.joins.is_empty() {
+                    // Exclude read-side sources.
+                    self.add_factor(&table.relation);
+                } else {
+                    // Preserve evidence from other statements.
+                    self.incomplete = true;
+                }
             }
+            // Exclude DELETE USING reads.
             Statement::Delete(delete) => self.delete_target(delete),
-            Statement::Merge(merge) => self.0.add_factor(&merge.table),
+            // MERGE writes the destination, not its source.
+            Statement::Merge(merge) => self.add_factor(&merge.table),
+            // Every explicitly listed table is affected.
             Statement::Truncate(truncate) => truncate
                 .table_names
                 .iter()
-                .for_each(|target| self.0.add(&target.name)),
+                .for_each(|target| self.add(&target.name)),
+            // COPY FROM writes the destination table.
             Statement::Copy {
                 source: CopySource::Table { table_name, .. },
                 to: false,
                 ..
-            } => self.0.add(table_name),
-            Statement::CreateTable(table) => self.0.add(&table.name),
-            Statement::CreateForeignTable(table) => self.0.add(&table.name),
-            Statement::AlterTable(table) => self.0.add(&table.name),
-            Statement::CreateView(view) => self.0.add(&view.name),
-            Statement::AlterView(view) => self.0.add(&view.name),
-            Statement::RefreshMaterializedView(view) => self.0.add(&view.name),
+            } => self.add(table_name),
+            // CTAS reads do not belong to the write signature.
+            Statement::CreateTable(table) => self.add(&table.name),
+            // A foreign table has a local SQL name.
+            Statement::CreateForeignTable(table) => self.add(&table.name),
+            // Use the explicitly named existing relation.
+            Statement::AlterTable(table) => self.add(&table.name),
+            // Record the view rather than its underlying sources.
+            Statement::CreateView(view) => self.add(&view.name),
+            // The modified view owns the operation.
+            Statement::AlterView(view) => self.add(&view.name),
+            // The materialized destination is rewritten.
+            Statement::RefreshMaterializedView(view) => self.add(&view.name),
+            // Restrict DROP to objects represented by relation directories.
             Statement::Drop {
                 object_type:
                     ObjectType::Table
@@ -279,22 +305,68 @@ impl Visitor for Writes<'_> {
                 names,
                 ..
             } => {
-                names.iter().for_each(|name| self.0.add(name));
+                // Implicit cascades are outside the statement.
+                names.iter().for_each(|name| self.add(name));
             }
             // Traversal reaches writes inside the query body or executed plan.
             Statement::Query(_) | Statement::Explain { .. } | Statement::Copy { to: true, .. } => {}
             // Index-only or unsupported statements lack explicit table targets.
-            _ => self.0.incomplete = true,
+            _ => self.incomplete = true,
         }
         ControlFlow::Continue(())
     }
 
     fn pre_visit_select(&mut self, select: &Select) -> ControlFlow<()> {
+        // SELECT without INTO creates no destination.
         if let Some(into) = &select.into {
+            // Check every explicit destination.
             for target in &into.targets {
+                // Resolve the expression as a relation name.
                 self.add_select_into_target(target);
             }
         }
         ControlFlow::Continue(())
     }
 }
+
+#[cfg(test)]
+pub(super) mod test_support_for_collect;
+
+#[cfg(test)]
+mod tests_for_representable;
+
+#[cfg(test)]
+mod tests_for_relations_add;
+
+#[cfg(test)]
+mod tests_for_add_factor;
+
+#[cfg(test)]
+mod tests_for_collect;
+
+#[cfg(test)]
+mod tests_for_collect_reads;
+
+#[cfg(test)]
+mod tests_for_reads_add;
+
+#[cfg(test)]
+mod tests_for_pre_visit_query;
+
+#[cfg(test)]
+mod tests_for_post_visit_query;
+
+#[cfg(test)]
+mod tests_for_pre_visit_table_factor;
+
+#[cfg(test)]
+mod tests_for_delete_target;
+
+#[cfg(test)]
+mod tests_for_add_select_into_target;
+
+#[cfg(test)]
+mod tests_for_pre_visit_statement;
+
+#[cfg(test)]
+mod tests_for_pre_visit_select;

@@ -7,7 +7,7 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Remove the path attribute. Use mod name; with name.rs and place child modules under name/.",
     policy: Unavailable,
     sources: [
-        "src/funcs_for_check_cli.rs",
+        "@snapshot",
         "src/funcs_for_source_scan.rs",
         "src/rust.rs",
         "src/rust/funcs_for_module_paths.rs",

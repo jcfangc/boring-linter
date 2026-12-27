@@ -7,7 +7,7 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Review the call sites and record an exemption when CI-only execution is intentional.",
     policy: SourceScoped,
     sources: [
-        "src/funcs_for_check_cli.rs",
+        "@scripts",
         "src/funcs_for_script_reuse.rs",
     ],
     source_check: None,

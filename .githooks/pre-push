@@ -1,2 +1,4 @@
 #!/bin/sh
+set -e
+"${BORING_LINTER_CHECK_PYTHON:-python3}" scripts/gate.py push
 exec "${BORING_LINTER_CHECK_PYTHON:-python3}" scripts/check.py

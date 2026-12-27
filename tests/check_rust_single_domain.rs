@@ -1,12 +1,22 @@
-mod test_support_for_cli;
+pub mod cli;
 
+use cli::Fixture;
 use serde_json::Value;
-use test_support_for_cli::Fixture;
+
+const CASE_CARGO_DOMAIN_ENTRY_MEMBER_DIRECTORY_SYMLINK: &str =
+    "cargo-domain-entry-member-directory-symlink";
+const CASE_IGNORE_CONVENTIONAL_LIB_PATH_WITH_CUSTOM_CARGO_ENTRY: &str =
+    "ignore-conventional-lib-path-with-custom-cargo-entry";
+const CASE_REVIEW_DIRECT_DOMAIN_WRAPPER_IN_CARGO_ENTRY: &str =
+    "review-direct-domain-wrapper-in-cargo-entry";
+const SOURCE: &str = "../source";
+const WORKSPACE_MEMBER: &str = "workspace/member";
+const WORKSPACE_MEMBER_CARGO_TOML: &str = "workspace/member/Cargo.toml";
 
 #[test]
 fn reviews_only_direct_wrappers_in_cargo_entry_files() {
-    let fixture = Fixture::from_project("review-direct-domain-wrapper-in-cargo-entry");
-    let result = fixture.run("check-rust-single-domain", &["--format", "json"]);
+    let fixture = Fixture::from_project(CASE_REVIEW_DIRECT_DOMAIN_WRAPPER_IN_CARGO_ENTRY);
+    let result = fixture.run(cli::CHECK_RUST_SINGLE_DOMAIN, cli::JSON_OUTPUT);
     assert_eq!(result.status.code(), Some(1), "{:?}", result);
     let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
     assert_eq!(findings.len(), 1);
@@ -18,8 +28,8 @@ fn reviews_only_direct_wrappers_in_cargo_entry_files() {
 
 #[test]
 fn ignores_conventional_source_path_when_cargo_selects_another_entry() {
-    let fixture = Fixture::from_project("ignore-conventional-lib-path-with-custom-cargo-entry");
-    let result = fixture.run("check-rust-single-domain", &["--format", "json"]);
+    let fixture = Fixture::from_project(CASE_IGNORE_CONVENTIONAL_LIB_PATH_WITH_CUSTOM_CARGO_ENTRY);
+    let result = fixture.run(cli::CHECK_RUST_SINGLE_DOMAIN, cli::JSON_OUTPUT);
     assert_eq!(result.status.code(), Some(0), "{:?}", result);
     assert_eq!(result.stdout, b"[]\n");
 }
@@ -27,12 +37,13 @@ fn ignores_conventional_source_path_when_cargo_selects_another_entry() {
 #[cfg(unix)]
 #[test]
 fn reviews_the_actual_entry_of_a_symlinked_member_directory() {
-    let fixture = Fixture::from_project("cargo-domain-entry-member-directory-symlink");
-    std::os::unix::fs::symlink("../source", fixture.path().join("workspace/member")).unwrap();
+    let fixture = Fixture::from_project(CASE_CARGO_DOMAIN_ENTRY_MEMBER_DIRECTORY_SYMLINK);
+    std::os::unix::fs::symlink(SOURCE, fixture.path().join(WORKSPACE_MEMBER)).unwrap();
 
+    // Cargo must resolve the member entry through the workspace symlink.
     let output = fixture.run(
-        "check-rust-single-domain",
-        &["workspace/member/Cargo.toml", "--format", "json"],
+        cli::CHECK_RUST_SINGLE_DOMAIN,
+        &[WORKSPACE_MEMBER_CARGO_TOML, cli::FORMAT_FLAG, cli::JSON],
     );
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let findings: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();

@@ -7,7 +7,7 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Keep Shell within the configured share of tracked Shell and Python code lines.",
     policy: Unavailable,
     sources: [
-        "src/funcs_for_check_cli.rs",
+        "@worktree",
         "src/funcs_for_script_ratio.rs",
         "src/funcs_for_script_reuse.rs",
     ],

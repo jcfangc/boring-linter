@@ -7,6 +7,7 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Report subprocess.run calls missing an explicit check argument under Ruff PLW1510.",
     policy: SourceScoped,
     sources: [
+        "@worktree",
         "src/funcs_for_python_scripts_cli.rs",
         "src/funcs_for_ruff.rs",
     ],

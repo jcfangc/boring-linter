@@ -7,7 +7,8 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Check named type, implementation, function, test and test-support modules against their declared Rust owners.",
     policy: SourceScoped,
     sources: [
-        "src/funcs_for_check_cli.rs",
+        "src/rust_selection.rs",
+        "@worktree",
         "src/general.rs",
         "src/general/type_intent_boundaries.rs",
         "src/rust.rs",
