@@ -1,11 +1,21 @@
 """Exercise the native policy probe's exact diagnostic contract."""
 
+import json
+import tomllib
 import unittest
+from pathlib import Path
 from itertools import repeat
 from typing import Final
 
 from check_native_policy import Location, check_locations, clippy_locations, selected
 
+ROOT: Final = Path(__file__).resolve().parent.parent
+BORING_CONFIG: Final = ROOT / "boring-linter.json"
+RUFF_CONFIG: Final = ROOT / "ruff.toml"
+SKIPPED: Final = "skip_directories"
+EXCLUDED: Final = "exclude"
+TARGET: Final = "target"
+UTF8: Final = "utf-8"
 SINGLE_HIT: Final = 1
 RUFF: Final = "Ruff"
 CLIPPY: Final = "Clippy"
@@ -36,6 +46,15 @@ EVENT: Final = """{
 
 # Test the comparator without requiring either native tool on PATH.
 class NativePolicyTest(unittest.TestCase):
+    def test_ruff_and_boring_share_fixture_boundary(self) -> None:
+        # Keep independent project inputs out of the hook without hiding test drivers.
+        skipped: list[str] = json.loads(BORING_CONFIG.read_text(encoding=UTF8))[SKIPPED]
+        excluded: list[str] = tomllib.loads(RUFF_CONFIG.read_text(encoding=UTF8))[
+            EXCLUDED
+        ]
+        skipped.append(TARGET)
+        self.assertCountEqual(excluded, skipped)
+
     def test_expected_diagnostics_are_accepted(self) -> None:
         # A complete set satisfies the policy regardless of iteration order.
         check_locations(RUFF, RUFF_EXPECTED, RUFF_EXPECTED)

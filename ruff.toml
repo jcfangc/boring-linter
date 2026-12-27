@@ -1,5 +1,5 @@
 preview = true
-exclude = ["target"]
+exclude = ["target", "tests/projects"]
 
 [lint]
 select = ["PLR1702", "C419", "ANN", "SIM115"]
