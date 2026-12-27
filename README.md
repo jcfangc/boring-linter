@@ -345,12 +345,12 @@ UPDATE apples SET seen = true WHERE id = $1 RETURNING id;
 
 | 规则 | 被测对象 | 预期的集成测试文件 |
 |---|---|---|
-| 61 | `src/databases/query/apples/find_by_id.rs` | `tests/databases/query/apples/tests_for_find_by_id.rs` |
+| 61 | `src/databases/query/apples/find_by_id.sql` 或同名 `.rs` | `tests/databases/query/apples/tests_for_find_by_id.rs` |
 | 61 | `src/databases/mutation/apples__purchases/buy_apple.rs` | `tests/databases/mutation/apples__purchases/tests_for_buy_apple.rs` |
 | 62 | `migrations/0002_add_price.sql` | `tests/migrations/tests_for_0002_add_price.rs` |
 | 63 | `migrations/` 目录 | `tests/migrations/tests_for_all_migrations.rs` |
 
-- 61 镜像 `query` 或 `mutation`、关系目录和操作名。也支持 crate 根下的 `databases/`。以操作的 Rust 文件为准，跳过 `mod.rs`。同名 SQL 与 Rust 共用测试。
+- 61 镜像 `query` 或 `mutation`、关系目录和操作名。也支持 crate 根下的 `databases/`。单独的 `.sql`（含 `.SQL`）或 `.rs` 都要求测试，跳过主名为 `mod` 的文件。同目录、同主名的 SQL 和 Rust 文件共用一份测试，诊断优先指向 Rust 文件。删掉其中一个后，剩下的文件仍需要测试。不同操作根目录不能共用同一份测试。[配对示例](tests/projects/check_database_tests/sql-and-rust-operations)
 - 62 逐个核对 `migrations/` 直属的 SQL 文件，包括简单的加列迁移。保留版本号和前导零，去掉最后的扩展名，剩余的点替换为下划线。SQLx 的 `0002_add_price.up.sql` 与 `0002_add_price.down.sql` 分别对应 `tests_for_0002_add_price_up.rs` 和 `tests_for_0002_add_price_down.rs`。多个源文件映射到同一测试会收到警告。
 - 63 逐个检查工作区成员。只要 crate 下有 `migrations/` 目录，即使尚无 SQL 文件，也要求全量测试覆盖空库重建、历史版本升级和重复执行。全量测试和逐文件测试不能互相替代。操作或迁移被移动、改名、删除后，没有对应源文件的 `tests_for_*.rs` 也会收到提示。
 
@@ -704,6 +704,40 @@ let result = {
 覆盖端点值、奇异值和生成样本。评估后可用
 `boring exempt 49 --repository --reason '说明约定所在位置和评估结果'` 把理由写入
 `boring.lock`。用 `cargo test` 执行项目测试。
+
+### Rust 函数的单元测试与性质测试
+
+在 Cargo 工作区根目录运行 `boring check`，或用 `boring check --rule 94,95` 单独检查。规则 94 要求每个生产函数有独立单元测试，95 要求独立性质测试。两者共用一个 `tests_for_<函数名>` 子模块，各自核对声明。已有的 49 仓库约定不能替代函数测试。
+
+```rust
+fn whole_minutes(seconds: u32) -> u32 {
+    seconds / 60
+}
+
+#[cfg(test)]
+mod tests_for_whole_minutes {
+    #[test]
+    fn rounds_down() {
+        assert_eq!(super::whole_minutes(119), 1);
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn remainder_is_less_than_one_minute(seconds in 0u32..86_400) {
+            let minutes = super::whole_minutes(seconds);
+            assert!(seconds - minutes * 60 < 60);
+        }
+    }
+}
+```
+
+- 可以写内联模块，或在生产模块中声明 `#[cfg(test)] mod tests_for_whole_minutes;` 并将内容放在对应的 `tests_for_whole_minutes.rs` 中。单独放文件、挂到另一个模块、使用 `#[ignore]` 或关闭测试框架都不能通过。条件编译无法静态确认时保留提醒。
+- 94 识别直接声明的 `#[test]`、`#[tokio::test]`、`#[async_std::test]` 和 `#[sqlx::test]`。95 识别 `proptest!` 或 `proptest::proptest!` 内带测试属性和参数的具名性质。宏生成的性质不重复计作普通单测。示例项目将 `proptest = "1"` 放在 `[dev-dependencies]` 下。
+- 从 Cargo 库和二进制目标沿普通模块声明查找公开、私有及局部函数、方法、关联函数和 trait 默认实现。没有函数体的签名、测试专用模块、测试辅助模块和集成测试不会递归产生义务。同一模块中多个类型都有 `new` 时，分别使用 `tests_for_order_new`、`tests_for_invoice_new`。仍然重名时不能用一个模块同时通过。
+- 在生产函数或其属性正上方写 `// boring:reason[95] 此函数只返回固定常量，没有可生成的输入。` 可单独解释缺少性质测试。94 同理。两个理由可连续写，也可分别按生产文件或目录豁免。数据库操作文件中的 Rust 函数仍需独立考虑 94、95，规则 61 核对的是另一份集成测试。
+- 这两条需要完整 Cargo 工作树。指定文件或 `--staged` 时默认跳过，显式请求会提示使用完整扫描。检查不展开任意宏，不跟随 `#[path]`，也不执行测试。模块中的声明不能证明断言正确、调用了目标函数或覆盖了所有分支。
+
+[单测项目](tests/projects/check_rule_94/quotas) · [单测回归](tests/check_rule_94.rs) · [性质测试项目](tests/projects/check_rule_95/timekeeping) · [性质测试回归](tests/check_rule_95.rs)
 
 ### Python 测试
 

@@ -94,9 +94,14 @@ fn transitive_inputs_and_shared_exports_revoke_their_consumers() {
             [88, 89, 91, 92].as_slice(),
         ),
         ("src/database/shared_writes.rs", [91, 92].as_slice()),
+        ("src/rust/funcs_for_function_tests.rs", [94, 95].as_slice()),
+        (
+            "src/rust/funcs_for_function_tests/properties.rs",
+            [95].as_slice(),
+        ),
         (
             "src/rust/funcs_for_database_tests/test_modules.rs",
-            [61, 62, 63, 92].as_slice(),
+            [61, 62, 63, 92, 94, 95].as_slice(),
         ),
         ("src/database/write_clauses.rs", [83, 84, 85].as_slice()),
         (

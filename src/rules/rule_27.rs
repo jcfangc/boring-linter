@@ -17,6 +17,7 @@ pub(super) const RULE: super::Rule = rule! {
         "src/rust/funcs_for_database_tests.rs",
         "src/rust/funcs_for_database_tests/test_modules.rs",
         "src/rust/funcs_for_named_results.rs",
+        "src/rust/funcs_for_function_tests/declarations.rs",
         "src/rust/funcs_for_owner_modules.rs",
         "src/rust/funcs_for_shared_items.rs",
     ],

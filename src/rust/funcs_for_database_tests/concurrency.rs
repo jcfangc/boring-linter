@@ -5,18 +5,13 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::{
-    DatabaseTestReview, Pair, TestProblem, Worktree, check_pair, is_sql, operation_test,
-    test_packages,
+    DatabaseTestReview, Pair, TestProblem, Worktree, check_pair, operation_test, test_packages,
 };
 
 const CONCURRENCY: u16 = 92;
 
 fn concurrency_test(relative: &Path) -> Option<PathBuf> {
-    // A SQL companion and an inline SQLx call name the same operation.
-    if !is_sql(relative) && relative.extension()? != "rs" {
-        return None;
-    }
-    let mirror = operation_test(&relative.with_extension("rs"))?;
+    let mirror = operation_test(relative)?;
     Some(mirror.with_file_name(format!("concurrency_{}", mirror.file_name()?.to_str()?)))
 }
 

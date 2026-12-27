@@ -133,12 +133,14 @@ fn scan(tree: &Worktree, pending: &mut Vec<Module>, modules: &mut TestModules) -
     Ok(())
 }
 
-fn predicates(input: ParseStream<'_>) -> syn::Result<Punctuated<Evidence, Token![,]>> {
-    input.parse_terminated(predicate, Token![,])
+fn predicates<const TEST: bool>(
+    input: ParseStream<'_>,
+) -> syn::Result<Punctuated<Evidence, Token![,]>> {
+    input.parse_terminated(predicate::<TEST>, Token![,])
 }
 
 // Evaluate only facts known for a test build. Feature and platform choices belong to the project.
-fn predicate(input: ParseStream<'_>) -> syn::Result<Evidence> {
+fn predicate<const TEST: bool>(input: ParseStream<'_>) -> syn::Result<Evidence> {
     use Evidence::{Absent, Direct, Unverified};
     if input.peek(LitBool) {
         return Ok(if input.parse::<LitBool>()?.value {
@@ -149,12 +151,12 @@ fn predicate(input: ParseStream<'_>) -> syn::Result<Evidence> {
     }
     let meta = input.parse::<Meta>()?;
     if matches!(&meta, Meta::Path(path) if path.is_ident("test")) {
-        return Ok(Direct);
+        return Ok(if TEST { Direct } else { Absent });
     }
     let Meta::List(list) = meta else {
         return Ok(Unverified);
     };
-    let args = list.parse_args_with(predicates)?;
+    let args = list.parse_args_with(predicates::<TEST>)?;
     Ok(if list.path.is_ident("any") {
         args.into_iter().max().unwrap_or(Absent)
     } else if list.path.is_ident("all") {
@@ -174,7 +176,7 @@ fn predicate(input: ParseStream<'_>) -> syn::Result<Evidence> {
 // Unknown attribute macros and path overrides still cannot prove the module chain.
 fn conditional_attributes(input: ParseStream<'_>) -> syn::Result<Evidence> {
     use Evidence::{Absent, Direct, Unverified};
-    let guard = predicate(input)?;
+    let guard = predicate::<true>(input)?;
     input.parse::<Token![,]>()?;
     let attrs = input.parse_terminated(Meta::parse, Token![,])?;
     if guard == Absent {
@@ -214,7 +216,7 @@ fn configuration(attr: &Meta) -> syn::Result<Evidence> {
     {
         return list.parse_args_with(conditional_attributes);
     }
-    let args = list.parse_args_with(predicates)?;
+    let args = list.parse_args_with(predicates::<true>)?;
     if args.len() != 1 {
         return Err(syn::Error::new_spanned(
             attr,
@@ -243,7 +245,19 @@ fn attribute_evidence(attr: &Attribute) -> Evidence {
     }
 }
 
-fn test_attribute(attr: &Attribute) -> bool {
+// A production declaration may be conditional, but never require tests for cfg(test) helpers.
+pub(in crate::rust) fn production(attrs: &[Attribute]) -> bool {
+    attrs
+        .iter()
+        .filter(|a| a.path().is_ident("cfg"))
+        .all(|a| a.parse_args_with(predicate::<false>).ok() != Some(Evidence::Absent))
+}
+
+pub(in crate::rust) fn active(attrs: &[Attribute]) -> bool {
+    condition(attrs) == Evidence::Direct
+}
+
+pub(in crate::rust) fn test_attribute(attr: &Attribute) -> bool {
     let mut path = attr.path().segments.iter();
     let Some(first) = path.next() else {
         return false;

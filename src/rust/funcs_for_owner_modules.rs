@@ -50,6 +50,7 @@ struct Module {
     path: PathBuf,
     line: usize,
     names: BTreeSet<String>,
+    test_targets: BTreeSet<String>,
     grouping_docs: Option<Result<bool, String>>,
     types: BTreeSet<String>,
     may_generate_items: bool,
@@ -192,6 +193,11 @@ impl CrateModules {
             path: path.to_owned(),
             line,
             names: BTreeSet::new(),
+            test_targets: super::funcs_for_function_tests::declarations::functions(items)
+                .into_iter()
+                .filter(|f| f.unique)
+                .map(|f| f.module)
+                .collect(),
             grouping_docs,
             types: BTreeSet::new(),
             may_generate_items: items
@@ -387,6 +393,16 @@ impl CrateModules {
         if prefix == "type_" {
             return (!module.types.contains(suffix) && !module.may_generate_items)
                 .then(|| format!("Declare type {suffix:?} in its owner module."));
+        }
+        // A test module for a method belongs beside its impl or trait declaration.
+        if matches!(prefix, "tests_for_" | "test_support_for_")
+            && module.parent.is_some_and(|parent| {
+                self.modules[parent]
+                    .test_targets
+                    .contains(&format!("tests_for_{suffix}"))
+            })
+        {
+            return None;
         }
         match &module.grouping_docs {
             Some(Ok(true)) => return None,

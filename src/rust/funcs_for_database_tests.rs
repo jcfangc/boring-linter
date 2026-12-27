@@ -1,7 +1,7 @@
 //! theme: database_tests
-//! Match Rust database operations and SQL migrations with integration tests in the same crate.
+//! Match database operations and migrations with integration tests in the same crate.
 mod concurrency;
-mod test_modules;
+pub(super) mod test_modules;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
@@ -40,14 +40,15 @@ fn operation_test(path: &Path) -> Option<PathBuf> {
     let kind = parts.next()?.to_str()?;
     let relations = parts.next()?;
     let file = Path::new(parts.next()?);
+    let operation = file.file_stem()?.to_str()?;
+    // Only operation files have test mirrors. Module declarations do not own tests.
     if !matches!(kind, "query" | "mutation")
         || parts.next().is_some()
-        || file.extension()? != "rs"
-        || file == Path::new("mod.rs")
+        || (file.extension()? != "rs" && !is_sql(file))
+        || operation == "mod"
     {
         return None;
     }
-    let operation = file.file_stem()?.to_str()?;
     Some(
         Path::new("tests/databases")
             .join(kind)
@@ -74,12 +75,41 @@ struct Pair {
 
 type Pairs = BTreeMap<(u16, PathBuf), Pair>;
 
-fn collect(tree: &Worktree, base: &Path) -> Pairs {
+fn same_operation(left: &Path, right: &Path) -> bool {
+    left.parent() == right.parent() && left.file_stem() == right.file_stem()
+}
+
+fn add_owner(pair: &mut Pair, number: u16, source: &Path) {
+    // Only companions of the same operation may share a test. A different root or
+    // a colliding migration name still requires an ambiguity diagnostic.
+    if number == OPERATION
+        && let Some(owner) = pair
+            .owners
+            .iter_mut()
+            .find(|owner| same_operation(owner, source))
+    {
+        // Keep the Rust diagnostic and exemption path stable regardless of extension ordering.
+        if !is_sql(source) {
+            source.clone_into(owner);
+        }
+        return;
+    }
+    pair.owners.push(source.to_owned());
+}
+
+fn collect(tree: &Worktree, base: &Path, src_is_package: bool) -> Pairs {
     let mut pairs = Pairs::new();
+    // Discover tests and sources independently so a missing side still produces a finding.
     for source in &tree.sources {
+        // Workspace members own their own operation and migration tests.
         let Ok(relative) = source.strip_prefix(base) else {
             continue;
         };
+        // A member named src owns its databases/ tree even when the parent also has a package.
+        if src_is_package && relative.starts_with("src/databases") {
+            continue;
+        }
+        // Test files do not constitute operation implementations.
         if let Some(number) = test_rule(relative) {
             pairs.entry((number, source.clone())).or_default().present = true;
             continue;
@@ -87,12 +117,10 @@ fn collect(tree: &Worktree, base: &Path) -> Pairs {
         let target = operation_test(relative)
             .map(|test| (OPERATION, test))
             .or_else(|| migration_test(relative).map(|test| (MIGRATION, test)));
+        // Only recognized operation and migration paths can claim a test.
         if let Some((number, test)) = target {
-            pairs
-                .entry((number, base.join(test)))
-                .or_default()
-                .owners
-                .push(source.clone());
+            let pair = pairs.entry((number, base.join(test))).or_default();
+            add_owner(pair, number, source);
         }
     }
     // One stable path per crate keeps suite exemptions independent of migration order.
@@ -124,9 +152,8 @@ fn selected_pair(
         return true;
     }
     match number {
-        OPERATION => paths.iter().any(|p| {
-            is_sql(p) && p.parent() == owner.parent() && p.file_stem() == owner.file_stem()
-        }),
+        // Selecting the SQL companion must also select the Rust owner of a paired operation.
+        OPERATION => paths.iter().any(|p| is_sql(p) && same_operation(p, owner)),
         SUITE => {
             let migrations = base.join("migrations");
             paths
@@ -137,7 +164,9 @@ fn selected_pair(
     }
 }
 
-fn test_packages(root: &Path) -> io::Result<BTreeMap<PathBuf, Option<CargoPackage>>> {
+type TestPackages = BTreeMap<PathBuf, Option<CargoPackage>>;
+
+fn test_packages(root: &Path) -> io::Result<TestPackages> {
     // Keep the root in scope even when its Cargo target or manifest is missing.
     let mut packages = BTreeMap::from([(PathBuf::new(), None)]);
     let manifest = root.join("Cargo.toml");
@@ -244,13 +273,16 @@ impl DatabaseTestReview {
 fn check_package(
     tree: &Worktree,
     base: &Path,
-    package: Option<&CargoPackage>,
+    packages: &TestPackages,
     selected: Option<&BTreeSet<PathBuf>>,
     rules: &[u16],
     review: &mut DatabaseTestReview,
 ) -> io::Result<()> {
+    let package = packages[base].as_ref();
+    let src_is_package = packages.contains_key(&base.join("src"));
     let mut modules = None;
-    for ((number, test), pair) in collect(tree, base) {
+    // All pairs in one package use the same integration test targets.
+    for ((number, test), pair) in collect(tree, base, src_is_package) {
         if !rules.is_empty() && !rules.contains(&number) {
             continue;
         }
@@ -329,11 +361,13 @@ pub fn check_database_tests(
         .transpose()?;
     let tree = complete.as_ref().unwrap_or(selected);
     let paths = restricted.then_some(&selected.sources);
-    for (base, package) in packages {
-        if !relevant && !root.join(&base).join("migrations").is_dir() {
+    // Resolve package boundaries against the complete workspace, even for file selectors.
+    for base in packages.keys() {
+        // A package with no relevant sources may still need an empty-directory migration suite.
+        if !relevant && !root.join(base).join("migrations").is_dir() {
             continue;
         }
-        check_package(tree, &base, package.as_ref(), paths, rules, &mut review)?;
+        check_package(tree, base, &packages, paths, rules, &mut review)?;
     }
     Ok(review)
 }
