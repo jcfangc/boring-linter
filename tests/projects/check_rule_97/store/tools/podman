@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+"""Record container ownership without starting a service in ordinary CI."""
+import os
+import sys
+from pathlib import Path
+
+action = sys.argv[1]
+with open(os.environ["PODMAN_LOG"], "a", encoding="utf-8") as log:
+    print(action, file=log)
+if action == "run":
+    assert len(os.environ["POSTGRES_PASSWORD"]) == 48
+    assert "--rm" in sys.argv and "--tmpfs" in sys.argv
+    Path(sys.argv[sys.argv.index("--cidfile") + 1]).write_text("fixture-server")
+elif action == "exec":
+    assert sys.argv[2] == "fixture-server"
+elif action == "port":
+    assert sys.argv[2] == "fixture-server"
+    print("invalid" if os.getenv("INVALID_ADDRESS") else "127.0.0.1:24321")
+elif action == "rm":
+    assert sys.argv[-1] == "fixture-server"
+    sys.exit(int(os.getenv("CLEANUP_STATUS", "0")))
+else:
+    raise AssertionError(sys.argv)

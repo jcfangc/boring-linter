@@ -455,18 +455,43 @@ SQLX_OFFLINE=true cargo check --workspace --all-targets
 
 生成及验证元数据时允许 SQLx 连接临时数据库，离线编译时强制离线。[完整性回归](tests/projects/check_rule_75) · [流程回归](tests/projects/check_rule_76)
 
+### 初始化标准测试环境
+
+`boring check` 只检查初始化状态，不安装脚本或修改 Cargo 配置。`boring init` 按规则目录调用项目适用的初始化程序。目前只有规则 97 提供初始化，`boring init --rule 97` 可单独调用。在采用 SQLx 和 PostgreSQL 的 Unix 工作区根目录执行
+
+```sh
+boring check --rule 97
+boring init
+boring check --rule 97
+cargo test --workspace
+```
+
+规则 97 与 72 使用相同的 SQLx 依赖证据。初始化创建 [scripts/cargo_runner.py](templates/cargo_runner.py) 和 [.cargo/config.toml](templates/cargo_config.toml)。请将两者连同脚本可执行位一起提交。没有 SQLx 依赖或已有有效的 97 仓库豁免时跳过。选择没有初始化程序的规则返回 2。
+
+- 已经符合要求的文件保留，重复执行不会重写。脚本按内容和可执行位校验，配置按 TOML 结构检查。允许保留其他无关设置。如果已有配置文件缺少 runner，先手动加入下方配置，再执行 `boring init` 生成脚本。
+- 自定义文件、符号链接、旧版 `.cargo/config`、其他目标的 runner 或模板漂移都会引发提示。遇到这些冲突时 `init` 保留原文件，返回 1，不创建另一份文件。更新标准模板前，先备份自己的修改，再移走需重新生成的文件。
+- 使用不同数据库、其他平台或自有实现时，可用 `boring exempt 97 --repository --reason '项目通过自有 runner 为每个任务准备和清理隔离实例'` 明确记录选择。97 不检查 Git 暂存快照，不替代 72 的运行验收或 96 的逐测试检查。
+
+标准配置让 Cargo 相对于工作区解析可执行文件，适用于工作区成员在各自目录执行测试的情形。
+
+```toml
+[target.'cfg(unix)']
+runner = "scripts/cargo_runner.py"
+```
+
+标准 runner 使用 Python 3.10+。它读取 Cargo 测试二进制旁的 rustc `.d` 依赖信息，识别 `tests/databases/`、`tests/migrations/` 和同名单文件入口。普通目标直接转交原命令。该识别依赖 Cargo 默认构建布局，不能证明自定义目标、其他层级的 Cargo 配置或环境变量实际使用了这个 runner。
+
+每个匹配的测试二进制各自启动一个临时 PostgreSQL 17.12 Podman 容器，绑定随机回环端口，数据保存在 tmpfs。SQLx 再为每个带参数的测试创建独立数据库。运行器保留参数、退出码和原始测试错误，在正常退出、测试失败或初始化报错时清理自己创建的实例。进程被强制杀死或主机故障时仍需外层作业清理。运行器在编译后启动，SQLx 查询宏应预先准备离线元数据。
+
+CI 已有隔离的 PostgreSQL 测试服务时，显式提供 `BORING_TEST_DATABASE_URL`，指向允许 SQLx 管理测试数据库的专用连接。此时不会启动或删除容器，服务提供方负责最终清理。运行器不会把环境中已有的 `DATABASE_URL` 当作数据库测试的管理连接。切勿在测试专用变量中放入生产连接。
+
+[工作区样例](tests/projects/check_rule_97/store) · [命令与生命周期回归](tests/check_rule_97.rs) · [真实 PostgreSQL 示例](tests/projects/check_rule_96/isolated)
+
 ### SQLx 项目的 Cargo 测试入口
 
 规则 72 从仓库根 `Cargo.toml` 对应的 `cargo metadata --no-deps` 核对 workspace 成员实际声明的 `sqlx` 依赖，包括重命名、可选依赖和从 workspace 继承的依赖。完整工作树检查或显式选择规则 72 时，匹配的仓库提醒一次。仅有 SQL 文件或未被成员继承的 workspace 依赖声明不会触发该规则。
 
-直接执行 `cargo test --workspace` 应自动完成数据库测试所需的环境准备、测试执行和资源清理。推荐使用 Cargo 原生 runner 调度临时 Podman 数据库。例如在 workspace 根目录的 `.cargo/config.toml` 声明
-
-```toml
-[target.'cfg(unix)']
-runner = ["python3", "scripts/cargo_runner.py"]
-```
-
-Runner 需要识别数据库测试目标，让普通测试、`cargo run` 和 `cargo bench` 直接执行，在 CI 已提供隔离服务时复用，保留测试退出码，并清理自己创建的资源。SQLx 的受检宏编译可以使用离线元数据。
+直接执行 `cargo test --workspace` 应自动完成数据库测试所需的环境准备、测试执行和资源清理。可用规则 97 提供的标准实现。Runner 需要识别数据库测试目标，让普通测试、`cargo run` 和 `cargo bench` 直接执行，在 CI 已提供隔离服务时复用，保留测试退出码，并清理自己创建的资源。SQLx 的受检宏编译可以使用离线元数据。
 
 项目验证实际行为后，可以独立记录完整生命周期的理由。
 

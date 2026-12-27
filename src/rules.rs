@@ -89,6 +89,8 @@ pub(crate) struct Rule {
     pub(crate) source_check: Option<SourceCheck>,
     #[serde(skip)]
     digest: &'static str,
+    #[serde(skip)]
+    pub(crate) init: Option<fn(&boring_linter::git_worktree::Worktree) -> std::io::Result<bool>>,
 }
 
 impl Rule {
@@ -152,9 +154,11 @@ macro_rules! source_check {
 }
 
 macro_rules! rule {
+    (@init) => { None };
+    (@init $init:path) => { Some($init) };
     (number: $number:literal, code: $code:literal, title: $title:literal,
      requirements: $requirements:literal, policy: $policy:ident,
-     sources: [$($source:literal,)*], source_check: $check:expr $(,)?) => {
+     sources: [$($source:literal,)*], source_check: $check:expr $(, init: $init:path)? $(,)?) => {
         crate::rules::Rule {
             number: $number,
             code: $code,
@@ -163,6 +167,7 @@ macro_rules! rule {
             policy: crate::rules::ExemptionPolicy::$policy,
             digest: crate::rules::definition_digest($number),
             source_check: $check,
+            init: rule!(@init $($init)?),
         }
     };
 }

@@ -23,6 +23,7 @@ pub(crate) struct Rule {
     pub(crate) policy: &'static str,
     pub(crate) sources: &'static [&'static str],
     pub(crate) source_check: Option<SourceSpec>,
+    pub(crate) init: &'static str,
 }
 
 // The catalog itself contains registrations. Hash the shared interpretation of
@@ -126,7 +127,7 @@ fn check_catalog(rules: &[Rule]) -> io::Result<()> {
 
 fn hash_definition(rule: &Rule, dependencies: &[u8; 32]) -> Sha256 {
     let mut hash = Sha256::new();
-    for text in ["boring-rule-v2", rule.title, rule.requirements, rule.policy] {
+    for text in ["boring-rule-v2", rule.title, rule.requirements, rule.policy, rule.init] {
         part(&mut hash, text.as_bytes());
     }
     if let Some(check) = rule.source_check {

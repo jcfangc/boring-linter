@@ -63,7 +63,9 @@ pub(crate) fn run_check(
             }
             continue;
         }
-        if rust::DATABASE_TEST_RULES.contains(&number) || matches!(number, 67 | 72 | 75 | 76 | 79) {
+        if rust::DATABASE_TEST_RULES.contains(&number)
+            || matches!(number, 67 | 72 | 75 | 76 | 79 | 97)
+        {
             if staged {
                 return Err(io::Error::other(format!(
                     "Rule {number} needs the database project worktree. Run check without --staged."
@@ -230,12 +232,17 @@ pub(crate) fn run_check(
         let database_tests = if rules.is_empty()
             || rules
                 .iter()
-                .any(|n| rust::DATABASE_TEST_RULES.contains(n) || matches!(*n, 72 | 76 | 79))
+                .any(|n| rust::DATABASE_TEST_RULES.contains(n) || matches!(*n, 72 | 76 | 79 | 97))
         {
             rust::check_database_tests(&worktree, restrict, rules)?
         } else {
             rust::DatabaseTestReview::default()
         };
+        // Runner checks only inspect local files. Initialization is an explicit command.
+        if database_tests.sqlx_dependency && (rules.is_empty() || rules.contains(&97)) {
+            numbers.push(97);
+            diagnostics.extend(crate::funcs_for_init::check(&worktree.root)?);
+        }
         numbers.extend(&database_tests.enabled);
         diagnostics.extend(
             ownership

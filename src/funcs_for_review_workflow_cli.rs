@@ -375,6 +375,14 @@ fn migrate(record: OldExemption) -> io::Result<Exemption> {
     })
 }
 
+pub(crate) fn repository_exempt(root: &Path, rule: &Rule) -> io::Result<bool> {
+    Ok(read_exemptions(root)?.iter().any(|entry| {
+        entry.number == rule.number
+            && entry.scope == ExemptionScope::Repository
+            && entry.fingerprint == rule.fingerprint(&entry.scope)
+    }))
+}
+
 fn read_exemptions(root: &Path) -> io::Result<Vec<Exemption>> {
     let path = root.join("boring.lock");
     match fs::symlink_metadata(&path) {

@@ -16,7 +16,7 @@ macro_rules! source_check {
 macro_rules! rule {
     (number: $number:literal, code: $code:literal, title: $title:literal,
      requirements: $requirements:literal, policy: $policy:ident,
-     sources: [$($source:literal,)*], source_check: $check:expr $(,)?) => {
+     sources: [$($source:literal,)*], source_check: $check:expr $(, init: $init:path)? $(,)?) => {
         super::Rule {
             number: $number,
             code: $code,
@@ -25,6 +25,7 @@ macro_rules! rule {
             policy: stringify!($policy),
             sources: &[$($source,)*],
             source_check: $check,
+            init: stringify!($($init)?),
         }
     };
 }
