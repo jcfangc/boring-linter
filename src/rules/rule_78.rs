@@ -7,7 +7,7 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Access at most one field in a direct access chain. Let the object that owns a field manage its own state and behavior. Parentheses, borrowing, dereferencing, indexing, the try operator and single-expression blocks preserve this field depth. Explain a necessary nested field access with boring:reason[78] or a scoped exemption.",
     policy: SourceScoped,
     sources: [
-        "src/funcs_for_check_cli.rs",
+        "@snapshot",
         "src/funcs_for_source_scan.rs",
         "src/general.rs",
         "src/general/funcs_for_reason_number.rs",

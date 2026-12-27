@@ -7,7 +7,8 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Enable Ruff ANN003 for the selected engineering script.",
     policy: SourceScoped,
     sources: [
-        "src/funcs_for_check_cli.rs",
+        "src/consts.rs",
+        "@scripts",
         "src/funcs_for_ruff.rs",
         "src/funcs_for_script_probes.rs",
         "src/funcs_for_script_reuse.rs",

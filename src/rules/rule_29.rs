@@ -7,7 +7,7 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Run the project's Python test suite with python3 -m pytest.",
     policy: Unavailable,
     sources: [
-        "src/funcs_for_check_cli.rs",
+        "@worktree",
         "src/funcs_for_pytest.rs",
     ],
     source_check: None,

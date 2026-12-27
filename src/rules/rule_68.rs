@@ -7,7 +7,7 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Review the need for this forwarding function. Remove redundant indirection or explain its role with boring:reason[68].",
     policy: SourceScoped,
     sources: [
-        "src/funcs_for_check_cli.rs",
+        "@snapshot",
         "src/funcs_for_source_scan.rs",
         "src/general.rs",
         "src/general/funcs_for_reason_number.rs",

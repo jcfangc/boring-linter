@@ -6,8 +6,10 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Run boring init --rule 97 to create missing standard files. Keep custom runners intact and document their isolation and cleanup with boring exempt 97 --repository --reason <reason>.",
     policy: RepositoryOnly,
     sources: [
-        "src/funcs_for_check_cli.rs",
-        "src/funcs_for_init.rs",
+        "src/consts.rs",
+        "src/database_selection.rs",
+        "@worktree",
+        "src/runner_check.rs",
         "src/rust.rs",
         "src/rust/funcs_for_cargo_metadata.rs",
         "src/rust/funcs_for_database_tests.rs",

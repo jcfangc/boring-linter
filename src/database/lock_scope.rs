@@ -9,18 +9,33 @@ use sqlparser::ast::{
 };
 use sqlparser::tokenizer::Location;
 
-use super::{Review, Site};
+use super::{Review, Site, actions::keyword, funcs_for_row_filter::row_filter};
 
-pub(super) const RULE: u16 = 90;
+pub(super) use boring_linter::consts::LOCK_SCOPE_RULE as RULE;
 
-fn select_scope(mut query: &Query) -> Option<(&Select, bool)> {
+const ONE: usize = 1;
+const NO_REFERENCE: &str = "has a WHERE alternative with no visible reference to its own rows";
+const NO_TARGET: &str = "has multiple sources and a locking clause without OF";
+
+// Query parentheses can distribute locks over several AST levels.
+struct Scope<'a> {
+    select: &'a Select,
+    unnamed_target: bool,
+}
+
+fn select_scope(mut query: &Query) -> Option<Scope<'_>> {
     let mut unnamed_target = query.locks.iter().any(|lock| lock.of.is_none());
     // Parentheses can put locking clauses on both sides of the same SELECT.
     while let SetExpr::Query(inner) = query.body.as_ref() {
+        // Preserve unqualified locking clauses at every level.
         query = inner;
         unnamed_target |= query.locks.iter().any(|lock| lock.of.is_none());
     }
-    Some((query.body.as_select()?, unnamed_target))
+    Some(Scope {
+        select: query.body.as_select()?,
+        unnamed_target,
+    })
+    // boring:reason[51] Only the innermost query identifies the SELECT covered by all locks.
 }
 
 fn add_source(names: &mut HashSet<String>, factor: &TableFactor) {
@@ -35,6 +50,7 @@ fn add_source(names: &mut HashSet<String>, factor: &TableFactor) {
             table_with_joins,
             alias: None,
         } => {
+            // Recursively expose all unaliased join components.
             return add_group(names, table_with_joins);
         }
         // Only a visible name can establish a qualified correlation.
@@ -49,6 +65,7 @@ fn add_source(names: &mut HashSet<String>, factor: &TableFactor) {
     };
     // Unnamed expressions do not introduce qualifiers.
     if let Some(name) = name {
+        // One entry per visible qualifier is enough for shadow checks.
         names.insert(name.value.clone());
     }
 }
@@ -57,19 +74,24 @@ fn add_group(names: &mut HashSet<String>, group: &TableWithJoins) {
     add_source(names, &group.relation);
     // Joined sources can introduce or shadow qualifiers too.
     for join in &group.joins {
+        // Include every joined relation in this scope.
         add_source(names, &join.relation);
     }
 }
 
 fn source_names(select: &Select) -> HashSet<String> {
+    // boring:reason[24] Index qualifiers once per SELECT for repeated predicate and shadow lookups.
     let mut names = HashSet::new();
     // Collect only this SELECT's FROM list, never the body of a derived table.
     for group in &select.from {
+        // Each group may contain its own joins.
         add_group(&mut names, group);
     }
     names
+    // boring:reason[51] Return the union only after traversing every FROM group.
 }
 
+// Track outer aliases and the nested query scopes that may shadow them.
 struct RowReference<'a> {
     local: &'a HashSet<String>,
     nested: Vec<Option<HashSet<String>>>,
@@ -81,7 +103,7 @@ impl Visitor for RowReference<'_> {
     fn pre_visit_query(&mut self, query: &Query) -> ControlFlow<()> {
         // ORDER BY belongs to Query, outside Select. Unknown set scopes mask correlations.
         self.nested
-            .push(select_scope(query).map(|(select, _)| source_names(select)));
+            .push(select_scope(query).map(|scope| source_names(scope.select)));
         ControlFlow::Continue(())
     }
 
@@ -97,6 +119,7 @@ impl Visitor for RowReference<'_> {
             Expr::Identifier(_) => self.nested.is_empty(),
             // Retain correlations but exclude an inner table reusing the same alias.
             Expr::CompoundIdentifier(parts) => {
+                // Only a qualifier visible through all inner scopes proves correlation.
                 matches!(parts.as_slice(), [.., name, _]
                     if self.local.contains(&name.value) && self.nested.iter()
                         .all(|scope| scope.as_ref().is_some_and(|s| !s.contains(&name.value))))
@@ -106,6 +129,7 @@ impl Visitor for RowReference<'_> {
         };
         // One syntactic reference suffices. Do not estimate selectivity.
         if found {
+            // A second reference cannot change the decision.
             return ControlFlow::Break(());
         }
         ControlFlow::Continue(())
@@ -135,6 +159,7 @@ fn filters_rows(expr: &Expr, local: &HashSet<String>) -> bool {
         _ => expr
             .visit(&mut RowReference {
                 local,
+                // boring:reason[24] Retain only active subquery frames to restore shadowed aliases on exit.
                 nested: Vec::new(),
             })
             .is_break(),
@@ -142,20 +167,13 @@ fn filters_rows(expr: &Expr, local: &HashSet<String>) -> bool {
 }
 
 fn filter_issue(select: &Select) -> Option<&'static str> {
-    // JOIN predicates and LIMIT do not supply the locking SELECT's own WHERE.
-    let Some(mut expr) = select.selection.as_ref() else {
-        return Some("has no WHERE clause");
-    };
-    // Recognize a literal WHERE TRUE through any number of parentheses.
-    while let Expr::Nested(inner) = expr {
-        expr = inner;
+    // A join predicate or LIMIT does not replace the SELECT's own WHERE.
+    match row_filter(select.selection.as_ref()) {
+        // Missing or unconditional filters need no qualifier index.
+        Err(issue) => Some(issue),
+        // A locking read additionally needs a visible connection to local rows.
+        Ok(expr) => (!filters_rows(expr, &source_names(select))).then_some(NO_REFERENCE),
     }
-    // Name the explicit unconditional predicate in the diagnostic.
-    if matches!(expr, Expr::Value(value) if value.value == Value::Boolean(true)) {
-        return Some("uses WHERE TRUE");
-    }
-    (!filters_rows(expr, &source_names(select)))
-        .then_some("has a WHERE alternative with no visible reference to its own rows")
 }
 
 impl<'a> Review<'a, '_> {
@@ -167,35 +185,44 @@ impl<'a> Review<'a, '_> {
     ) {
         // Only a query with a locking clause needs a scope check.
         if query.locks.is_empty() {
+            // Unlocked reads are outside this rule.
             return;
         }
         // A set operation has no single SELECT whose predicate we can inspect.
-        let Some((select, unnamed_target)) = select_scope(query) else {
+        let Some(scope) = select_scope(query) else {
+            // No unique SELECT can own this review.
             return;
         };
         // LockClause lacks a keyword span. Use the SELECT even under WITH.
-        let at = select.select_token.0.span.start;
+        let select = scope.select;
+        let at = keyword(&select.select_token);
         // The outermost lock has already included any inner clauses.
         if !seen.insert(at) {
+            // Avoid a duplicate at the same physical keyword.
             return;
         }
-        let multiple = select.from.len() > 1
+        let multiple = select.from.len() > ONE
             || select.from.iter().any(|group| {
+                // A parenthesized join still contains multiple sources.
                 !group.joins.is_empty() || matches!(group.relation, TableFactor::NestedJoin { .. })
             });
-        let missing_of = multiple && unnamed_target;
+        let missing_of = multiple && scope.unnamed_target;
         // Combine both concerns in one finding even with several locking clauses.
-        let issue = match (filter_issue(select), missing_of) {
+        let issue = if let Some(reason) = filter_issue(select) {
             // One explicit OF cannot narrow a separate unqualified clause.
-            (Some(reason), true) => {
+            if missing_of {
+                // Include both independent gaps in the message.
                 format!("{reason} and has a locking clause without OF for multiple sources")
+            } else {
+                // An explicit target leaves only the filter to review.
+                reason.into()
             }
-            // A single source or explicit target leaves only the filter to review.
-            (Some(reason), false) => reason.into(),
+        } else if missing_of {
             // A WHERE cannot identify the intended lock targets.
-            (None, true) => "has multiple sources and a locking clause without OF".into(),
-            // Visible evidence for both checks ends this review.
-            (None, false) => return,
+            NO_TARGET.into()
+        } else {
+            // Visible evidence suffices for both checks.
+            return;
         };
         self.report(
             site,
@@ -208,3 +235,23 @@ impl<'a> Review<'a, '_> {
         );
     }
 }
+#[cfg(test)]
+mod tests_for_add_group;
+#[cfg(test)]
+mod tests_for_add_source;
+#[cfg(test)]
+mod tests_for_filter_issue;
+#[cfg(test)]
+mod tests_for_filters_rows;
+#[cfg(test)]
+mod tests_for_lock_scope;
+#[cfg(test)]
+mod tests_for_post_visit_query;
+#[cfg(test)]
+mod tests_for_pre_visit_expr;
+#[cfg(test)]
+mod tests_for_pre_visit_query;
+#[cfg(test)]
+mod tests_for_select_scope;
+#[cfg(test)]
+mod tests_for_source_names;

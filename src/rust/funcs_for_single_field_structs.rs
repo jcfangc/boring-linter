@@ -1,3 +1,4 @@
+//! theme: single_field_structs
 //! Check a struct declaration with one visible field.
 
 use std::path::Path;
@@ -5,7 +6,10 @@ use std::path::Path;
 use crate::{Diagnostic, Severity, general::LineReasons};
 use syn::spanned::Spanned;
 
-pub const WRAPPER_REQUIREMENT: &str = crate::rule_requirements::requirements(69);
+const RULE: u16 = 69;
+const SINGLE: usize = 1;
+const CODE: &str = "RUST_SINGLE_FIELD_STRUCT";
+pub const WRAPPER_REQUIREMENT: &str = crate::rule_requirements::requirements(RULE);
 
 pub(super) fn review<'a>(
     path: &'a Path,
@@ -13,10 +17,16 @@ pub(super) fn review<'a>(
     item: &syn::ItemStruct,
 ) -> Option<Diagnostic<'a>> {
     let line = item.span().start().line;
-    let declaration = item.struct_token.span.start().line;
-    if item.fields.len() == 1 && !reasons.contains(line, 69) && !reasons.contains(declaration, 69) {
+    let keyword = item.struct_token;
+    let declaration = keyword.span.start().line;
+    // A reason can precede the first attribute or the struct itself.
+    if item.fields.len() == SINGLE
+        && !reasons.contains(line, RULE)
+        && !reasons.contains(declaration, RULE)
+    {
+        // Use the first attribute as the review location when present.
         return Some(Diagnostic {
-            rule: "RUST_SINGLE_FIELD_STRUCT",
+            rule: CODE,
             path,
             line,
             severity: Severity::Review,
@@ -27,3 +37,5 @@ pub(super) fn review<'a>(
     }
     None
 }
+#[cfg(test)]
+mod tests_for_review;

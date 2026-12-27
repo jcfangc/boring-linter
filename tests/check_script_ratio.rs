@@ -1,13 +1,25 @@
-mod test_support_for_cli;
+pub mod cli;
 
+use cli::Fixture;
 use serde_json::Value;
 use std::process::Command;
-use test_support_for_cli::Fixture;
+
+const ABOVE_MAX_PERCENT: &str = "101";
+const BORING_JSON: &str = "boring.json";
+const CASE_TRACKED_SCRIPT_SHARE: &str = "tracked-script-share";
+const DELETED_SH: &str = "deleted.sh";
+const EMPTY_PYTHON: &str = "pass\n";
+const MAX_SHELL_PERCENT_60: &str = r#"{"max_shell_percent":60}"#;
+const RULE_30: &str = "30";
+const RULE_59: &str = "59";
+const UNTRACKED_PY: &str = "untracked.py";
+
+const UNTRACKED_LINES: usize = 100;
 
 #[test]
 fn only_tracked_script_code_contributes_to_the_configurable_ratio() {
-    let fixture = Fixture::from_project("tracked-script-share");
-    fixture.write("untracked.py", "pass\n".repeat(100));
+    let fixture = Fixture::from_project(CASE_TRACKED_SCRIPT_SHARE);
+    fixture.write(UNTRACKED_PY, EMPTY_PYTHON.repeat(UNTRACKED_LINES));
     assert!(
         Command::new("git")
             .current_dir(fixture.path())
@@ -16,38 +28,56 @@ fn only_tracked_script_code_contributes_to_the_configurable_ratio() {
             .unwrap()
             .success()
     );
-    std::fs::remove_file(fixture.path().join("deleted.sh")).unwrap();
+    std::fs::remove_file(fixture.path().join(DELETED_SH)).unwrap();
 
-    let warning = fixture.run("check", &["--rule", "30", "--format", "json"]);
+    // Establish the default threshold using tracked scripts only.
+    let warning = fixture.run(
+        cli::CHECK,
+        &[cli::RULE_FLAG, RULE_30, cli::FORMAT_FLAG, cli::JSON],
+    );
     assert_eq!(warning.status.code(), Some(1), "{warning:?}");
     let rows: Vec<Value> = serde_json::from_slice(&warning.stdout).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["rule_number"], 30);
-    let cause = rows[0]["cause"].as_str().unwrap();
+    let cause = rows.first().unwrap()[cli::CAUSE_KEY].as_str().unwrap();
     assert!(cause.contains("3 of 5 script lines (60.0%, maximum 50%)"));
     assert!(cause.contains("Python has 2"));
 
-    fixture.write("boring.json", r#"{"max_shell_percent":60}"#);
-    let accepted = fixture.run("check", &["--config", "boring.json", "--rule", "30"]);
+    // A project threshold can explicitly permit this observed shell share.
+    fixture.write(BORING_JSON, MAX_SHELL_PERCENT_60);
+    let accepted = fixture.run(
+        cli::CHECK,
+        &[cli::CONFIG_FLAG, BORING_JSON, cli::RULE_FLAG, RULE_30],
+    );
     assert_eq!(accepted.status.code(), Some(0), "{accepted:?}");
     assert!(
         String::from_utf8_lossy(&accepted.stdout)
             .contains("[30] Shell share of tracked scripts ok")
     );
 
+    // A command-line threshold must override the project value.
     let overridden = fixture.run(
-        "check",
+        cli::CHECK,
         &[
-            "--config",
-            "boring.json",
-            "--rule",
-            "30",
-            "--max-shell-percent",
-            "59",
+            cli::CONFIG_FLAG,
+            BORING_JSON,
+            cli::RULE_FLAG,
+            RULE_30,
+            cli::MAX_SHELL_PERCENT_FLAG,
+            RULE_59,
         ],
     );
     assert_eq!(overridden.status.code(), Some(1), "{overridden:?}");
 
-    let invalid = fixture.run("check", &["--rule", "30", "--max-shell-percent", "101"]);
+    // Reject a threshold outside the percentage range before scanning.
+    let invalid = fixture.run(
+        cli::CHECK,
+        &[
+            cli::RULE_FLAG,
+            RULE_30,
+            cli::MAX_SHELL_PERCENT_FLAG,
+            ABOVE_MAX_PERCENT,
+        ],
+    );
     assert_eq!(invalid.status.code(), Some(2), "{invalid:?}");
 }

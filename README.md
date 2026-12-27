@@ -9,7 +9,25 @@ boring-linter check src/main.rs src/lib.rs
 boring-linter check --config boring-linter.json --format json
 ```
 
-JSON 配置示例。文件路径相对于配置所在目录，命令行路径相对于当前目录。两者可合用，指定时只从 Git 发现的源码中筛选这些文件，按路径排序和去重。未指定时，检查当前 Git 工作树中已跟踪及未跟踪但未被 Git 忽略的普通 .rs、.py 和 .sql 文件。被忽略的未跟踪文件、符号链接、.git 元数据和其他后缀不扫描。只有纳入检查的文件才要求 UTF-8，UTF-8 BOM 不计入内容。不合法的源码编码或诊断路径返回退出码 2，stdout 不输出诊断。
+### 跳过目录
+
+`boring check` 自动读取 Git 仓库根目录的 `boring-linter.json`。本仓库使用以下配置。
+
+```json
+{"skip_directories":["tests/projects"]}
+```
+
+主仓在读取源码前跳过列出的目录及其子目录，仍检查 `tests/*.rs`、`tests/cli/` 和名字相近的 `tests/projects-old/`。显式指定文件也遵守这个边界。回归驱动将 [样例项目](tests/projects/) 放入独立的临时 Git 仓库，逐个运行检查并验证预期结果。跳过目录不会写入 `boring.lock`。
+
+独立的源码检查命令也读取仓库根目录的这份配置。例如，`check-nesting` 和 `check-sqlx-queries` 会在解析前排除这些目录。`check-python-types` 只向 Ruff 传递保留的 Python 文件，若没有合适的文件就不会启动 Ruff。
+
+数据库测试配对也遵守这个边界。单独检查操作文件时，跳过目录里的测试不能满足规则 61。跳过整个迁移目录后，主仓不会因该目录存在而要求迁移套件。
+
+目录始终相对于 Git 仓库根目录，按字面匹配。请使用 `tests/projects` 这样的路径，避免绝对路径、尾斜杠、空路径段、`.` 和 `..`。`--staged` 从暂存区读取配置，工作区尚未暂存的修改不会影响这次检查。
+
+### 选择部分文件
+
+`--config` 指定的配置替代自动读取的配置。只有显式传入 `--config` 时才能使用 `files`。文件路径相对于配置所在目录，命令行路径相对于当前目录。两者可合用，指定时只从 Git 发现的源码中筛选这些文件，按路径排序和去重。未指定时，检查当前 Git 工作树中已跟踪及未跟踪但未被 Git 忽略的普通 .rs、.py 和 .sql 文件。被忽略的未跟踪文件、符号链接、.git 元数据和其他后缀不扫描。只有纳入检查的文件才要求 UTF-8，UTF-8 BOM 不计入内容。不合法的源码编码或诊断路径返回退出码 2，stdout 不输出诊断。
 
 ```json
 {"files":["src/main.rs","src/lib.rs"]}
@@ -40,13 +58,29 @@ boring-linter exempt 6 --file src/adapter.rs --reason '保留外部接口适配�
 
 标记为 `source_scoped` 的规则支持仓库、目录和文件范围，作用于该范围内该规则的全部诊断。路径相对于仓库根目录，目录按路径组件匹配。多个范围都命中时，使用文件、最近父目录、仓库这个顺序。命中后仍显示 `EXEMPT` 和理由。`check --staged` 从 Git 索引同时读取源码与 `boring.lock`，因此需要把接受的豁免一起暂存。`git add -N boring.lock` 尚未暂存锁内容，真正暂存的空锁会报解析错误。
 
-仓库根目录的 `boring.lock` 每条记录保存编号、范围、理由和 SHA-256 指纹。每条规则在 [src/rules](src/rules) 中独立声明规则文字、豁免策略、源码检查入口及所依赖的实现文件。共享 AST 遍历可以服务多个规则，每条规则显式列出自身实现和使用的共享文件。单独修改规则定义或目录中的注册项不会改变其他规则的指纹。共享的实现、模块导出入口以及通用调度逻辑作为依赖参与计算。
+### 过期豁免与重新确认
 
-构建时按规则计算静态指纹。规则文字、豁免策略、检查入口及默认参数、显式声明的传递源文件依赖（由开发者维护并审查）、通用检查与豁免逻辑都参与计算。源码以完整文件字节参与哈希，每次构建对同一个依赖文件只读取、哈希一次。Cargo 依赖版本、解析器及特性的统一解析结果以本 crate 的 Cargo.toml 和 Cargo.lock 作为保守共同输入，linter 自身的版本号除外。Ruff、Clippy 等外部工具仍通过现有探针验证。
+`boring check` 检查所用快照的整份 `boring.lock`。即使选择其他规则、源文件已删除、旧问题已修好或上层范围已有有效豁免，过期记录仍单独报告 `STALE`。未知编号和不再允许的范围也会阻断。检查只读。退出码 0 表示通过，1 表示存在未处理诊断，2 表示执行失败。
 
-运行时只将静态规则指纹与范围类型及规范化的仓库相对路径组合为锁指纹。规则编号、诊断别名和理由均不作为独立的哈希字段。规则文字、实现或依赖发生变化会使相应的旧豁免失效。临时命令行参数继续使用对应规则的范围豁免。给 `rules` 和 `exempt` 传相同的范围选项，可以用列表里的指纹作为 `exempt --fingerprint` 参数，确认写入时仍是同一份要求。
+确认时先看当前要求、原有理由和影响范围，再逐条处理。以下示例中，`PIN` 由审查者从相同范围的 `rules` 输出或过期诊断中选取。
 
-本次指纹格式升级会让旧版 `boring.lock` 中的豁免统一失效一次。旧记录（含 v0.2.x 别名格式）仍可读取，不会被自动赋予新指纹。重新确认后运行 `exempt` 写入新记录。
+```sh
+boring rules --file src/adapter.rs
+boring exempt 6 --file src/adapter.rs --fingerprint "${PIN:?请先确认当前指纹}" --reason '此适配器逐层保留上游协议的分派条件'
+boring check
+```
+
+首次豁免可以省略指纹。更新过期记录必须同时传入新指纹、原范围和可见理由。已无必要、规则已删除或范围不再支持时，删除该条记录。没有批量续签命令。锁文件是可编辑的审查记录，工具无法证明理由真实或人已阅读。
+
+### 指纹与影响范围
+
+每条规则在 [src/rules](src/rules) 声明文字、策略、检查入口、实现文件和依赖组。构建时递归展开[依赖组](build_support/funcs_for_rule_fingerprints.rs)，按路径去重、排序，每个文件只读取并哈希一次。未知组、循环引用、缺失文件会让构建失败。检查逻辑变更时请维护并测试实际依赖，保留所有影响判断的文件。
+
+- 规则定义和文件内容参与指纹。范围类型与规范化路径在运行时绑定。编号、别名、理由、组名、终端渲染、注册表和安装动作不单独参与计算。
+- 规则 97 的只读检查及模板影响 97。脚本检查、仓库提醒和项目选择分别由对应的规则使用。范围解释和豁免匹配逻辑影响所有规则。
+- 文件内的注释修改也会使使用者失效。Cargo.toml 与 Cargo.lock 的解析结果仍是保守的共同输入，忽略本工具自身的版本号。外部工具行为由已有探针验证。
+
+本次格式升级会使先前版本的豁免失效一次。新记录保存逐项输入摘要。出现过期时，先验证历史摘要与原指纹是否一致，再报告变化的文件、当前使用该文件的规则数量，以及实际过期的记录数和规则数。共享文件变化时先考虑拆分专属逻辑，保留真实依赖。确实需要改变公共语义时，逐项复核。缺少可核对的历史摘要时，诊断只提示无法归因。JSON 诊断提供 `evidence`、`impact`、`suggestion`，过期项可从 `evidence.current` 读取可续签的当前指纹。
 
 ## 安装和发布
 
@@ -74,6 +108,7 @@ GitHub Actions 的 `needs` 要求 `validate` 成功后才能固定版本，再�
 `boring-linter check --staged [FILES]...` 检查本次提交涉及的普通 Rust、Python 和 SQL 文件，
 从 Git 索引读取新增、修改和类型变更后的 blob。默认的 `check` 仍读取工作树。
 文件选择和 `--config` 可以进一步缩小暂存范围；删除、符号链接和仅标记为意图添加的文件不参与检查。
+选中的源码仍有合并冲突时，检查以退出码 2 停止并显示路径。Git 本地替换引用不会改变读取的暂存源码、配置或豁免记录。
 重命名按删除旧路径、添加新路径处理。检查使用当前的 Git 索引，包括 `GIT_INDEX_FILE` 指定的替代索引，
 不会改写它。
 
@@ -129,9 +164,11 @@ CREATE TABLE payments (
 | 55 | `CREATE TABLE` 中缺少显式主键。 |
 | 56 | `references` 中的每个列名应出现在同一建表语句的列级或表级外键中。按复合外键的本地成员核对。 |
 | 57 | 本次所选文件中重复出现的 `CASE`、`EXISTS`、SELECT 的 `JOIN ON` 表达式，从第二处开始提示并给出首处位置。比较语法树格式化结果，保留字面量差异。 |
-| 58 | 显式 SQL 事务开始、行锁查询，或同一 SQL 输入中相邻的查询和同名关系的 UPDATE/DELETE。带 `WITH` 的语句按主操作区分查询与写入。复核是否可以使用原子条件写入，保留事务或锁时说明需要共同维护的不变量和不能再缩小的范围。同名只是一条语法线索。 |
+| 58 | 显式 SQL 事务开始、行锁查询，或同一 SQL 输入中相邻的查询和同名关系的 UPDATE/DELETE。带 `WITH` 的语句按主操作区分查询与写入。读取包含 `TABLE` 及集合操作中的表，不把当前作用域可见的 CTE 别名算作真实表名。复核是否可以使用原子条件写入，保留事务或锁时说明需要共同维护的不变量和不能再缩小的范围。同名只是一条语法线索。 |
 | 59 | 声明为派生的列、`STORED` 生成列和物化视图需要解释。用文件头声明终态条件，或说明必要性、维护、失效和重建。 |
-| 60 | SQL 解析器未覆盖某条语句。用目标数据库验证，修正 SQL 或说明例外。后续能独立分词的语句继续检查。 |
+| 60 | SQL 解析器未覆盖某条语句。用目标数据库验证，修正 SQL 或说明例外。后续能独立分词的语句继续检查。输入存在解析缺口时，无法确定未匹配的表或物化声明已过期，仍检查成功解析的定义。 |
+
+同一对象重复声明时，检查器报告重复行，并保留第一条成功解析的声明用于后续检查。
 
 表声明与本文件的 `CREATE TABLE` 一一对应，检查不回放跨文件迁移。表名、列名的业务含义由项目声明。
 例如把上例中的 `amount` 改成 `paid_amount` 后，53 同时指出声明中多出的旧列和缺少的新列。
@@ -284,6 +321,7 @@ RETURNING quantity;
 | [92 并发测试入口](tests/projects/check_rule_92) | 涉及共享列的 Cargo 操作缺少独立、已接入的并发测试 | 在同包的测试镜像中声明可被 Cargo 发现的测试，或解释例外 |
 
 88 识别直接参数、括号和显式转换。等值检查接受 `=` 和 `IS NOT DISTINCT FROM`。把定位键按原值写回不能保护其他列。89 逐列核对原地计算的比较条件。对同一列的检查在 `AND` 中取并集，在 `OR` 中取交集，所以 `quantity >= $2 OR TRUE` 不能提供必要条件。外表同名列、子查询内部的条件和字符串内容不能替代外层比较。88、89 只检查独立 UPDATE 节点，包括 CTE 内的 UPDATE。静态检查无法判断比较方向、阈值或被用作版本的列是否真的满足业务要求。
+比较负数时建议写成 `qty >= -2`。当前解析器会把 `qty>=-2` 中的 `>=-` 识别为自定义运算符，规则 89 无法据此确认存在范围约束。
 
 90 检查当前解析库支持的 `FOR UPDATE` 和 `FOR SHARE`。单独使用 `LIMIT`、连接条件或参数无法说明哪些行可被锁定。目标写在 `OF` 中，理由写在对应 `SELECT` 上方。当前 `sqlparser 0.64` 对 `FOR NO KEY UPDATE`、`FOR KEY SHARE` 和逗号分隔的多目标 `OF` 会给出解析缺口，默认由 60 提醒。规则 58 仍独立复核事务和锁的必要性。
 
@@ -306,6 +344,7 @@ tests/databases/mutation/stock/
 ### 数据库操作分类
 
 规则 70 检查 `databases/query/<relations>/<operation>` 和 `databases/mutation/<relations>/<operation>` 下的 Rust 与 SQL 文件，支持 crate 根、src 和工作区成员路径，跳过模块声明文件以及 `tests/databases/` 测试镜像。同样形状的其他 kind 目录中，只要发现明确的 SQL 读取或写入，就提醒使用 query 或 mutation。
+对于缺少显式写入的 mutation，`boring:reason[70]` 只说明对应的读取语句。还有其他读取未说明时，在第一处未说明的读取上报告。
 
 - 在 `query` 操作中发现明确的 SQL 写入语句时提醒。通过 PostgreSQL AST 识别 INSERT、UPDATE、DELETE、MERGE、TRUNCATE、COPY FROM、SELECT INTO 以及明确的表、视图、索引结构变更。WITH 中的数据修改也参与检查，COPY TO 的查询部分仍可能包含写入。普通 EXPLAIN 只解释计划，明确开启 ANALYZE 时复核其执行的语句。[COPY](https://www.postgresql.org/docs/current/sql-copy.html) · [EXPLAIN](https://www.postgresql.org/docs/current/sql-explain.html) · [布尔值](https://www.postgresql.org/docs/current/datatype-boolean.html)
 - 全量工作树检查将同目录、同文件名的 Rust 和 SQL 按操作合并。mutation 中只有已识别的读语句、没有显式写入与未分类语句时提醒复核分类。事务控制本身不作为写入证据。无法解析或分类的 SQL 不用于证明一个操作只有读取。
@@ -335,6 +374,7 @@ UPDATE apples SET seen = true WHERE id = $1 RETURNING id;
 
 完整工作树检查合并同目录、同文件名的 Rust 内联 SQL 和 SQL 文件。已知的动态 SQL、无法确认文件引用指向同名 SQL 的外部查询、无法分类的 AST 或解析失败会使关系集合不完整，此时核对已观察到的关系是否被目录覆盖。
 显式文件选择和 `--staged` 同样只核对已观察到的关系及可以确定的目录排序、去重，避免遗漏同一操作的其他文件时误报多余关系。如果分隔符与名称边缘的下划线相邻，则全量检查与完整生成的目录名比较，部分扫描只报告明确缺失的名称。
+`boring:reason[71]` 只说明对应语句。后续语句即使再次引用同一张未列出的表，也需要单独说明。
 关系实际解析至哪个默认 schema、函数调用内部的访问、触发器和级联行为由数据库或项目验证。
 
 可用 `boring:reason[71]` 或范围豁免说明有意例外。`boring check --rule 71` 可单独检查。[回归项目](tests/projects/check_rule_71)
@@ -441,7 +481,7 @@ boring exempt 74 --repository --reason 'AGENTS.md 已明确共享模块的职责
 
 ### SQLx 离线元数据
 
-规则 75 在完整根 Cargo workspace 检查中，从显式 SQLx 查询宏提取静态 SQL，包括字面量拼接、文件引用以及 unchecked 宏。以 SQLx 使用的精确 SQL 字节（含空白）计算 SHA-256，要求仓库根 `.sqlx/query-<hash>.json` 被 Git 跟踪，JSON 中的 query、hash 和基本字段匹配。重复查询复用元数据核对结果。迁移 SQL、运行期查询和 QueryBuilder 无需生成该元数据。
+规则 75 在完整根 Cargo workspace 检查中，从显式 SQLx 查询宏提取静态 SQL，包括字面量拼接、文件引用以及 unchecked 宏。以 SQLx 使用的精确 SQL 字节（含空白）计算 SHA-256，要求仓库根 `.sqlx/query-<hash>.json` 被 Git 跟踪，JSON 中的 query、hash 和基本字段匹配。文件宏复用本次源码扫描读取的 SQL 字节，重复查询共用元数据核对结果，每个调用点分别处理局部理由。Git 只查询根目录的 `.sqlx`，子项目里的同名目录不能满足主仓检查。迁移 SQL、运行期查询和 QueryBuilder 无需生成该元数据。
 
 `boring check --rule 75` 单独核对完整工作树，不启动数据库、不编译项目。指定文件和暂存检查不执行这项跨文件校验；显式选择 75 时要求完整工作树。可通过局部理由或范围豁免记录例外。静态证据不足的宏别名和条件生成代码以及描述字段与实际数据库的一致性，由 SQLx 原生编译和项目验证覆盖。
 
@@ -605,7 +645,7 @@ PascalCase 类型定义，转成 snake_case 后与文件名后缀一致。例如
 
 ### Python 工程脚本
 
-`check-python-scripts FILE.py [FILES.py]...` 复用 Ruff 检查明确选定的工程脚本。检查缺少的函数标注、缺少 `check` 参数的 `subprocess.run`，以及部分未使用上下文管理器的文件打开调用。可用 `--ruff` 指定 Ruff。格式和类型分别由项目直接运行 `ruff format --check` 和 Pyright。真实失败传播和清理仍需运行证据。
+`check-python-scripts FILE.py [FILES.py]...` 复用 Ruff 检查明确选定的工程脚本。在 Git 仓库内运行时，显式传入的路径也遵守仓库的 `skip_directories`。如果所有路径都被排除，就不会启动 Ruff。检查缺少的函数标注、缺少 `check` 参数的 `subprocess.run`，以及部分未使用上下文管理器的文件打开调用。可用 `--ruff` 指定 Ruff。格式和类型分别由项目直接运行 `ruff format --check` 和 Pyright。真实失败传播和清理仍需运行证据。
 
 ### 逻辑嵌套
 
@@ -629,7 +669,7 @@ Python 表达式和 Rust 宏展开由当前语法检查范围留给人工审查�
 
 默认使用惰性迭代器。需要物化时，逐处说明完整集合或缓冲区的必要性、用途和空间上界。排序、去重、需要反复读取的计算缓冲区都是需要结合实际算法解释的情形。
 
-在诊断行正上方用同缩进的独立注释写 `// boring:reason[24] 需要全量排序。输入最多 500 条。`，Python 用 `#`。可连续写多条对应不同规则。同一位置的注释理由与 `boring.lock` 豁免二者满足其一即可。linter 核对编号和可见理由，理由能否解释需求与上界由 reviewer 判断。
+在诊断行正上方用同缩进的独立注释写 `// boring:reason[24] 需要全量排序。输入最多 500 条。`，Python 用 `#`。可连续写多条对应不同规则，整组理由与目标行的缩进必须一致。空行、普通注释、缩进变化或无效编号都会中断这组理由。编号用不带前导零的正整数，例如 `24`。同一位置的注释理由与 `boring.lock` 豁免二者满足其一即可。linter 核对编号和可见理由，理由能否解释需求与上界由 reviewer 判断。
 
 ### Rust 和 Python 具名结果
 
@@ -668,6 +708,7 @@ Rust 的具名 `const`、`static`、关联常量和枚举判别值无提示。�
 提供的 target 入口遍历实际模块，通过 rust-analyzer 解析外部模块声明和 `impl` 的
 `Self` 类型。归属按 `mod` 声明计算。分析的是当前工作树，
 因此该规则不适用于 `--staged`。
+规则 27、46、47、48 在单次检查中共用一个 rust-analyzer 会话。相同文档、位置和查询方法的唯一解析结果最多缓存 256 条，检查结束即释放。单次请求等待上限为 30 秒，会话总等待预算为 90 秒。超时会报告分析未完成。
 
 - `type_<名称>` 声明对应的类型。可解析到本 crate 的 `impl` 应放在类型所在模块或子模块。
 - `impls_for_<目标>` 可用类型名，也可按主题命名。例如 `impls_for_validation` 用
@@ -836,7 +877,7 @@ for sample in samples {
 cargo test --locked --test check_database_adversarial composite_keys_cover_exactly_the_declared_local_columns -- --exact
 ```
 
-测试把样例复制到独立的临时 Git 仓库，结束时清理。仓库根目录的 `boring check` 会看到样例中故意保留的违规写法。
+测试把样例复制到独立的临时 Git 仓库，结束时清理。仓库根目录的 `boring check` 按 `skip_directories` 跳过样例源码，继续检查测试驱动和辅助代码。
 要复现某个项目的结果，请运行对应的测试，直接在样例目录执行检查会沿用顶层 Git 仓库。
 
 ### 本地、Hook 和 CI 验证
@@ -849,7 +890,7 @@ python3 -m venv .venv
 .venv/bin/python scripts/check.py
 ```
 
-本仓库的 `pre-commit` 钩子用当前 checkout 构建的 boring-linter 扫描整个工作树。随后按仓库配置运行 Ruff 和 Clippy。现有复核诊断先作为提醒，执行错误会阻止提交。请把 Ruff 放在 PATH 中，或设置 `BORING_LINTER_CHECK_RUFF`。`pre-push` 钩子继续运行完整回归。启用这两个钩子：
+本仓库的提交、推送和 CI 通过 [scripts/gate.py](scripts/gate.py) 运行相同的全量 `cargo run --locked --quiet -- check`，任何非零退出码都会阻断。提交检查完整索引树，推送检查每个不同的待推送目标树（忽略删除），CI 检查检出的 HEAD。门禁使用独立临时工作区，按目标树构建，未暂存的本地修改不能替代待提交内容。提交再通过 `scripts/check.py --pre-commit` 运行 Ruff 和 Clippy，推送通过 `scripts/check.py` 运行仓库回归。合并前的强制拦截还取决于远端分支保护是否要求 CI 通过。请把 Ruff 放在 PATH 中，或设置 BORING_LINTER_CHECK_RUFF。启用两个钩子可运行以下命令。
 
 ```sh
 git config --local core.hooksPath .githooks

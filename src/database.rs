@@ -2,6 +2,8 @@
 mod actions;
 mod columns;
 mod document;
+mod funcs_for_relation_key;
+mod funcs_for_row_filter;
 mod implicit_actions;
 mod lock_scope;
 mod migration_structure;
@@ -9,6 +11,7 @@ mod operation_kind;
 mod operation_path;
 mod queries;
 mod query_materialization;
+mod read_scope;
 mod relation_signature;
 mod shared_writes;
 mod sql_effect;
@@ -31,34 +34,22 @@ use sqlparser::tokenizer::{Location, Token, TokenWithSpan, Tokenizer, Whitespace
 use document::Document;
 const OPERATION_KIND_RULE: u16 = operation_kind::RULE;
 const RELATION_SIGNATURE_RULE: u16 = relation_signature::RULE;
-pub(crate) const RULES: &[u16] = &[
-    53,
-    54,
-    55,
-    56,
-    57,
-    58,
-    59,
-    60,
-    OPERATION_KIND_RULE,
-    RELATION_SIGNATURE_RULE,
-    sql_pairing::RULE,
-    sqlx_offline::RULE,
-    migration_structure::RULE,
-    upsert::OVERWRITE_RULE,
-    write_clauses::FILTER_RULE,
-    write_clauses::RETURNING_RULE,
-    write_clauses::MUTATION_RULE,
-    query_materialization::RULE,
-    implicit_actions::RULE,
-    update_evidence::OVERWRITE_RULE,
-    update_evidence::UNGUARDED_RULE,
-    lock_scope::RULE,
-    shared_writes::SHARED_RULE,
-    shared_writes::TEST_RULE,
-    upsert::TARGET_RULE,
-];
+pub(crate) use boring_linter::consts::DATABASE_RULES as RULES;
 
+const PARTIAL: &str =
+    "Rule 92 needs the complete worktree. Run without --staged or file selectors.";
+const MANIFEST: &str = "Cargo.toml";
+const RUST: &str = "rs";
+const COMMENT: &str = "--";
+const TABLE_RULE: u16 = 53;
+const GAP: u16 = 60;
+const TRANSACTION: u16 = 58;
+const TRANSACTION_NOTICE: &str = "Explicit SQL transaction.";
+const BOM: char = '\u{feff}';
+const EMPTY: usize = 0;
+const AFTER: usize = 1;
+
+// Distinguish absent evidence from checks that ran without findings.
 #[derive(Default)]
 pub(crate) struct DatabaseSources {
     pub sql: bool,
@@ -93,22 +84,32 @@ impl DatabaseSources {
     }
 }
 
+// Combine applicability evidence with the findings from the same snapshot.
+#[derive(Default)]
+pub(crate) struct ScanReport<'a> {
+    pub(crate) diagnostics: Vec<Diagnostic<'a>>,
+    pub(crate) database: DatabaseSources,
+}
+
 pub(crate) fn scan<'a>(
     paths: &[&'a Path],
     selected: &[u16],
+    // boring:reason[50] Copy the optional root view into each check that requires a full snapshot.
     full_root: Option<&Path>,
+    // boring:reason[50] Own the reader closure only for the lifetime of this scan.
     read: impl Fn(usize) -> io::Result<String>,
-) -> io::Result<(Vec<Diagnostic<'a>>, DatabaseSources)> {
+) -> io::Result<ScanReport<'a>> {
     let full_scope = full_root.is_some();
     // Partial inputs can show overlapping writes but cannot establish test coverage.
     if !full_scope && selected.contains(&shared_writes::TEST_RULE) {
-        return Err(io::Error::other(
-            "Rule 92 needs the complete worktree. Run without --staged or file selectors.",
-        ));
+        // Refuse a partial result before invoking the reader.
+        return Err(io::Error::other(PARTIAL));
     }
     let mut review = Review {
         selected,
+        // boring:reason[24] Keep one origin per distinct derivation across selected files to identify repeats.
         seen: HashMap::new(),
+        // boring:reason[24] Return all selected findings together for stable sorting by the CLI.
         findings: Vec::new(),
         shared_writes: shared_writes::SharedWrites::new(full_root),
         operation_kinds: operation_kind::OperationKinds::new(
@@ -122,108 +123,122 @@ pub(crate) fn scan<'a>(
     let mut sources = DatabaseSources::default();
     let relation_check = selected.is_empty() || selected.contains(&RELATION_SIGNATURE_RULE);
     let pairing_check = selected.is_empty() || selected.contains(&sql_pairing::RULE);
-    let mut offline = full_root
-        .filter(|root| root.join("Cargo.toml").is_file())
+    let offline = full_root
         .filter(|_| selected.is_empty() || selected.contains(&sqlx_offline::RULE))
+        .filter(|root| root.join(MANIFEST).is_file())
         .map(sqlx_offline::OfflineCache::new);
-    let companions: HashSet<&Path> =
-        // Only full scans can prove another file is missing.
-        if (relation_check || pairing_check || offline.is_some()) && full_scope {
-            paths.iter().copied().filter(|path| is_sql(path)).collect()
-        } else {
-            // Isolated SQL checks need no index of companion paths.
-            HashSet::new()
-        };
-    // Check both directions of SQL and Rust pairing over the same snapshot.
-    let rust_paths: HashSet<&Path> = if pairing_check && full_scope {
+    // Only full scans can prove another file is missing.
+    let companions = if (relation_check || pairing_check || offline.is_some()) && full_scope {
+        // boring:reason[24] Index SQL files once for repeated macro lookups across the selection.
+        paths.iter().copied().filter(|path| is_sql(path)).collect()
+    } else {
+        // boring:reason[24] An empty index allocates no backing store for partial scans.
+        HashSet::default()
+    };
+    // Check the reverse pairing only when the Rust inventory is complete.
+    let rust_paths = if pairing_check && full_scope {
+        // boring:reason[24] Retain one path per Rust source for constant-time reverse lookups.
         paths
             .iter()
             .copied()
-            .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
+            .filter(|path| path.extension().is_some_and(|ext| ext == RUST))
             .collect()
     } else {
-        // Partial scans may omit a valid Rust companion.
-        HashSet::new()
+        // boring:reason[24] An empty set avoids allocation when reverse pairing is unavailable.
+        HashSet::default()
     };
-    // Preserve the selection's indices for both worktree and staged readers.
-    for (index, &path) in paths.iter().enumerate() {
-        // Only these two file types can supply static SQL.
-        if !is_sql(path) && path.extension().is_none_or(|ext| ext != "rs") {
-            continue;
-        }
-        let business = operation_path::is_business_operation(path);
-        // An isolated RETURNING check needs no SQL or Rust outside business operations.
+    let mut snapshot = Snapshot {
+        root: full_root,
+        companions,
+        rust_paths,
+        offline,
+        relation_check,
+        pairing_check,
+    };
+    // Preserve the original indices even when skipping unrelated files.
+    for input in paths.iter().copied().enumerate().filter(|input| {
+        // Only Rust or SQL files can supply a static statement.
+        let path = input.1;
+        is_sql(path) || path.extension().is_some_and(|ext| ext == RUST)
+    }) {
+        // Compute the declared layout once per selected source.
+        let path = input.1;
+        let kind = operation_path::operation_kind(path);
+        let business = matches!(
+            kind,
+            Some(operation_path::OperationKind::Query | operation_path::OperationKind::Mutation)
+        );
+        // boring:reason[25] An isolated RETURNING review must not read unrelated files.
         if selected == [write_clauses::RETURNING_RULE] && !business {
+            // The layout already excludes this source.
             continue;
         }
         let source =
-            read(index).map_err(|e| io::Error::other(format!("{}: {e}", path.display())))?;
-        // A SQL file carries its own source locations and reasons.
-        if is_sql(path) {
+            read(input.0).map_err(|e| io::Error::other(format!("{}: {e}", path.display())))?;
+        let file = Input {
+            path,
+            source: &source,
+            business,
+            operation: kind.is_some(),
+        };
+        // boring:reason[25] Only files supplying actual SQL contribute to parser applicability.
+        if review.inspect(&file, &mut sources, &mut snapshot)? {
+            // External references alone supply no parseable statement here.
             sources.sql = true;
-            sources.operation_sql |= operation_path::is_operation(path);
-            sources.business_sql |= business;
-            let check_pair = pairing_check && full_scope && business;
-            sources.sql_pairing |= check_pair;
-            // A partial scan can omit the Rust half of an operation.
-            if check_pair && !rust_paths.contains(path.with_extension("rs").as_path()) {
-                review.orphan_sql(path);
-            }
-            review.sql(path, &source, None);
-            continue;
+            sources.operation_sql |= file.operation;
+            sources.business_sql |= file.business;
         }
-        let sqlx = rust::sqlx_sources(&source)
-            .map_err(|e| io::Error::other(format!("{}: {e}", path.display())))?;
-        sources.sqlx |= sqlx.used;
-        // Share metadata lookups across macros in this scan.
-        if let Some(cache) = &mut offline {
-            sources.sqlx_offline |=
-                review.sqlx_offline(path, &source, &sqlx, cache, &companions)?;
-        }
-        sources.sql_pairing |= !sqlx.literals.is_empty() || !sqlx.external.is_empty();
-        // Omit unrelated filesystem lookups in targeted reviews.
-        if pairing_check {
-            review.sql_pairing(path, &source, &sqlx, full_root, &companions);
-        }
-        // A dynamic statement or unresolved companion can refer to other tables.
-        if relation_check
-            && let Some(root) = full_root
-            && operation_path::is_operation(path)
-            && (sqlx.opaque
-                || sqlx.external.iter().any(|(_, reference)| {
-                    !operation_path::references_companion(root, path, reference, &companions)
-                }))
-        {
-            review.relation_signatures.unknown(path);
-        }
-        // Rust comments can explain only SQL that was extracted at a known site.
-        if !sqlx.literals.is_empty() {
-            sources.sql = true;
-            sources.operation_sql |= operation_path::is_operation(path);
-            sources.business_sql |= business;
-            let reasons =
-                LineReasons::new(&source, rust::line_comments(&source).map(|(line, _)| line));
-            // Independent arguments do not share read/write adjacency.
-            for (line, sql) in sqlx.literals {
-                review.sql(path, &sql, Some((line, &reasons)));
-            }
-        }
+    }
+    // A Rust reference may precede or follow its SQL input in the selection.
+    if let Some(cache) = snapshot.offline {
+        // Resolve deferred macros against the bytes supplied by this scan.
+        review.finish_offline(cache)?;
     }
     review.finish_operation_kinds();
     review.finish_relation_signatures();
     sources.concurrency_tests = review.finish_shared_writes(full_root, paths)?;
-    Ok((review.findings, sources))
+    Ok(ScanReport {
+        diagnostics: review.findings,
+        database: sources,
+    })
+    // boring:reason[51] Cross-file checks consume the shared cache and accumulated evidence only after the last file.
 }
 
+// Complete file inventories and package metadata shared by this selection.
+struct Snapshot<'a, 'cfg> {
+    root: Option<&'cfg Path>,
+    companions: HashSet<&'a Path>,
+    rust_paths: HashSet<&'a Path>,
+    offline: Option<sqlx_offline::OfflineCache<'a, 'cfg>>,
+    relation_check: bool,
+    pairing_check: bool,
+}
+
+// Keep the original path and its declared operation category with the source.
+struct Input<'a, 's> {
+    path: &'a Path,
+    source: &'s str,
+    business: bool,
+    operation: bool,
+}
+
+// SQL embedded in Rust inherits the host line and comment policy.
+struct Inline<'s> {
+    line: usize,
+    reasons: &'s LineReasons,
+}
+
+// Accumulate rule evidence across files from exactly one snapshot.
 struct Review<'a, 'cfg> {
     selected: &'cfg [u16],
-    seen: HashMap<(&'static str, String), (&'a Path, usize)>,
+    seen: HashMap<queries::Expression, queries::Origin<'a>>,
     findings: Vec<Diagnostic<'a>>,
     operation_kinds: operation_kind::OperationKinds<'a>,
     relation_signatures: relation_signature::RelationSignatures<'a>,
     shared_writes: shared_writes::SharedWrites<'a, 'cfg>,
 }
 
+// Resolve local reasons against either SQL lines or host lines.
 struct Site<'a, 's> {
     path: &'a Path,
     inline: Option<usize>,
@@ -233,9 +248,12 @@ struct Site<'a, 's> {
 fn comment_line(token: &TokenWithSpan) -> Option<usize> {
     // Quoted text and block comments cannot authorize a local exemption.
     let Token::Whitespace(Whitespace::SingleLineComment { prefix, .. }) = &token.token else {
+        // All other tokens are ineligible.
         return None;
     };
-    (prefix == "--").then_some(token.span.start.line as usize)
+    let span = token.span;
+    let start = span.start;
+    (prefix == COMMENT).then_some(start.line as usize)
 }
 
 fn normalize_token(token: &mut TokenWithSpan) -> bool {
@@ -243,6 +261,7 @@ fn normalize_token(token: &mut TokenWithSpan) -> bool {
     if let Token::Word(word) = &mut token.token
         && word.quote_style.is_none()
     {
+        // Preserve literal content and quoted identifiers exactly.
         word.value.make_ascii_lowercase();
     }
     !matches!(token.token, Token::Whitespace(_))
@@ -252,18 +271,28 @@ fn next_start(parser: &mut Parser<'_>) -> Option<Location> {
     // Empty statements do not break read/write adjacency.
     while parser.consume_token(&Token::SemiColon) {}
     let next = parser.peek_token_ref();
-    (next.token != Token::EOF).then_some(next.span.start)
+    let span = next.span;
+    (next.token != Token::EOF).then_some(span.start)
 }
 
 // Let the grammar own internal delimiters, e.g. CREATE RULE ... DO (a; b;).
 // A failed parse may have consumed the delimiter before reporting the error.
 fn parse_next(parser: &mut Parser<'_>) -> Result<Statement, String> {
     let start = parser.index();
+    // sqlparser accepts standalone TABLE through its query grammar only.
+    let parsed = if parser.peek_keyword(sqlparser::keywords::Keyword::TABLE) {
+        // Preserve set operations, ordering and limits on the whole query.
+        parser.parse_query().map(Statement::Query)
+    } else {
+        // All other top-level forms use normal statement dispatch.
+        parser.parse_statement()
+    };
     // Keep parser errors distinct from a valid prefix followed by unknown syntax.
-    let error = match parser.parse_statement() {
+    let error = match parsed {
         // Only complete statements supply evidence to subsequent checks.
         // A final semicolon is optional at end of input.
         Ok(stmt) if matches!(parser.peek_token_ref().token, Token::SemiColon | Token::EOF) => {
+            // Complete input is safe to share across rules.
             return Ok(stmt);
         }
         // Unconsumed input could change the effect of an otherwise valid statement.
@@ -273,24 +302,113 @@ fn parse_next(parser: &mut Parser<'_>) -> Result<Statement, String> {
     };
     // Recover from the first delimiter so later independent writes stay visible.
     while parser.index() > start {
+        // Restore the start before looking for the next delimiter.
         parser.prev_token();
     }
     // Strings, comments and dollar-quoted bodies cannot introduce delimiter tokens.
     while !matches!(parser.peek_token_ref().token, Token::SemiColon | Token::EOF) {
+        // Skip only the unsupported statement.
         parser.advance_token();
     }
     Err(error)
 }
 
 impl<'a> Review<'a, '_> {
+    // Return whether this file supplied a standalone or embedded SQL input.
+    fn inspect(
+        &mut self,
+        file: &Input<'a, '_>,
+        sources: &mut DatabaseSources,
+        snapshot: &mut Snapshot<'a, '_>,
+    ) -> io::Result<bool> {
+        let path = file.path;
+        let source = file.source;
+        // Standalone SQL already carries source locations.
+        if is_sql(path) {
+            // Companion absence requires a full worktree.
+            let check_pair = snapshot.pairing_check && snapshot.root.is_some() && file.business;
+            sources.sql_pairing |= check_pair;
+            // Only an exact stem in this operation directory supplies the Rust half.
+            if check_pair
+                && !snapshot
+                    .rust_paths
+                    .contains(path.with_extension(RUST).as_path())
+            {
+                // Anchor a missing Rust half on its SQL source.
+                self.orphan_sql(path);
+            }
+            // Hash the original bytes before SQL parsing strips a possible BOM.
+            if let Some(cache) = &mut snapshot.offline {
+                // Keep only the digest, never a second source buffer.
+                cache.record(path, source);
+            }
+            self.sql(path, source, None);
+            return Ok(true);
+        }
+        // Reuse the SQLx extraction for all host-side checks.
+        let sqlx = rust::sqlx_sources(source)
+            .map_err(|e| io::Error::other(format!("{}: {e}", path.display())))?;
+        sources.sqlx |= sqlx.used;
+        let companions = &snapshot.companions;
+        // An unresolved statement can name additional tables.
+        if snapshot.relation_check
+            && file.operation
+            && let Some(root) = snapshot.root
+            && (sqlx.opaque
+                || sqlx.external.iter().any(|reference| {
+                    // File references must resolve to the same operation.
+                    !operation_path::references_companion(root, path, &reference.1, companions)
+                }))
+        {
+            // Withhold exact relation conclusions for incomplete operations.
+            self.relation_signatures.unknown(path);
+        }
+        // Files without static SQL need no comment index.
+        if sqlx.literals.is_empty() && sqlx.external.is_empty() {
+            // Opaque operations have already marked relation evidence incomplete.
+            return Ok(false);
+        }
+        let reasons =
+            LineReasons::new(source, rust::line_comments(source).map(|comment| comment.0));
+        let site = Site {
+            path,
+            inline: None,
+            reasons: &reasons,
+        };
+        sources.sql_pairing = true;
+        // Only compile-time macros require query metadata.
+        if let Some(cache) = &mut snapshot.offline {
+            // Reuse host reasons for metadata, file pairing and embedded SQL.
+            sources.sqlx_offline |= self.sqlx_offline(&site, &sqlx, cache, companions)?;
+        }
+        // Missing external companions require the full inventory.
+        if snapshot.pairing_check {
+            // Literal pairing remains checkable in a partial snapshot.
+            self.sql_pairing(&site, &sqlx, snapshot.root, companions);
+        }
+        let has_literals = !sqlx.literals.is_empty();
+        // Independent arguments cannot establish adjacent statements.
+        for literal in sqlx.literals {
+            // Attribute every embedded statement to the Rust literal.
+            let host = Inline {
+                line: literal.0,
+                reasons: &reasons,
+            };
+            self.sql(path, &literal.1, Some(&host));
+        }
+        Ok(has_literals)
+    }
+
     fn enabled(&self, number: u16) -> bool {
         self.selected.is_empty() || self.selected.contains(&number)
     }
 
+    // boring:reason[50] Move the formatted cause into the diagnostic without cloning.
     fn report(&mut self, site: &Site<'a, '_>, line: usize, number: u16, cause: String) {
         let line = site.inline.unwrap_or(line);
         // A table declaration requires structured evidence even with a local reason.
-        if !self.enabled(number) || (number != 53 && site.reasons.contains(line, number)) {
+        if !self.enabled(number) || (number != TABLE_RULE && site.reasons.contains(line, number)) {
+            // Unselected or locally explained findings need no allocation.
             return;
         }
         let rule = crate::rules::by_number(number).unwrap();
@@ -305,80 +423,109 @@ impl<'a> Review<'a, '_> {
         });
     }
 
-    fn sql(&mut self, path: &'a Path, source: &str, inline: Option<(usize, &LineReasons)>) {
-        let source = source.strip_prefix('\u{feff}').unwrap_or(source);
+    // boring:reason[50] The optional borrowed host mapping is Copy.
+    fn sql(&mut self, path: &'a Path, source: &str, inline: Option<&Inline<'_>>) {
+        let source = source.strip_prefix(BOM).unwrap_or(source);
+        // boring:reason[24] Keep this input’s positioned tokens for header extraction and parser recovery.
         let mut tokens = Vec::new();
         let error = Tokenizer::new(&PostgreSqlDialect {}, source)
             .tokenize_with_location_into_buf(&mut tokens)
             .err();
-        let sql_reasons = LineReasons::new(source, tokens.iter().filter_map(comment_line));
+        let sql_reasons;
+        // Inline statements use only host comments and skip indexing SQL reasons.
+        let reasons = match inline {
+            // Host lines are independent of embedded newlines.
+            Some(host) => host.reasons,
+            // File comments must be recognized by the SQL lexer.
+            None => {
+                // Ignore comment-looking text in SQL strings.
+                sql_reasons = LineReasons::new(source, tokens.iter().filter_map(comment_line));
+                &sql_reasons
+            }
+        };
         let site = Site {
             path,
-            inline: inline.map(|(line, _)| line),
-            reasons: inline.map_or(&sql_reasons, |(_, comments)| comments),
+            inline: inline.map(|host| host.line),
+            reasons,
         };
         let mut document = self.header(&site, &tokens);
+        let mut complete = error.is_none();
+        // boring:reason[24] Reuse the set of physical relations from the single preceding statement.
         let mut reads = HashSet::new();
         // A lexer failure leaves an incomplete tail that cannot be reviewed as SQL.
         if error.is_some() {
+            // Keep only the prefix ending in a complete statement delimiter.
             let end = tokens.iter().rposition(|t| t.token == Token::SemiColon);
-            tokens.truncate(end.map_or(0, |i| i + 1));
+            tokens.truncate(end.map_or(EMPTY, |i| i + AFTER));
         }
         tokens.retain_mut(normalize_token);
         let mut parser = Parser::new(&PostgreSqlDialect {}).with_tokens_with_locations(tokens);
         // Keep one parser for the input so nested statement lists stay intact.
         while let Some(start) = next_start(&mut parser) {
-            // A coverage gap invalidates conclusions about the whole operation.
+            // boring:reason[25] Each parse result supplies either independent evidence or a coverage gap.
             match parse_next(&mut parser) {
                 // A complete AST is shared by all selected rules.
-                Ok(statement) => self.statement(&site, start, statement, &mut reads, &mut document),
+                Ok(statement) => {
+                    // Dispatch only fully parsed statements.
+                    self.statement(&site, start, &statement, &mut reads, &mut document)
+                }
                 // Keep unrelated statements checkable after a syntax error.
-                Err(cause) => self.parse_gap(&site, start, &mut reads, cause),
+                Err(cause) => {
+                    // Later statements cannot prove a declaration absent from this gap.
+                    complete = false;
+                    self.parse_gap(&site, start, &mut reads, cause);
+                }
             }
         }
         // Only a complete input can establish that a declaration is unused.
         if let Some(error) = error {
+            // Anchor tokenizer failures on the failing token.
             self.parse_gap(
                 &site,
                 error.location,
                 &mut reads,
                 format!("Incomplete SQL tokenization: {error}"),
             );
-        } else {
+        }
+        // An unknown statement may account for an otherwise unmatched declaration.
+        if complete {
             // Every remaining header entry lacks a matching declaration.
             self.unmatched_declarations(&site, document);
         }
+        // boring:reason[51] Parser recovery and document completeness depend on every statement through the final token.
     }
 
     fn parse_gap(
         &mut self,
         site: &Site<'a, '_>,
+        // boring:reason[50] Copy the parser position before recovery advances the cursor.
         at: Location,
         reads: &mut HashSet<String>,
+        // boring:reason[50] Transfer the parser error to its diagnostic.
         cause: String,
     ) {
         reads.clear();
         self.operation_kinds.unknown(site.path);
         self.relation_signatures.unknown(site.path);
-        self.report(site, at.line as usize, 60, cause);
+        self.report(site, at.line as usize, GAP, cause);
     }
 
     fn statement(
         &mut self,
         site: &Site<'a, '_>,
+        // boring:reason[50] The statement start is a Copy location shared across AST checks.
         start: Location,
-        statement: Statement,
+        statement: &Statement,
         reads: &mut HashSet<String>,
         document: &mut Document,
     ) {
         let line = start.line as usize;
-        let previous = std::mem::take(reads);
-        self.migration_structure(site, line, &statement);
-        self.actions(site, start, &statement);
-        self.operation_statement(site, line, &statement);
-        self.relation_signatures.observe(site, line, &statement);
+        self.migration_structure(site, line, statement);
+        self.actions(site, start, statement);
+        self.operation_statement(site, line, statement);
+        self.relation_signatures.observe(site, line, statement);
         // Schema declarations and transaction boundaries apply at statement level.
-        match &statement {
+        match statement {
             // New tables consume the matching header declaration.
             Statement::CreateTable(table) => self.create_table(site, line, table, document),
             // Existing tables only expose the columns touched by this migration.
@@ -386,15 +533,46 @@ impl<'a> Review<'a, '_> {
             // A stored view needs a maintenance contract.
             // Ordinary views keep the query definition without a stored snapshot.
             Statement::CreateView(view) if view.materialized => {
+                // Stored results require a maintenance plan.
                 self.materialization(site, line, document, &view.name.to_string());
             }
             // The opener is the local review site for the transaction's scope.
             Statement::StartTransaction { .. } => {
-                self.report(site, line, 58, "Explicit SQL transaction.".into())
+                // Attach the review to the transaction opener.
+                self.report(site, line, TRANSACTION, TRANSACTION_NOTICE.into())
             }
             // Remaining statements still participate in query-level analysis.
             _ => {}
         }
-        self.queries(site, line, &statement, &previous, reads);
+        self.queries(site, line, statement, reads);
     }
 }
+
+#[cfg(test)]
+mod tests_for_parse_next;
+
+#[cfg(test)]
+mod test_support_for_scan;
+
+#[cfg(test)]
+mod tests_for_applicable;
+#[cfg(test)]
+mod tests_for_comment_line;
+#[cfg(test)]
+mod tests_for_enabled;
+#[cfg(test)]
+mod tests_for_inspect;
+#[cfg(test)]
+mod tests_for_next_start;
+#[cfg(test)]
+mod tests_for_normalize_token;
+#[cfg(test)]
+mod tests_for_parse_gap;
+#[cfg(test)]
+mod tests_for_report;
+#[cfg(test)]
+mod tests_for_scan;
+#[cfg(test)]
+mod tests_for_sql;
+#[cfg(test)]
+mod tests_for_statement;

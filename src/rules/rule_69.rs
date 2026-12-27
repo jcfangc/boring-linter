@@ -7,7 +7,7 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Explain the boundary, invariant or interoperability need for this single-field type with boring:reason[69], or remove the unnecessary wrapper.",
     policy: SourceScoped,
     sources: [
-        "src/funcs_for_check_cli.rs",
+        "@snapshot",
         "src/funcs_for_source_scan.rs",
         "src/general.rs",
         "src/general/funcs_for_reason_number.rs",

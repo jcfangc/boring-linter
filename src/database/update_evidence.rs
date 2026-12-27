@@ -11,8 +11,17 @@ use sqlparser::ast::{
 
 use super::{Review, Site};
 
-pub(super) const OVERWRITE_RULE: u16 = 88;
-pub(super) const UNGUARDED_RULE: u16 = 89;
+pub(super) use boring_linter::consts::UPDATE_EVIDENCE_OVERWRITE_RULE as OVERWRITE_RULE;
+pub(super) use boring_linter::consts::UPDATE_EVIDENCE_UNGUARDED_RULE as UNGUARDED_RULE;
+
+const FIRST_SLOT: usize = 0;
+const ROW: &str = "row";
+const OUTER: usize = 0;
+const LEVEL: usize = 1;
+const SEPARATOR: &str = ", ";
+const RIGHT: &str = "right operand";
+const LEFT: &str = "left operand";
+const ROOT: &str = "root expression";
 
 fn targets(assignment: &Assignment) -> &[ObjectName] {
     // Keep a tuple's original order for pairing with its values.
@@ -30,6 +39,7 @@ fn target_column(name: &ObjectName) -> Option<&Ident> {
 }
 
 pub(super) fn written_columns(assignments: &[Assignment]) -> BTreeSet<String> {
+    // boring:reason[24] Deduplicate one SET list before reporting writes shared across operations.
     assignments
         .iter()
         .flat_map(targets)
@@ -41,6 +51,7 @@ pub(super) fn written_columns(assignments: &[Assignment]) -> BTreeSet<String> {
 fn unwrapped(mut expr: &Expr) -> &Expr {
     // Parentheses and explicit type annotations preserve the source of a value.
     while let Expr::Nested(inner) | Expr::Cast { expr: inner, .. } = expr {
+        // Retain the innermost expression without cloning the AST.
         expr = inner;
     }
     expr
@@ -49,54 +60,102 @@ fn unwrapped(mut expr: &Expr) -> &Expr {
 fn row_argument(arg: &FunctionArg) -> Option<&Expr> {
     // Named arguments and wildcard expansion cannot establish positional correspondence.
     let FunctionArg::Unnamed(FunctionArgExpr::Expr(item)) = arg else {
+        // Reject the whole row rather than shifting later fields.
         return None;
     };
     Some(item)
 }
 
-fn row_items(expr: &Expr) -> Option<Vec<&Expr>> {
-    let value = unwrapped(expr);
-    // An implicit row exposes its fields directly.
-    if let Expr::Tuple(items) = value {
-        // An unknown expansion can shift every following field.
-        if items
-            .iter()
-            .any(|item| matches!(item, Expr::Wildcard(_) | Expr::QualifiedWildcard(..)))
-        {
-            return None;
+/// Borrow the original positional fields, including the parser's explicit ROW form.
+enum Row<'a> {
+    Tuple(&'a [Expr]),
+    Explicit(&'a [FunctionArg]),
+}
+
+impl<'a> Row<'a> {
+    fn len(&self) -> usize {
+        // Both representations have already passed expansion checks.
+        match self {
+            // Parenthesized tuple.
+            Self::Tuple(items) => items.len(),
+            // Explicit constructor.
+            Self::Explicit(args) => args.len(),
         }
-        return Some(items.iter().collect());
     }
-    // The parser represents an explicit ROW constructor as a function call.
-    if let Expr::Function(function) = value
-        && let [name] = function.name.0.as_slice()
-        && name
-            .as_ident()
-            .is_some_and(|id| id.quote_style.is_none() && id.value == "row")
-        && let FunctionArguments::List(list) = &function.args
-    {
-        // An unknown slot must not shift the positions of later values.
-        return list.args.iter().map(row_argument).collect();
+
+    fn field(&self, index: usize) -> Option<&'a Expr> {
+        // Read a single slot without materializing the complete row.
+        match self {
+            // Implicit slots are already expressions.
+            Self::Tuple(items) => items.get(index),
+            // Strip the positional argument wrapper.
+            Self::Explicit(args) => row_argument(args.get(index)?),
+        }
     }
-    None
+}
+
+fn row_items(expr: &Expr) -> Option<Row<'_>> {
+    // Unknown expansions invalidate the entire mapping, even before the wildcard.
+    match unwrapped(expr) {
+        // An implicit tuple has no argument wrappers.
+        Expr::Tuple(items) => {
+            // Wildcards expand according to the schema, which is unavailable here.
+            let fixed = items
+                .iter()
+                .all(|item| !matches!(item, Expr::Wildcard(_) | Expr::QualifiedWildcard(..)));
+            fixed.then_some(Row::Tuple(items))
+        }
+        // Only an unqualified unquoted ROW constructor has positional semantics.
+        Expr::Function(function) => {
+            // Exclude schema-qualified functions and quoted user functions.
+            let path = &function.name;
+            // One component is required for the built-in constructor.
+            let [name] = path.0.as_slice() else {
+                // No positional evidence for a qualified function.
+                return None;
+            };
+            let id = name.as_ident()?;
+            // A quoted name can resolve to a different function.
+            if id.quote_style.is_some() || id.value != ROW {
+                // Ordinary functions have no known output slots.
+                return None;
+            }
+            // Subqueries have a separate projection scope.
+            let FunctionArguments::List(list) = &function.args else {
+                // No explicit argument list to pair.
+                return None;
+            };
+            list.args
+                .iter()
+                .all(|arg| row_argument(arg).is_some())
+                .then_some(Row::Explicit(&list.args))
+        }
+        // A scalar value cannot provide positional evidence.
+        _ => None,
+    }
 }
 
 fn qualifies(target: &TableFactor, prefix: &[Ident]) -> bool {
     // The target of PostgreSQL UPDATE is a named relation.
     let TableFactor::Table { name, alias, .. } = target else {
+        // No matching target component can be established.
         return false;
     };
     // An alias hides the original relation name, including from UPDATE ... FROM.
     if let Some(alias) = alias {
-        return matches!(prefix, [id] if id.value == alias.name.value);
+        // An alias is a single, unqualified name.
+        let visible = &alias.name;
+        return matches!(prefix, [id] if id.value == visible.value);
     }
     // A fully named target may be referenced by its table name alone.
     let Some(start) = name.0.len().checked_sub(prefix.len()) else {
+        // No matching target component can be established.
         return false;
     };
     prefix
         .iter()
         .zip(&name.0[start..])
+        // boring:reason[26] zip pairs the qualifier with the corresponding suffix component.
         .all(|(id, part)| part.as_ident().is_some_and(|other| other.value == id.value))
 }
 
@@ -107,6 +166,7 @@ fn column<'e>(target: &TableFactor, expr: &'e Expr) -> Option<&'e str> {
         Expr::Identifier(id) => Some(&id.value),
         // Reject a same-named column belonging to a source of UPDATE ... FROM.
         Expr::CompoundIdentifier(parts) => {
+            // boring:reason[26] split_last returns the column and the borrowed qualifier slice.
             let (id, prefix) = parts.split_last()?;
             qualifies(target, prefix).then_some(&id.value)
         }
@@ -115,9 +175,10 @@ fn column<'e>(target: &TableFactor, expr: &'e Expr) -> Option<&'e str> {
     }
 }
 
+/// Search only for the assigned column in the current UPDATE scope.
 struct Reads<'a> {
     target: &'a TableFactor,
-    columns: BTreeSet<String>,
+    sought: &'a str,
     query_depth: usize,
 }
 
@@ -125,34 +186,32 @@ impl Visitor for Reads<'_> {
     type Break = ();
 
     fn pre_visit_query(&mut self, _: &Query) -> ControlFlow<()> {
-        self.query_depth += 1;
+        self.query_depth += LEVEL;
         ControlFlow::Continue(())
     }
 
     fn post_visit_query(&mut self, _: &Query) -> ControlFlow<()> {
-        self.query_depth -= 1;
+        self.query_depth -= LEVEL;
         ControlFlow::Continue(())
     }
 
     fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
         // A nested query can rebind even an identical alias.
-        if self.query_depth == 0
-            && let Some(name) = column(self.target, expr)
-        {
-            self.columns.insert(name.to_owned());
+        if self.query_depth == OUTER && column(self.target, expr) == Some(self.sought) {
+            // A single outer read proves the self-dependency.
+            return ControlFlow::Break(());
         }
         ControlFlow::Continue(())
     }
 }
 
-fn reads(target: &TableFactor, expr: &Expr) -> BTreeSet<String> {
-    let mut reads = Reads {
+fn reads(target: &TableFactor, expr: &Expr, sought: &str) -> bool {
+    expr.visit(&mut Reads {
         target,
-        columns: BTreeSet::new(),
-        query_depth: 0,
-    };
-    let _ = expr.visit(&mut reads);
-    reads.columns
+        sought,
+        query_depth: OUTER,
+    })
+    .is_break()
 }
 
 fn bound(expr: &Expr) -> bool {
@@ -167,6 +226,7 @@ fn bound(expr: &Expr) -> bool {
             op: UnaryOperator::Minus | UnaryOperator::Plus,
             expr,
         } => {
+            // A signed column reference still depends on the row.
             matches!(unwrapped(expr), Expr::Value(value) if matches!(value.value, Value::Number(..)))
         }
         // Other expressions may themselves read the target row.
@@ -174,6 +234,7 @@ fn bound(expr: &Expr) -> bool {
     }
 }
 
+/// Differentiate range checks, old-value equality and changed revision evidence.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum Guard<'a> {
     Compared(&'a str),
@@ -181,55 +242,88 @@ enum Guard<'a> {
     Changed(&'a str),
 }
 
-fn operands<'a>(left: &'a Expr, right: &'a Expr, null_safe: bool) -> Option<(&'a Expr, &'a Expr)> {
+/// A candidate column and the independent value constraining it.
+struct Bound<'a> {
+    operand: &'a Expr,
+    value: &'a Expr,
+}
+
+fn operands<'a>(left: &'a Expr, right: &'a Expr, null_safe: bool) -> Option<Bound<'a>> {
     let accepts = |value| {
+        // Explicit NULL is meaningful only for null-safe comparisons.
         bound(value)
             || null_safe && matches!(unwrapped(value), Expr::Value(v) if v.value == Value::Null)
     };
-    // Accept either operand order but never a self-comparison or join alone.
+    // Prefer the conventional column-on-left form.
     if accepts(right) {
-        return Some((left, right));
+        // Keep the exact expression to detect a reused filter value.
+        return Some(Bound {
+            operand: left,
+            value: right,
+        });
     }
-    accepts(left).then_some((right, left))
+    accepts(left).then_some(Bound {
+        operand: right,
+        value: left,
+    })
 }
 
 fn equalities<'a>(
     left: &'a Expr,
     right: &'a Expr,
     null_safe: bool,
-) -> Vec<(&'a Expr, Option<&'a Expr>)> {
-    let pair = |(a, b)| operands(a, b, null_safe).map(|(column, value)| (column, Some(value)));
-    // Equality of rows requires equality of each position, including reversed operands.
-    if let Some(fields) = row_items(left) {
-        let values = row_items(right).unwrap_or_default();
-        // Unknown row shapes cannot establish field correspondence.
-        if fields.len() != values.len() {
-            return Vec::new();
+    emit: &mut impl FnMut(&'a Expr, Option<&'a Expr>),
+) {
+    let mut pair = |a, b| {
+        // A join or self-comparison supplies no independent expectation.
+        if let Some(binding) = operands(a, b, null_safe) {
+            // Stream only established constraints into the predicate.
+            emit(binding.operand, Some(binding.value));
         }
-        return fields.into_iter().zip(values).filter_map(pair).collect();
+    };
+    // A scalar comparison contributes at most one constraint.
+    let Some(fields) = row_items(left) else {
+        // This also rejects unmatched row shapes through the column check.
+        return pair(left, right);
+    };
+    // A positional equality needs two complete rows with the same arity.
+    let Some(values) = row_items(right).filter(|row| row.len() == fields.len()) else {
+        // No slot can be inferred from an unmatched row.
+        return;
+    };
+    // Corresponding positions can each use a different operand order.
+    for index in FIRST_SLOT..fields.len() {
+        // Each row was validated before any check was emitted.
+        pair(
+            fields.field(index).expect(LEFT),
+            values.field(index).expect(RIGHT),
+        );
     }
-    pair((left, right)).into_iter().collect()
+    // boring:reason[51] The callback borrows the sink mutably until the last field is emitted.
 }
 
-fn comparisons(expr: &Expr) -> Vec<(&Expr, Option<&Expr>)> {
+fn comparisons<'a>(expr: &'a Expr, emit: &mut impl FnMut(&'a Expr, Option<&'a Expr>)) {
     use BinaryOperator::{Eq, Gt, GtEq, Lt, LtEq, NotEq};
     // Return an expected old value only for an equality check.
     let operand = match expr {
         // Explicit NULL is an expected previous value only for null-safe equality.
-        Expr::IsNotDistinctFrom(left, right) => return equalities(left, right, true),
+        Expr::IsNotDistinctFrom(left, right) => return equalities(left, right, true, emit),
         // Ordinary equality needs a non-null operand.
         Expr::BinaryOp {
             left,
             op: Eq,
             right,
-        } => return equalities(left, right, false),
+        } => return equalities(left, right, false, emit),
         // Ordering of rows is lexicographic and gives no per-field bound.
         Expr::BinaryOp {
             left,
             op: NotEq | Gt | GtEq | Lt | LtEq,
             right,
         }
-        | Expr::IsDistinctFrom(left, right) => operands(left, right, false).map(|(col, _)| col),
+        | Expr::IsDistinctFrom(left, right) => {
+            // Inequality contributes a comparison without an expected value.
+            operands(left, right, false).map(|binding| binding.operand)
+        }
         // Both endpoints of a range must be independent of the target.
         Expr::Between {
             expr, low, high, ..
@@ -243,7 +337,11 @@ fn comparisons(expr: &Expr) -> Vec<(&Expr, Option<&Expr>)> {
         // Do not collect column mentions from arbitrary boolean expressions.
         _ => None,
     };
-    operand.map(|item| (item, None)).into_iter().collect()
+    // Range checks never identify one expected previous value.
+    if let Some(item) = operand {
+        // Emit no equality evidence.
+        emit(item, None);
+    }
 }
 
 fn predicate<'a>(
@@ -251,27 +349,38 @@ fn predicate<'a>(
     values: &BTreeMap<&str, &Expr>,
     expr: &'a Expr,
 ) -> BTreeSet<Guard<'a>> {
+    // boring:reason[24] Keep only distinct facts on columns written by this UPDATE for set intersections.
     let mut checks = BTreeSet::new();
-    // Only comparisons on a column that actually participates in SET matter.
-    for (operand, expected) in comparisons(expr) {
-        // Check each field's qualifier in this UPDATE's scope.
+    comparisons(expr, &mut |operand, expected| {
+        // Ignore comparison operands belonging to another relation or an unchanged column.
         let Some(name) =
             column(target, unwrapped(operand)).filter(|name| values.contains_key(name))
         else {
-            continue;
+            // A joined source cannot guard a target update.
+            return;
         };
         checks.insert(Guard::Compared(name));
         // A range alone cannot identify an expected old value.
         let Some(expected) = expected else {
-            continue;
+            // Preserve only the comparison fact.
+            return;
         };
         checks.insert(Guard::Equal(name));
-        // Reassigning a key to its filter value cannot protect another column.
+        // Reassigning a lookup key cannot protect another field.
         if unwrapped(values[name]) != unwrapped(expected) {
+            // A changing checked field can serve as a revision.
             checks.insert(Guard::Changed(name));
         }
-    }
+    });
     checks
+    // boring:reason[51] A tuple comparison can contribute facts until its last slot.
+}
+
+/// Post-order traversal avoids recursion on long boolean chains.
+enum Step<'a> {
+    Visit(&'a Expr),
+    Union,
+    Intersection,
 }
 
 fn guards<'a>(
@@ -280,120 +389,236 @@ fn guards<'a>(
     expr: &'a Expr,
 ) -> BTreeSet<Guard<'a>> {
     use BinaryOperator::{And, Or};
-    let mut pending = vec![(expr, false)];
+    // boring:reason[24] Pending nodes are bounded by expression depth and replace recursive call frames.
+    let mut pending = vec![Step::Visit(expr)];
+    // boring:reason[24] Retain each left result only until its right subtree completes.
     let mut results = Vec::new();
-    // Long chains of AND or OR must not add a Rust call frame per comparison.
-    while let Some((expr, visited)) = pending.pop() {
-        let expr = unwrapped(expr);
-        // Only AND and OR combine checks in the enclosing WHERE scope.
-        let Expr::BinaryOp {
-            left,
-            op: op @ (And | Or),
-            right,
-        } = expr
-        else {
-            results.push(predicate(target, values, expr));
-            continue;
-        };
-        // Evaluate the children before merging their sets at this operator.
-        if !visited {
-            pending.extend([
-                (expr, true),
-                (right.as_ref(), false),
-                (left.as_ref(), false),
-            ]);
-            continue;
-        }
-        let right = results.pop().expect("right operand");
-        let left = results.last_mut().expect("left operand");
-        // Either alternative can bypass a comparison unique to its sibling.
-        if *op == Or {
-            left.retain(|check| right.contains(check));
-        } else {
-            // Each conjunct contributes independent constraints.
-            left.extend(right);
+    // Each binary node schedules exactly one merge after its operands.
+    while let Some(step) = pending.pop() {
+        // boring:reason[25] The frame discriminant selects a descent or a completed merge.
+        match step {
+            // Only top-level boolean connectives compose required guards.
+            Step::Visit(node) => {
+                // boring:reason[25] The operator determines whether either branch can bypass a guard.
+                match unwrapped(node) {
+                    // Both conjuncts must hold.
+                    Expr::BinaryOp {
+                        left,
+                        op: And,
+                        right,
+                    } => pending.extend([Step::Union, Step::Visit(right), Step::Visit(left)]),
+                    // Alternatives prove only their common facts.
+                    Expr::BinaryOp {
+                        left,
+                        op: Or,
+                        right,
+                    } => {
+                        // Evaluate the left branch first on the LIFO stack.
+                        pending.extend([Step::Intersection, Step::Visit(right), Step::Visit(left)])
+                    }
+                    // Treat all other expressions as indivisible predicates.
+                    leaf => results.push(predicate(target, values, leaf)),
+                }
+            }
+            // Reuse the left accumulator for each conjunction.
+            Step::Union => {
+                // Both operands have finished.
+                let right = results.pop().expect(RIGHT);
+                results.last_mut().expect(LEFT).extend(right);
+            }
+            // Discard checks missing from either alternative.
+            Step::Intersection => {
+                // Keep just the intersection without another allocation.
+                let right = results.pop().expect(RIGHT);
+                results
+                    .last_mut()
+                    .expect(LEFT)
+                    .retain(|check| right.contains(check));
+            }
         }
     }
-    results.pop().expect("root expression")
+    results.pop().expect(ROOT)
+    // boring:reason[51] Nested merges mutate both stacks until the root result is complete.
 }
 
-fn assignments(assignment: &Assignment) -> impl Iterator<Item = (&Ident, &Expr)> {
+/// A positional assignment whose source expression is known.
+struct Change<'a> {
+    id: &'a Ident,
+    expr: &'a Expr,
+}
+
+fn assignments(assignment: &Assignment) -> impl Iterator<Item = Change<'_>> {
     let columns = targets(assignment);
-    // A tuple may itself be the value of a single composite column.
-    let values = match &assignment.target {
-        // Preserve one expression for a scalar assignment.
-        AssignmentTarget::ColumnName(_) => vec![&assignment.value],
-        // Require a field for each assigned column before pairing them.
-        AssignmentTarget::Tuple(_) => row_items(&assignment.value)
-            .filter(|items| items.len() == columns.len())
-            .unwrap_or_default(),
-    };
-    columns
-        .iter()
-        .zip(values)
-        .filter_map(|(name, expr)| Some((target_column(name)?, expr)))
+    let row = row_items(&assignment.value);
+    columns.iter().enumerate().filter_map(move |entry| {
+        // Scalar assignments may store an entire composite value.
+        let expr = match &assignment.target {
+            // Never split a scalar target into fields.
+            AssignmentTarget::ColumnName(_) => &assignment.value,
+            // Require one source field per target before matching any slot.
+            AssignmentTarget::Tuple(_) => row
+                .as_ref()
+                .filter(|items| items.len() == columns.len())?
+                .field(entry.0)?,
+        };
+        Some(Change {
+            id: target_column(entry.1)?,
+            expr,
+        })
+    })
 }
 
-fn unchecked(update: &Update, review_calculations: bool) -> (Vec<String>, Vec<String>) {
-    let target = &update.table.relation;
-    // A direct self-assignment is neither a calculation nor a changing revision.
-    let changes: Vec<_> = update
-        .assignments
-        .iter()
-        .flat_map(assignments)
-        .filter(|(id, expr)| column(target, unwrapped(expr)) != Some(id.value.as_str()))
-        .collect();
-    let values: BTreeMap<_, _> = changes
-        .iter()
-        .map(|&(id, expr)| (id.value.as_str(), expr))
+/// Group diagnostics by rule while preserving SET order.
+#[derive(Default)]
+struct Unchecked {
+    parameters: Vec<String>,
+    calculations: Vec<String>,
+}
+
+fn unchecked(update: &Update, review_calculations: bool) -> Unchecked {
+    let table = &update.table;
+    let target = &table.relation;
+    let changes = || {
+        // Reuse the exact same self-assignment filter in both passes.
+        update
+            .assignments
+            .iter()
+            .flat_map(assignments)
+            .filter(|Change { id, expr }| {
+                // Writing back the same column supplies no revision evidence.
+                column(target, unwrapped(expr)) != Some(id.value.as_str())
+            })
+    };
+    // boring:reason[24] Index one expression per written column for repeated predicate lookups.
+    let values: BTreeMap<_, _> = changes()
+        // boring:reason[26] BTreeMap collection consumes key-value pairs.
+        .map(|Change { id, expr }| (id.value.as_str(), expr))
         .collect();
     let guarded = update
         .selection
         .as_ref()
         .map(|expr| guards(target, &values, expr))
         .unwrap_or_default();
-    let mut parameters = Vec::new();
-    let mut calculations = Vec::new();
-    // Each right-hand side reads the old row independently.
-    for (id, expr) in changes {
+    let revision = guarded.iter().any(|g| matches!(g, Guard::Changed(_)));
+    let mut result = Unchecked::default();
+    // Iterate the borrowed SET list again rather than allocating a second change list.
+    for Change { id, expr } in changes() {
+        // Every calculation reads the original row.
         let name = id.value.as_str();
-        // External values and calculations have different evidence requirements.
-        if matches!(unwrapped(expr), Expr::Value(v) if matches!(v.value, Value::Placeholder(_)))
-            && !guarded.contains(&Guard::Equal(name))
-        {
-            parameters.push(id.to_string());
+        // boring:reason[25] Direct parameter writes need equality unless a checked revision changes.
+        if matches!(unwrapped(expr),Expr::Value(v) if matches!(v.value,Value::Placeholder(_))) {
+            // boring:reason[25] A check of the assigned column itself is sufficient.
+            if !revision && !guarded.contains(&Guard::Equal(name)) {
+                // Keep source order for the grouped warning.
+                result.parameters.push(id.to_string());
+            }
+        // boring:reason[25] A range on a different column cannot bound this calculation.
         } else if review_calculations
             && !guarded.contains(&Guard::Compared(name))
-            && reads(target, expr).contains(name)
+            && reads(target, expr, name)
         {
-            // Checking a sibling column cannot bound this calculation.
-            calculations.push(id.to_string());
+            // Only target self-dependencies require a calculation decision.
+            result.calculations.push(id.to_string());
         }
     }
-    // A checked column changed alongside the parameters can act as a revision.
-    if guarded.iter().any(|g| matches!(g, Guard::Changed(_))) {
-        parameters.clear();
-    }
-    (parameters, calculations)
+    result
+    // boring:reason[51] Both output lists can receive evidence through the last assignment.
 }
 
 impl<'a> Review<'a, '_> {
     pub(super) fn update_evidence(&mut self, site: &Site<'a, '_>, update: &Update) {
-        let (parameters, calculations) = unchecked(update, self.enabled(UNGUARDED_RULE));
-        let at = update.update_token.0.span.start;
+        let Unchecked {
+            parameters,
+            calculations,
+        } = unchecked(update, self.enabled(UNGUARDED_RULE));
+        let at = super::actions::keyword(&update.update_token);
         // Keep the SQL position even for multiple updates in one SQLx argument.
         if !parameters.is_empty() {
+            // List only unchecked parameter assignments.
             self.report(site, at.line as usize, OVERWRITE_RULE, format!(
                 "UPDATE at SQL line {}, column {} assigns parameters to {} without a required WHERE equality check on a changed column.",
-                at.line, at.column, parameters.join(", ")
+                at.line, at.column, parameters.join(SEPARATOR)
             ));
         }
         // Group columns by action so a local reason covers exactly this UPDATE.
         if !calculations.is_empty() {
+            // Keep calculation findings independent of parameter findings.
             self.report(site, at.line as usize, UNGUARDED_RULE, format!(
                 "UPDATE at SQL line {}, column {} reads and recalculates {} without a required WHERE comparison on the same column.",
-                at.line, at.column, calculations.join(", ")
+                at.line, at.column, calculations.join(SEPARATOR)
             ));
         }
     }
 }
+
+#[cfg(test)]
+mod test_support_for_unchecked;
+
+#[cfg(test)]
+mod tests_for_targets;
+
+#[cfg(test)]
+mod tests_for_target_column;
+
+#[cfg(test)]
+mod tests_for_unwrapped;
+
+#[cfg(test)]
+mod tests_for_row_argument;
+
+#[cfg(test)]
+mod tests_for_len;
+
+#[cfg(test)]
+mod tests_for_field;
+
+#[cfg(test)]
+mod tests_for_row_items;
+
+#[cfg(test)]
+mod tests_for_qualifies;
+
+#[cfg(test)]
+mod tests_for_column;
+
+#[cfg(test)]
+mod tests_for_pre_visit_query;
+
+#[cfg(test)]
+mod tests_for_post_visit_query;
+
+#[cfg(test)]
+mod tests_for_pre_visit_expr;
+
+#[cfg(test)]
+mod tests_for_reads;
+
+#[cfg(test)]
+mod tests_for_bound;
+
+#[cfg(test)]
+mod tests_for_operands;
+
+#[cfg(test)]
+mod tests_for_equalities;
+
+#[cfg(test)]
+mod tests_for_comparisons;
+
+#[cfg(test)]
+mod tests_for_predicate;
+
+#[cfg(test)]
+mod tests_for_guards;
+
+#[cfg(test)]
+mod tests_for_assignments;
+
+#[cfg(test)]
+mod tests_for_unchecked;
+
+#[cfg(test)]
+mod tests_for_written_columns;
+
+#[cfg(test)]
+mod tests_for_update_evidence;

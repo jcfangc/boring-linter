@@ -1,63 +1,76 @@
-mod test_support_for_cli;
+pub mod cli;
 
 use std::process::Command;
 
-use serde_json::Value;
-use test_support_for_cli::Fixture;
+use cli::Fixture;
+
+const CASE_PARSE_RECOVERY: &str = "parse-recovery";
+const EXPLAIN_SQL: &str = "explain.sql";
+const FN_SAVE: &str = "fn save() {}\n";
+const ONLY_THE_LATEST_COUNT_IS_RETAINED: &str = "Only the latest count is retained.";
+const ORIGINAL_QUERY: &str = "SELECT 1;\n";
+const QUERIES_RS: &str = "queries.rs";
+const RULES_58_70_82: &str = "58,70,82";
+const RULES_60_82: &str = "60,82";
+const RULE_82: &str = "82";
+const SRC_DATABASES: &str = "src/databases";
+const STOCK_SQL: &str = "stock.sql";
 
 const PROJECT: &str = "conflict-updates";
 const SAVE: &str = "src/databases/query/stock/save.SQL";
 
-fn check(project: &Fixture, args: &[&str], status: i32) -> Vec<Value> {
-    let output = project.run("check", &[args, &["--format", "json"]].concat());
-    assert_eq!(output.status.code(), Some(status), "{output:?}");
-    serde_json::from_slice(&output.stdout).unwrap()
-}
-
-fn sites(rows: &[Value]) -> Vec<(u64, u64)> {
-    rows.iter()
-        .map(|row| {
-            (
-                row["rule_number"].as_u64().unwrap(),
-                row["line"].as_u64().unwrap(),
-            )
-        })
-        .collect()
-}
+const CHECKED_RULE: u64 = 82;
 
 #[test]
 fn each_insert_in_a_cte_or_main_statement_has_its_own_location_and_reason() {
     let project = Fixture::from_project(PROJECT);
-    project.use_crlf("stock.sql");
-    let rows = check(&project, &["--rule", "60,82", "stock.sql"], 1);
-    let expected = [1, 6, 11, 18, 21, 26, 33].map(|line| (82, line));
-    assert_eq!(sites(&rows), expected, "{rows:#?}");
+    project.use_crlf(STOCK_SQL);
+    let rows = project.check_json(&[cli::RULE_FLAG, RULES_60_82, STOCK_SQL], cli::FINDINGS);
+    const INSERT_LINES: [u64; 7] = [1, 6, 11, 18, 21, 26, 33];
+    let expected = INSERT_LINES.map(|line| cli::site(CHECKED_RULE, line));
+    assert_eq!(Fixture::sites(&rows), expected, "{rows:#?}");
     assert!(
         rows.iter()
             .all(|row| row["rule"] == "SQL_UPSERT_OVERWRITE" && row["severity"] == "review")
     );
-    let mut default = check(&project, &["stock.sql"], 1);
-    default.retain(|row| row["rule_number"] == 82);
-    assert_eq!(default, rows);
+    // The default run must report exactly the same findings as explicit selection.
+    project.assert_default_findings(&[STOCK_SQL], CHECKED_RULE, &rows);
 }
 
 #[test]
 fn only_executed_plans_and_explicit_conflict_updates_trigger_review() {
     let project = Fixture::from_project(PROJECT);
-    let rows = check(&project, &["--rule", "60,82", "explain.sql"], 1);
-    assert_eq!(sites(&rows), [(82, 7), (82, 9), (82, 11)], "{rows:#?}");
-    assert!(check(&project, &["--rule", "60,82", "append.sql"], 0).is_empty());
-    let rows = check(&project, &["--rule", "58,70,82", SAVE], 1);
-    assert_eq!(sites(&rows), [(70, 2), (82, 2)], "{rows:#?}");
+    let rows = project.check_json(&[cli::RULE_FLAG, RULES_60_82, EXPLAIN_SQL], cli::FINDINGS);
+    assert_eq!(
+        Fixture::sites(&rows),
+        [cli::site(82, 7), cli::site(82, 9), cli::site(82, 11)],
+        "{rows:#?}"
+    );
+    assert!(
+        project
+            .check_json(&["--rule", "60,82", "append.sql"], 0)
+            .is_empty()
+    );
+    let rows = project.check_json(&[cli::RULE_FLAG, RULES_58_70_82, SAVE], cli::FINDINGS);
+    assert_eq!(
+        Fixture::sites(&rows),
+        [cli::site(70, 2), cli::site(82, 2)],
+        "{rows:#?}"
+    );
 }
 
 #[test]
 fn sqlx_anchors_each_update_to_the_argument_without_following_query_file_paths() {
     let project = Fixture::from_project(PROJECT);
-    let rows = check(&project, &["--rule", "60,82", "queries.rs"], 1);
+    let rows = project.check_json(&[cli::RULE_FLAG, RULES_60_82, QUERIES_RS], cli::FINDINGS);
     assert_eq!(
-        sites(&rows),
-        [(82, 3), (82, 5), (82, 6), (82, 6)],
+        Fixture::sites(&rows),
+        [
+            cli::site(82, 3),
+            cli::site(82, 5),
+            cli::site(82, 6),
+            cli::site(82, 6)
+        ],
         "{rows:#?}"
     );
     assert!(rows.iter().all(|row| row["path"] == "queries.rs"));
@@ -66,16 +79,20 @@ fn sqlx_anchors_each_update_to_the_argument_without_following_query_file_paths()
 
 #[test]
 fn invalid_sql_is_left_to_rule_60_and_two_inserts_on_one_line_remain_distinct() {
-    let project = Fixture::from_project("parse-recovery");
-    let rows = check(&project, &["--rule", "60,82"], 1);
-    assert_eq!(sites(&rows), [(60, 1), (82, 2), (82, 2)], "{rows:#?}");
+    let project = Fixture::from_project(CASE_PARSE_RECOVERY);
+    let rows = project.check_json(&[cli::RULE_FLAG, RULES_60_82], cli::FINDINGS);
+    assert_eq!(
+        Fixture::sites(&rows),
+        [cli::site(60, 1), cli::site(82, 2), cli::site(82, 2)],
+        "{rows:#?}"
+    );
     assert_ne!(rows[1]["cause"], rows[2]["cause"]);
 }
 
 fn stage(project: &Fixture, paths: &[&str]) {
-    let output = Command::new("git")
+    let output = Command::new(cli::GIT)
         .current_dir(project.path())
-        .arg("add")
+        .arg(cli::GIT_ADD)
         .args(paths)
         .output()
         .unwrap();
@@ -85,31 +102,55 @@ fn stage(project: &Fixture, paths: &[&str]) {
 #[test]
 fn staged_sql_and_rust_use_only_staged_file_and_directory_exemptions() {
     let project = Fixture::from_project(PROJECT);
-    stage(&project, &[SAVE, "queries.rs"]);
-    project.write(SAVE, "SELECT 1;\n");
-    project.write("queries.rs", "fn save() {}\n");
-    assert!(check(&project, &["--rule", "82", SAVE, "queries.rs"], 0).is_empty());
+    stage(&project, &[SAVE, QUERIES_RS]);
+    project.write(SAVE, ORIGINAL_QUERY);
+    project.write(QUERIES_RS, FN_SAVE);
+    assert!(
+        project
+            .check_json(&["--rule", "82", SAVE, "queries.rs"], 0)
+            .is_empty()
+    );
     // Staged SQL and Rust have independent exceptions in the working tree.
-    for (scope, path) in [("--file", "queries.rs"), ("--directory", "src/databases")] {
+    // Exercise each scope with its own path so a swapped selector cannot pass.
+    for cli::Scope { flag: scope, path } in [
+        cli::Scope {
+            flag: cli::FILE_FLAG,
+            path: QUERIES_RS,
+        },
+        cli::Scope {
+            flag: cli::DIRECTORY_FLAG,
+            path: SRC_DATABASES,
+        },
+    ] {
+        // Save the scoped overwrite decision before comparing worktree and staged evidence.
         let output = project.run(
-            "exempt",
+            cli::EXEMPT,
             &[
-                "82",
+                RULE_82,
                 scope,
                 path,
-                "--reason",
-                "Only the latest count is retained.",
+                cli::REASON_FLAG,
+                ONLY_THE_LATEST_COUNT_IS_RETAINED,
             ],
         );
         assert!(output.status.success(), "{output:?}");
     }
-    let args = ["--staged", "--rule", "82"];
-    let rows = check(&project, &args, 1);
-    assert_eq!(sites(&rows), [(82, 3), (82, 5), (82, 6), (82, 6), (82, 2)]);
+    let args = [cli::STAGED_FLAG, cli::RULE_FLAG, RULE_82];
+    let rows = project.check_json(&args, cli::FINDINGS);
+    assert_eq!(
+        Fixture::sites(&rows),
+        [
+            cli::site(82, 3),
+            cli::site(82, 5),
+            cli::site(82, 6),
+            cli::site(82, 6),
+            cli::site(82, 2)
+        ]
+    );
     assert_eq!(rows[4]["path"], SAVE);
     assert!(rows.iter().all(|row| row["severity"] == "review"));
-    stage(&project, &["boring.lock"]);
-    let exempt = check(&project, &args, 0);
-    assert_eq!(sites(&exempt), sites(&rows));
+    stage(&project, &[cli::LOCK_FILE]);
+    let exempt = project.check_json(&args, cli::SUCCESS);
+    assert_eq!(Fixture::sites(&exempt), Fixture::sites(&rows));
     assert!(exempt.iter().all(|row| row["severity"] == "exempt"));
 }

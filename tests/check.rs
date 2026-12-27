@@ -1,19 +1,43 @@
 use std::fs;
 use std::path::PathBuf;
 
-mod test_support_for_cli;
+pub mod cli;
 
+use cli::Fixture;
 use serde_json::Value;
-use test_support_for_cli::Fixture;
+
+const A_REVIEW_RS: &str = "a-review.rs";
+const A_SPACE_RS: &str = "a space.rs";
+const CASE_CONFIG_ORDER_AND_OUTPUT_FORMATS: &str = "config-order-and-output-formats";
+const CASE_ENCODING: &str = "encoding";
+const CASE_LINK_FEEDBACK_AFTER_SUMMARY: &str = "link-feedback-after-summary";
+const CASE_NEWLINE_PATH: &str = "newline-path";
+const CASE_PRESERVE_CI_REPORT_ORDER: &str = "preserve-ci-report-order";
+const CASE_REJECT_NON_UTF8_PATH: &str = "reject-non-utf8-path";
+const CASE_REJECT_PARTIAL_CI_RESULTS: &str = "reject-partial-ci-results";
+const CASE_REJECT_UNKNOWN_CONFIG_FIELD: &str = "reject-unknown-config-field";
+const CASE_SINGLE_CHECK_WITH_CONCURRENT_RULE_RESULTS: &str =
+    "single-check-with-concurrent-rule-results";
+const CFG_CHECK_JSON: &str = "cfg/check.json";
+const CFG_MIDDLE_RS: &str = "cfg/middle.rs";
+const CLEAN_RS: &str = "clean.rs";
+const ESCAPED_BACKSLASH: &str = "\\\\";
+const FORGED_DIAGNOSTIC_PATH: &str = "real.rs\nforged.rs:1: review NESTING_DEPTH.rs";
+const UTF16_BE_PY: &str = "utf16-be.py";
+const UTF16_LE_RS: &str = "utf16-le.rs";
+const UTF8_RS: &str = "utf8.rs";
+const WINDOWS_COMMENT: &str = "// comment\r\n";
+const Z_INVALID_RS: &str = "z-invalid.rs";
+const Z_RS: &str = "z.rs";
 
 const NESTED: &str = "fn run() { if a { if b { if c {} } } }\n";
 
 #[test]
 fn config_order_and_output_formats() {
-    let fixture = Fixture::from_project("config-order-and-output-formats");
-    let args = ["--config", "cfg/check.json"];
+    let fixture = Fixture::from_project(CASE_CONFIG_ORDER_AND_OUTPUT_FORMATS);
+    let args = [cli::CONFIG_FLAG, CFG_CHECK_JSON];
     let human = fixture.run_nesting_check(&args);
-    let json = fixture.run_nesting_check(&[&args[..], &["--format", "json"]].concat());
+    let json = fixture.run_nesting_check(&[&args[..], cli::JSON_OUTPUT].concat());
     assert_eq!(human.status.code(), Some(1));
     assert_eq!(json.status.code(), Some(1));
     let data: Vec<Value> = serde_json::from_slice(&json.stdout).unwrap();
@@ -23,25 +47,43 @@ fn config_order_and_output_formats() {
     let human = String::from_utf8(human.stdout).unwrap();
     assert_eq!(human.lines().count(), data.len() + 3);
     assert!(human.lines().last().unwrap().ends_with("/issues/new"));
-    for (line, item) in human.lines().zip(data) {
-        let escaped_path = item["path"].as_str().unwrap().replace('\\', "\\\\");
+    const WINDOWS_SEPARATOR: char = '\\';
+    let mut lines = human.lines();
+    // Human diagnostics must preserve JSON order and escape each source path.
+    for item in data {
+        // Consume one diagnostic line per item and leave the footer untouched.
+        let line = lines.next().unwrap();
+        let escaped_path = item[cli::PATH_KEY]
+            .as_str()
+            .unwrap()
+            .replace(WINDOWS_SEPARATOR, ESCAPED_BACKSLASH);
         assert!(line.contains(&escaped_path));
-        for field in ["severity", "rule", "cause", "remedy"] {
+        // The text renderer must retain all four user-facing fields.
+        for field in [
+            cli::SEVERITY_KEY,
+            cli::RULE_KEY,
+            cli::CAUSE_KEY,
+            cli::REMEDY_KEY,
+        ] {
+            // Check the value itself so a label alone cannot satisfy the contract.
             assert!(line.contains(item[field].as_str().unwrap()));
         }
     }
-}
+} // boring:reason[51] The line cursor must retain progress until the final JSON item has been compared.
 
 #[test]
 fn invalid_input_has_execution_exit_code() {
-    let fixture = Fixture::from_project("reject-unknown-config-field");
-    for args in [
-        vec!["--config", "invalid.json"],
-        vec!["sample.rs", "--exempt", "LENGTH"],
-        vec!["sample.rs", "--reason", "Standalone"],
-        vec!["sample.rs", "--exempt", "LENGTH", "--reason", "  "],
-    ] {
-        let output = fixture.run_nesting_check(&args);
+    let fixture = Fixture::from_project(CASE_REJECT_UNKNOWN_CONFIG_FIELD);
+    const INVALID_ARGS: &[&[&str]] = &[
+        &["--config", "invalid.json"],
+        &["sample.rs", "--exempt", "LENGTH"],
+        &["sample.rs", "--reason", "Standalone"],
+        &["sample.rs", "--exempt", "LENGTH", "--reason", "  "],
+    ];
+    // Configuration and command-line errors share one failure contract.
+    for args in INVALID_ARGS {
+        // Reject malformed inputs before emitting any report.
+        let output = fixture.run_nesting_check(args);
         assert_eq!(output.status.code(), Some(2));
         assert!(output.stdout.is_empty());
         assert!(!output.stderr.is_empty());
@@ -50,16 +92,17 @@ fn invalid_input_has_execution_exit_code() {
 
 #[test]
 fn ci_merges_config_and_cli_inputs_in_stable_order() {
-    let fixture = Fixture::from_project("preserve-ci-report-order");
+    let fixture = Fixture::from_project(CASE_PRESERVE_CI_REPORT_ORDER);
 
+    // Mix config-relative and CLI paths in deliberately unsorted order.
     let args = [
-        "z.rs",
-        "--config",
-        "cfg/check.json",
-        "cfg/middle.rs",
-        "a space.rs",
-        "--format",
-        "json",
+        Z_RS,
+        cli::CONFIG_FLAG,
+        CFG_CHECK_JSON,
+        CFG_MIDDLE_RS,
+        A_SPACE_RS,
+        cli::FORMAT_FLAG,
+        cli::JSON,
     ];
     let first = fixture.run_nesting_check(&args);
     let second = fixture.run_nesting_check(&args);
@@ -68,9 +111,10 @@ fn ci_merges_config_and_cli_inputs_in_stable_order() {
     assert!(first.stderr.is_empty());
     assert_eq!(first.stdout, second.stdout);
     let data: Vec<Value> = serde_json::from_slice(&first.stdout).unwrap();
+    // boring:reason[24] Keep the three actual paths together so a failed ordering assertion displays the full diff.
     let paths: Vec<PathBuf> = data
         .iter()
-        .map(|item| PathBuf::from(item["path"].as_str().unwrap()))
+        .map(|item| PathBuf::from(item[cli::PATH_KEY].as_str().unwrap()))
         .collect();
     assert_eq!(
         paths,
@@ -80,7 +124,9 @@ fn ci_merges_config_and_cli_inputs_in_stable_order() {
             PathBuf::from("z.rs")
         ]
     );
+    // No file in the merged selection has a recorded exemption.
     for item in data {
+        // Both severity and reason must agree with the unreviewed state.
         assert_eq!(item["severity"], "review");
         assert!(item["exemption_reason"].is_null());
     }
@@ -88,10 +134,11 @@ fn ci_merges_config_and_cli_inputs_in_stable_order() {
 
 #[test]
 fn ci_can_distinguish_clean_json_from_an_execution_failure() {
-    let fixture = Fixture::from_project("reject-partial-ci-results");
-    fixture.write("z-invalid.rs", [0xff]);
+    let fixture = Fixture::from_project(CASE_REJECT_PARTIAL_CI_RESULTS);
+    fixture.write(Z_INVALID_RS, [cli::INVALID_UTF8]);
 
-    let clean = fixture.run_nesting_check(&["clean.rs", "--format", "json"]);
+    // Selecting just the clean file must produce a valid empty JSON array.
+    let clean = fixture.run_nesting_check(&[CLEAN_RS, cli::FORMAT_FLAG, cli::JSON]);
     assert_eq!(clean.status.code(), Some(0));
     assert!(clean.stderr.is_empty());
     assert_eq!(
@@ -99,7 +146,9 @@ fn ci_can_distinguish_clean_json_from_an_execution_failure() {
         serde_json::json!([])
     );
 
-    let failed = fixture.run_nesting_check(&["a-review.rs", "z-invalid.rs", "--format", "json"]);
+    // A later decode failure must invalidate earlier findings in the same batch.
+    let failed =
+        fixture.run_nesting_check(&[A_REVIEW_RS, Z_INVALID_RS, cli::FORMAT_FLAG, cli::JSON]);
     assert_eq!(failed.status.code(), Some(2));
     assert!(
         failed.stdout.is_empty(),
@@ -115,15 +164,17 @@ fn ci_can_distinguish_clean_json_from_an_execution_failure() {
 #[cfg(unix)]
 #[test]
 fn filename_with_newline_cannot_forge_a_human_diagnostic() {
-    let fixture = Fixture::empty("newline-path");
-    let name = "real.rs\nforged.rs:1: review NESTING_DEPTH.rs";
+    let fixture = Fixture::empty(CASE_NEWLINE_PATH);
+    let name = FORGED_DIAGNOSTIC_PATH;
     fixture.write(name, NESTED);
 
-    let json = fixture.run_nesting_check(&[name, "--format", "json"]);
+    // JSON must preserve the original filename for machine consumers.
+    let json = fixture.run_nesting_check(&[name, cli::FORMAT_FLAG, cli::JSON]);
     assert_eq!(json.status.code(), Some(1));
     let data: Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(data[0]["path"], name);
 
+    // Escape embedded newlines to prevent an extra apparent terminal diagnostic.
     let human = fixture.run_nesting_check(&[name]);
     assert_eq!(human.status.code(), Some(1));
     let rendered = String::from_utf8(human.stdout).unwrap();
@@ -137,7 +188,7 @@ fn filename_with_newline_cannot_forge_a_human_diagnostic() {
 
 #[test]
 fn clean_human_output_ends_with_plain_feedback_links_without_changing_json() {
-    let fixture = Fixture::from_project("link-feedback-after-summary");
+    let fixture = Fixture::from_project(CASE_LINK_FEEDBACK_AFTER_SUMMARY);
     let human = fixture.run_nesting_check(&[]);
     assert_eq!(human.status.code(), Some(0));
     assert!(human.stderr.is_empty());
@@ -150,7 +201,7 @@ fn clean_human_output_ends_with_plain_feedback_links_without_changing_json() {
             .trim_end()
             .ends_with("https://github.com/jcfangc/boring-linter/issues/new")
     );
-    let json = fixture.run_nesting_check(&["--format", "json"]);
+    let json = fixture.run_nesting_check(cli::JSON_OUTPUT);
     assert_eq!(json.stdout, b"[]\n");
 }
 
@@ -160,13 +211,16 @@ fn non_utf8_paths_fail_before_any_diagnostic_is_written() {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
 
-    let fixture = Fixture::from_project("reject-non-utf8-path");
-    let raw = OsStr::from_bytes(b"z\xff.rs");
+    // Create the invalid name using raw Unix bytes outside the UTF-8 fixture API.
+    let fixture = Fixture::from_project(CASE_REJECT_NON_UTF8_PATH);
+    const INVALID_PATH: &[u8] = b"z\xff.rs";
+    let raw = OsStr::from_bytes(INVALID_PATH);
     fs::write(fixture.path().join(raw), NESTED).unwrap();
 
-    for format in ["human", "json"] {
+    // Both renderers must fail before publishing partial results.
+    for format in [cli::HUMAN, cli::JSON] {
         // Git discovery must preserve the raw name until the path check rejects it.
-        let output = fixture.run_nesting_check(&["--format", format]);
+        let output = fixture.run_nesting_check(&[cli::FORMAT_FLAG, format]);
         assert_eq!(output.status.code(), Some(2), "{format}");
         assert!(output.stdout.is_empty(), "{format}: {:?}", output.stdout);
         assert!(String::from_utf8_lossy(&output.stderr).contains("UTF-8"));
@@ -175,23 +229,33 @@ fn non_utf8_paths_fail_before_any_diagnostic_is_written() {
 
 #[test]
 fn unsupported_source_encoding_is_not_miscounted() {
-    let fixture = Fixture::empty("encoding");
-    let content = "// comment\r\n".repeat(300);
-    fixture.write("utf8.rs", &content);
-    let mut utf16_le = vec![0xff, 0xfe];
-    utf16_le.extend(content.encode_utf16().flat_map(u16::to_le_bytes));
-    fixture.write("utf16-le.rs", utf16_le);
-    let mut utf16_be = vec![0xfe, 0xff];
-    utf16_be.extend(content.encode_utf16().flat_map(u16::to_be_bytes));
-    fixture.write("utf16-be.py", utf16_be);
+    let fixture = Fixture::empty(CASE_ENCODING);
+    let content = WINDOWS_COMMENT.repeat(cli::UTF16_COMMENT_REPETITIONS);
+    fixture.write(UTF8_RS, &content);
+    // Include the BOM in the same byte stream as the encoded fixture.
+    const BOM: u16 = 0xfeff;
+    let units = std::iter::once(BOM).chain(content.encode_utf16());
+    fixture.write(
+        UTF16_LE_RS,
+        // boring:reason[24] The fixture writer takes a contiguous buffer for one fixed-size little-endian input.
+        units.clone().flat_map(u16::to_le_bytes).collect::<Vec<_>>(),
+    );
+    fixture.write(
+        UTF16_BE_PY,
+        // boring:reason[24] Write the big-endian counterpart from the same units after releasing the little-endian buffer.
+        units.flat_map(u16::to_be_bytes).collect::<Vec<_>>(),
+    );
     assert_eq!(
         fixture.run_nesting_check(&["utf8.rs"]).status.code(),
         Some(0)
     );
 
-    for file in ["utf16-le.rs", "utf16-be.py"] {
-        for format in ["human", "json"] {
-            let result = fixture.run_nesting_check(&[file, "--format", format]);
+    // Check both byte orders across the two language readers.
+    for file in [UTF16_LE_RS, UTF16_BE_PY] {
+        // Encoding failures must have identical exit semantics in both formats.
+        for format in [cli::HUMAN, cli::JSON] {
+            // A decoding error belongs on stderr regardless of report format.
+            let result = fixture.run_nesting_check(&[file, cli::FORMAT_FLAG, format]);
             assert_eq!(result.status.code(), Some(2), "{file}, {format}");
             assert!(result.stdout.is_empty());
             assert!(String::from_utf8_lossy(&result.stderr).contains("UTF-8"));
@@ -201,11 +265,14 @@ fn unsupported_source_encoding_is_not_miscounted() {
 
 #[test]
 fn default_check_runs_applicable_rules_together_and_summarizes_in_order() {
-    let fixture = Fixture::from_project("single-check-with-concurrent-rule-results");
-    let json = fixture.run("check", &["--format", "json"]);
+    let fixture = Fixture::from_project(CASE_SINGLE_CHECK_WITH_CONCURRENT_RULE_RESULTS);
+    let json = fixture.run(cli::CHECK, cli::JSON_OUTPUT);
     assert_eq!(json.status.code(), Some(1), "{json:?}");
     let findings: Vec<Value> = serde_json::from_slice(&json.stdout).unwrap();
-    for rule in [22, 24, 26] {
+    const SOURCE_RULES: [u64; 3] = [22, 24, 26];
+    // Verify each selected source rule independently.
+    for rule in SOURCE_RULES {
+        // Each rule must contribute a finding even when another rule has already warned.
         assert!(
             findings
                 .iter()
@@ -214,7 +281,8 @@ fn default_check_runs_applicable_rules_together_and_summarizes_in_order() {
     }
     assert!(!findings.iter().any(|finding| finding["rule_number"] == 6));
 
-    let human = fixture.run("check", &[]);
+    // The text summary must include both passing and warning rules.
+    let human = fixture.run(cli::CHECK, &[]);
     let output = String::from_utf8(human.stdout).unwrap();
     assert!(
         output

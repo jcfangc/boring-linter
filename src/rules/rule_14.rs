@@ -7,7 +7,8 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Report visible inline impls_for modules in an owner source.",
     policy: SourceScoped,
     sources: [
-        "src/funcs_for_check_cli.rs",
+        "src/source_selection.rs",
+        "@snapshot",
         "src/funcs_for_rust_layout_cli.rs",
         "src/funcs_for_source_scan.rs",
         "src/general.rs",

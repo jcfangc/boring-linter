@@ -7,11 +7,11 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Connect the indicated tests_for_ module to the function’s module and declare an active #[test] function. Explain an exception above the production function with boring:reason[94] or use a file or directory exemption.",
     policy: SourceScoped,
     sources: [
-        "src/funcs_for_check_cli.rs",
+        "src/rust_selection.rs",
+        "@worktree",
         "src/general.rs",
         "src/general/funcs_for_reason_number.rs",
         "src/general/type_line_reasons.rs",
-        "src/git_worktree.rs",
         "src/rust.rs",
         "src/rust/funcs_for_cargo_metadata.rs",
         "src/rust/funcs_for_cargo_project.rs",

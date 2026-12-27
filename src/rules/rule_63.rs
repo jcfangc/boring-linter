@@ -7,7 +7,9 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Connect tests/migrations/tests_for_all_migrations.rs to a Cargo test target. Test rebuilding, upgrading and rerunning migrations on an isolated database. Only uncertain test wiring permits a file exemption.",
     policy: FileOnly,
     sources: [
-        "src/funcs_for_check_cli.rs",
+        "src/consts.rs",
+        "src/database_selection.rs",
+        "@worktree",
         "src/rust.rs",
         "src/rust/funcs_for_cargo_metadata.rs",
         "src/rust/funcs_for_database_tests.rs",

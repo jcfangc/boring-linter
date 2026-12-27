@@ -7,10 +7,12 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Explain the purpose of each loop, decision and alternative in a standalone comment immediately above it. For an else, else-if or let-else, the first line inside its block also works. Explain the invariant or consequence rather than restating the syntax.",
     policy: SourceScoped,
     sources: [
-        "src/funcs_for_check_cli.rs",
+        "@snapshot",
         "src/funcs_for_source_scan.rs",
         "src/general/funcs_for_control_comments.rs",
         "src/general/type_intent_boundaries.rs",
+        "src/general/funcs_for_comment_intent.rs",
+        "src/python/source_lines.rs",
         "src/python/funcs_for_control_comments.rs",
         "src/rust/funcs_for_control_comments.rs",
         "src/rust/funcs_for_line_comments.rs",

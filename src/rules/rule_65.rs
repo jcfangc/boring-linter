@@ -7,7 +7,8 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Use the checked SQLx macro or explain why reduced type checking is required with boring:reason[65].",
     policy: SourceScoped,
     sources: [
-        "src/funcs_for_check_cli.rs",
+        "src/source_selection.rs",
+        "@snapshot",
         "src/funcs_for_source_scan.rs",
         "src/funcs_for_sqlx_queries_cli.rs",
         "src/general.rs",

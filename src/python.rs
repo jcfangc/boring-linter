@@ -1,3 +1,7 @@
+//! theme: python
+//! Expose Python checks that share RustPython offsets and newline conventions.
+mod source_lines;
+
 mod funcs_for_nesting;
 pub use funcs_for_nesting::check_nesting;
 

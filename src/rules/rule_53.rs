@@ -7,11 +7,12 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "At the SQL file head use -- boring:table {\"name\":\"t\",\"purpose\":\"...\",\"facts\":[\"id\"],\"derived\":[],\"references\":[]}. Classify every column once.",
     policy: SourceScoped,
     sources: [
+        "src/consts.rs",
         "src/database.rs",
         "src/database/columns.rs",
         "src/database/document.rs",
         "src/database/queries.rs",
-        "src/funcs_for_check_cli.rs",
+        "@snapshot",
         "src/funcs_for_source_scan.rs",
         "src/general.rs",
         "src/general/funcs_for_reason_number.rs",

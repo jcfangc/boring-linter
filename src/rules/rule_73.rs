@@ -7,10 +7,11 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Put static SQL in a .sql file with the same directory and stem as its executing Rust file. Reference the actual companion file. Prefer checked SQLx file macros as required by the separate SQLx API rules. Explain intentional exceptions with boring:reason[73] or a scoped exemption; use a file exemption for a missing Rust counterpart.",
     policy: SourceScoped,
     sources: [
+        "src/consts.rs",
         "src/database.rs",
         "src/database/operation_path.rs",
         "src/database/sql_pairing.rs",
-        "src/funcs_for_check_cli.rs",
+        "@snapshot",
         "src/funcs_for_source_scan.rs",
         "src/general.rs",
         "src/general/funcs_for_reason_number.rs",

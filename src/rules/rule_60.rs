@@ -7,11 +7,12 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Check this statement with the target database. Explain unsupported syntax or correct the SQL. Use boring:reason[60] above the reported line.",
     policy: SourceScoped,
     sources: [
+        "src/consts.rs",
         "src/database.rs",
         "src/database/columns.rs",
         "src/database/document.rs",
         "src/database/queries.rs",
-        "src/funcs_for_check_cli.rs",
+        "@snapshot",
         "src/funcs_for_source_scan.rs",
         "src/general.rs",
         "src/general/funcs_for_reason_number.rs",

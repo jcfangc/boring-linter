@@ -1,0 +1,4 @@
+#!/bin/sh
+cat >/dev/null
+printf '%s\n' '[{"filename":"scripts/check.py","location":{"row":3},"code":"ANN001","message":"missing"}]'
+exit 0

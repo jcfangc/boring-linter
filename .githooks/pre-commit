@@ -1,12 +1,8 @@
 #!/bin/sh
-# Findings are visible during adoption. Execution failures still stop commits.
-cargo run --locked --quiet -- check
-status=$?
-case "$status" in
-    0) ;;
-    1) printf '%s\n' 'boring: review the warnings above.' >&2 ;;
-    *) exit "$status" ;;
-esac
-ruff_executable=${BORING_LINTER_CHECK_RUFF:-ruff}
-"$ruff_executable" check --exit-zero . || exit $?
-exec cargo clippy --locked --all-targets
+set -e
+if [ -n "${BORING_LINTER_CHECK_PYTHON:-}" ]; then
+    "$BORING_LINTER_CHECK_PYTHON" scripts/gate.py index
+    exec "$BORING_LINTER_CHECK_PYTHON" scripts/check.py --pre-commit
+fi
+python3 scripts/gate.py index
+exec python3 scripts/check.py --pre-commit

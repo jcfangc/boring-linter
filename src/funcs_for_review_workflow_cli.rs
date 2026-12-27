@@ -1,8 +1,12 @@
+//! theme: review_workflow_cli
+//! Keep scope validation, lock updates and review output consistent across commands.
+
+use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, Write};
 use std::path::{Path, PathBuf};
 
-use boring_linter::git_worktree::{StagedFiles, Worktree};
+use boring_linter::git_worktree::Worktree;
 use boring_linter::{Diagnostic, Severity, rust};
 use clap::Args;
 use serde::{Deserialize, Serialize};
@@ -13,6 +17,7 @@ use crate::rules::{
 };
 use crate::{Format, render, render_with_rules};
 
+/// Legacy workflow commands always operate at repository scope.
 #[derive(Args)]
 pub(crate) struct ReviewWorkflowArgs {
     /// Select a workflow reminder. Defaults to rule 1.
@@ -30,6 +35,7 @@ pub(crate) struct ReviewWorkflowArgs {
     format: Format,
 }
 
+/// Clap enforces mutual exclusion while the caller decides whether omission is legal.
 #[derive(Args)]
 #[group(multiple = false)]
 struct ScopeArgs {
@@ -42,15 +48,16 @@ struct ScopeArgs {
 }
 
 impl ScopeArgs {
-    fn into_scope(self) -> ExemptionScope {
-        match (self.directory, self.file) {
-            (Some(path), _) => ExemptionScope::Directory(path),
-            (_, Some(path)) => ExemptionScope::File(path),
-            _ => ExemptionScope::Repository,
-        }
+    // boring:reason[50] Move the selected path into the scope without cloning it.
+    fn into_scope(self) -> Option<ExemptionScope> {
+        self.directory
+            .map(ExemptionScope::Directory)
+            .or_else(|| self.file.map(ExemptionScope::File))
+            .or(self.repository.then_some(ExemptionScope::Repository))
     }
 }
 
+/// A write names one rule, one explicit scope and a reason.
 #[derive(Args)]
 pub(crate) struct ExemptArgs {
     number: u16,
@@ -62,6 +69,7 @@ pub(crate) struct ExemptArgs {
     fingerprint: Option<String>,
 }
 
+/// Catalog queries may omit the scope to list even non-exemptible rules.
 #[derive(Args)]
 pub(crate) struct ListRulesArgs {
     #[command(flatten)]
@@ -70,23 +78,23 @@ pub(crate) struct ListRulesArgs {
     format: Format,
 }
 
+/// Scoped lock evidence persists the rule inputs used to explain later changes.
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Exemption {
     number: u16,
     scope: ExemptionScope,
     fingerprint: String,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    inputs: std::collections::BTreeMap<String, String>,
     reason: String,
 }
 
-impl Exemption {
-    fn eligible(&self, database_tests: Option<&rust::DatabaseTestReview>) -> bool {
-        !rust::DATABASE_TEST_RULES.contains(&self.number)
-            || database_tests
-                .is_some_and(|review| review.allows_exemption(self.number, self.scope.parts().1))
-    }
-}
+mod exemption_policy;
+mod stale;
+use exemption_policy::apply_exemption;
 
+/// The first published workflow locks used aliases and an optional digest.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct OldExemption {
@@ -96,6 +104,7 @@ struct OldExemption {
     reason: String,
 }
 
+/// Read each published format without accepting mixtures of incompatible records.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum ExemptionFile {
@@ -106,24 +115,32 @@ enum ExemptionFile {
 
 fn select_rule(number: u16) -> io::Result<&'static Rule> {
     by_number(number).ok_or_else(|| {
+        // Direct unknown numbers to the catalog supplied by this binary.
         io::Error::other(format!(
             "Unknown rule number {number}; see boring-linter rules"
         ))
     })
 }
 
-pub(crate) fn run_review_workflow(args: ReviewWorkflowArgs) -> io::Result<bool> {
-    let root = Worktree::root()?;
-    let rule = select_rule(args.exempt.or(args.rule).unwrap_or(1))?;
+pub(crate) fn run_review_workflow(args: &ReviewWorkflowArgs) -> io::Result<bool> {
+    const WORKFLOW_ONLY: &str =
+        "Select a repository workflow rule marked repository_only by boring rules.";
+    const ROOT: &str = ".";
+    const FIRST_LINE: usize = 1;
+    let rule = select_rule(args.exempt.or(args.rule).unwrap_or(ORIGINAL_REVIEWER))?;
+    // The compatibility command cannot express file or directory scopes.
     if rule.policy != ExemptionPolicy::RepositoryOnly {
-        return Err(io::Error::other(
-            "Select a repository workflow rule marked repository_only by boring rules.",
-        ));
+        // Reject broader policy choices before opening the repository.
+        return Err(io::Error::other(WORKFLOW_ONLY));
     }
+    let root = Worktree::root()?;
     let scope = ExemptionScope::Repository;
     let fingerprint = rule.fingerprint(&scope);
-    let records = match args.reason {
+    // Clap requires an explanation only for the explicit write form.
+    let records = match args.reason.as_deref() {
+        // Show the same snapshot that the writer just committed.
         Some(reason) => record_exemption(&root, rule, scope, reason, args.fingerprint.as_deref())?,
+        // A read never migrates the on-disk lock.
         None => read_exemptions(&root)?,
     };
     let previous = records
@@ -133,19 +150,18 @@ pub(crate) fn run_review_workflow(args: ReviewWorkflowArgs) -> io::Result<bool> 
     let unmet = exemption.is_none();
     let finding = Diagnostic {
         rule: rule.code,
-        path: Path::new("."),
-        line: 1,
-        severity: if unmet {
-            Severity::Review
-        } else {
-            Severity::Exempt
-        },
+        path: Path::new(ROOT),
+        line: FIRST_LINE,
+        severity: exemption.map_or(Severity::Review, |_| Severity::Exempt),
+        // Explain why an existing decision no longer satisfies the reminder.
         cause: if unmet && previous.is_some() {
+            // Keep the previous reason out of the active exemption field.
             format!(
                 "{} The rule changed since its exemption was recorded.",
                 rule.title
             )
         } else {
+            // The catalog title suffices for a new or confirmed rule.
             rule.title.into()
         },
         remedy: rule.requirements,
@@ -155,35 +171,46 @@ pub(crate) fn run_review_workflow(args: ReviewWorkflowArgs) -> io::Result<bool> 
     Ok(unmet)
 }
 
+// boring:reason[50] Transfer the selected path into the persisted record.
 pub(crate) fn run_exempt(args: ExemptArgs) -> io::Result<bool> {
-    if !args.scope.repository && args.scope.directory.is_none() && args.scope.file.is_none() {
-        return Err(io::Error::other(
-            "Select --repository, --directory or --file explicitly.",
-        ));
-    }
-    let root = Worktree::root()?;
+    const EXPLICIT: &str = "Select --repository, --directory or --file explicitly.";
+    let scope = args
+        .scope
+        .into_scope()
+        .ok_or_else(|| io::Error::other(EXPLICIT))?;
     let rule = select_rule(args.number)?;
-    let scope = args.scope.into_scope();
-    record_exemption(&root, rule, scope, args.reason, args.fingerprint.as_deref())?;
+    let root = Worktree::root()?;
+    record_exemption(
+        &root,
+        rule,
+        scope,
+        &args.reason,
+        args.fingerprint.as_deref(),
+    )?;
     Ok(false)
 }
 
+// boring:reason[50] Catalog filtering consumes the selected command-line path.
 pub(crate) fn list_rules(args: ListRulesArgs) -> io::Result<bool> {
+    const INVALID: &str = "Use a normalized repository-relative scope path.";
+    const FILE_HINT: &str = "use --file";
+    const NO_PIN: &str = "-";
+    // JSON flattens the public rule fields alongside the selected scope’s digest.
     #[derive(Serialize)]
     struct ListedRule<'a> {
         #[serde(flatten)]
         rule: &'a Rule,
         fingerprint: Option<String>,
     }
-    let catalog =
-        !args.scope.repository && args.scope.directory.is_none() && args.scope.file.is_none();
-    let scope = args.scope.into_scope();
+    let selected = args.scope.into_scope();
+    let catalog = selected.is_none();
+    let scope = selected.unwrap_or(ExemptionScope::Repository);
+    // Do not advertise fingerprints for ambiguous path spellings.
     if !scope.validate(ExemptionPolicy::SourceScoped) {
-        return Err(io::Error::other(
-            "Use a normalized repository-relative scope path.",
-        ));
+        // The caller needs the normalized spelling to reproduce this scope.
+        return Err(io::Error::other(INVALID));
     }
-    let rules: Vec<_> = RULES
+    let rules = RULES
         .iter()
         .filter(|rule| catalog || scope.validate(rule.policy))
         .map(|rule| ListedRule {
@@ -191,48 +218,68 @@ pub(crate) fn list_rules(args: ListRulesArgs) -> io::Result<bool> {
             fingerprint: scope
                 .validate(rule.policy)
                 .then(|| rule.fingerprint(&scope)),
-        })
-        .collect();
+        });
     let mut output = io::stdout().lock();
+    // Keep machine output free of presentation hints.
     match args.format {
+        // Stream the bounded catalog directly into one JSON array.
         Format::Json => {
-            serde_json::to_writer(&mut output, &rules)?;
+            // The iterator is consumed exactly once by serde.
+            serde::Serializer::collect_seq(&mut serde_json::Serializer::new(&mut output), rules)?;
             writeln!(output)?;
         }
+        // Include scope guidance for rules without a repository fingerprint.
         Format::Human => {
-            for item in rules {
+            // Write each rule and its full instructions before advancing.
+            for ListedRule { rule, fingerprint } in rules {
+                // boring:reason[25] Each row has its own scope policy and may require a file selector.
+                let fallback = match rule.policy {
+                    // Advertise the necessary selector.
+                    ExemptionPolicy::FileOnly => FILE_HINT,
+                    // No supported pin for this catalog view.
+                    _ => NO_PIN,
+                };
                 writeln!(
                     output,
                     "{}  {}  {}  {}",
-                    item.rule.number,
-                    item.rule.title,
-                    item.rule.policy.label(),
-                    item.fingerprint
-                        .as_deref()
-                        .unwrap_or(match item.rule.policy {
-                            ExemptionPolicy::FileOnly => "use --file",
-                            _ => "-",
-                        })
+                    rule.number,
+                    rule.title,
+                    rule.policy.label(),
+                    fingerprint.as_deref().unwrap_or(fallback)
                 )?;
-                writeln!(output, "    {}", item.rule.requirements)?;
+                writeln!(output, "    {}", rule.requirements)?;
             }
         }
     }
     Ok(false)
+    // boring:reason[51] Keep stdout locked across all rows and the terminating newline to prevent interleaving.
 }
 
 pub(crate) fn render_source(
+    // boring:reason[50] The output format is a Copy enum.
     format: Format,
+    // boring:reason[50] Move owned diagnostic messages into the final report without duplicating their text.
     findings: Vec<Diagnostic<'_>>,
     base: &Path,
+    // boring:reason[50] The optional repository reference is Copy.
     root: Option<&Path>,
 ) -> io::Result<bool> {
     let records = root.map(read_exemptions).transpose()?.unwrap_or_default();
-    render_findings(format, findings, base, root, &records, &[], None)
+    render_findings(
+        |rows, rules| render_with_rules(io::stdout().lock(), format, rows, rules),
+        findings,
+        base,
+        root,
+        &records,
+        &[],
+        None,
+    )
 }
 
 pub(crate) fn render_worktree_check(
+    // boring:reason[50] The output format is a Copy enum.
     format: Format,
+    // boring:reason[50] Move owned diagnostic messages into the final report without duplicating their text.
     findings: Vec<Diagnostic<'_>>,
     root: &Path,
     numbers: &[u16],
@@ -240,7 +287,7 @@ pub(crate) fn render_worktree_check(
 ) -> io::Result<bool> {
     let records = read_exemptions(root)?;
     render_findings(
-        format,
+        |rows, rules| render_with_rules(io::stdout().lock(), format, rows, rules),
         findings,
         root,
         Some(root),
@@ -251,132 +298,147 @@ pub(crate) fn render_worktree_check(
 }
 
 pub(crate) fn render_staged(
+    // boring:reason[50] The output format is a Copy enum.
     format: Format,
+    // boring:reason[50] Move owned diagnostic messages into the final report without duplicating their text.
     findings: Vec<Diagnostic<'_>>,
     root: &Path,
-    index: &StagedFiles,
+    // boring:reason[50] The reader consumes one index lookup against the caller’s selected snapshot.
+    read: impl FnOnce(&Path) -> io::Result<Option<Vec<u8>>>,
     numbers: &[u16],
 ) -> io::Result<bool> {
-    let records = index
-        .read_regular_file(root, Path::new("boring.lock"))?
+    let records = read(Path::new(LOCK_FILE))?
         .as_deref()
         .map(parse_exemptions)
         .transpose()?
         .unwrap_or_default();
-    render_findings(format, findings, root, Some(root), &records, numbers, None)
+    render_findings(
+        |rows, rules| render_with_rules(io::stdout().lock(), format, rows, rules),
+        findings,
+        root,
+        Some(root),
+        &records,
+        numbers,
+        None,
+    )
 }
 
 fn render_findings(
-    format: Format,
+    // boring:reason[50] Emit one complete report only after every approval has been checked.
+    emit: impl FnOnce(&[Diagnostic<'_>], &[u16]) -> io::Result<()>,
+    // boring:reason[50] Move owned diagnostic messages into the final report without duplicating their text.
     findings: Vec<Diagnostic<'_>>,
     base: &Path,
+    // boring:reason[50] The optional repository reference is Copy.
     root: Option<&Path>,
     records: &[Exemption],
     numbers: &[u16],
+    // boring:reason[50] The optional database review borrows the evidence and is Copy.
     database_tests: Option<&rust::DatabaseTestReview>,
 ) -> io::Result<bool> {
-    // Hash each lock entry once, independent of the number of diagnostics.
-    let active: Vec<_> = records
-        .iter()
-        .filter(|entry| {
-            by_number(entry.number).is_some_and(|rule| {
-                entry.scope.validate(rule.policy)
-                    && entry.fingerprint == rule.fingerprint(&entry.scope)
-                    && entry.eligible(database_tests)
-            })
+    // boring:reason[26] Iterator partition returns the current and expired halves of one snapshot.
+    // boring:reason[24] Index borrowed approvals once per check to avoid hashing every record for every finding.
+    let (mut active, expired): (Vec<_>, Vec<_>) = records.iter().partition(|entry| {
+        // Retired rules and unsupported scopes always require a separate decision.
+        by_number(entry.number).is_some_and(|rule| {
+            // Only an exact digest on a still-valid scope authorizes suppression.
+            entry.scope.validate(rule.policy) && entry.fingerprint == rule.fingerprint(&entry.scope)
         })
-        .collect();
+    });
+    active.retain(|entry| entry.eligible(database_tests));
+    // boring:reason[24] The renderer needs the full diagnostic slice including unsuppressible stale records.
     let findings: Vec<_> = findings
         .into_iter()
         .map(|finding| apply_exemption(finding, &active, base, root))
+        .chain(stale::diagnostics(&expired))
         .collect();
-    render_with_rules(io::stdout().lock(), format, &findings, numbers)?;
+    let reported = {
+        // boring:reason[24] Deduplicate selected and stale rule numbers for one summary row per rule.
+        let mut reported = numbers.to_vec();
+        reported.extend(expired.iter().map(|r| r.number));
+        reported.sort_unstable();
+        reported.dedup();
+        reported
+        // boring:reason[51] Only the merge and in-place ordering need mutable access to rule numbers.
+    };
+    emit(&findings, &reported)?;
     Ok(findings
         .iter()
         .any(|finding| !matches!(finding.severity, Severity::Exempt)))
-}
-
-fn apply_exemption<'a>(
-    mut finding: Diagnostic<'a>,
-    active: &[&'a Exemption],
-    base: &Path,
-    root: Option<&Path>,
-) -> Diagnostic<'a> {
-    let Some(root) = root else { return finding };
-    let Some(rule) = by_code(finding.rule) else {
-        return finding;
-    };
-    let path = base.join(finding.path);
-    let Ok(relative) = path.strip_prefix(root) else {
-        return finding;
-    };
-    if !(is_repo_path(relative) || (base == root && finding.path == Path::new("."))) {
-        return finding;
-    }
-    let exemption = active
-        .iter()
-        .filter(|entry| entry.number == rule.number)
-        .filter_map(|entry| entry.scope.rank(relative).map(|rank| (rank, entry)))
-        .max_by_key(|(rank, _)| *rank);
-    if let Some((_, entry)) = exemption {
-        finding.severity = Severity::Exempt;
-        finding.exemption_reason = Some(&entry.reason);
-    }
-    finding
+    // boring:reason[51] The active set is filtered against database evidence after splitting out expired approvals.
 }
 
 fn validate(record: &Exemption) -> io::Result<()> {
+    const BLANK: &str = "boring.lock requires a reason containing a visible letter or number";
+    const INVALID: &str =
+        "boring.lock requires a positive rule number, normalized scope and SHA-256 fingerprint";
+    const HEX_LENGTH: usize = 64;
+    const INVALID_NUMBER: u16 = 0;
+    const FILLERS: &[char] = &['\u{115f}', '\u{1160}', '\u{3164}', '\u{ffa0}'];
     let visible_reason = record.reason.chars().any(|character| {
         // Unicode classifies Hangul fillers as letters although they render blank.
-        character.is_alphanumeric()
-            && !matches!(character, '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{ffa0}')
+        character.is_alphanumeric() && !FILLERS.contains(&character)
     });
+    // Require a readable explanation even for obsolete and migrated records.
     if !visible_reason {
-        return Err(io::Error::other(
-            "boring.lock requires a reason containing a visible letter or number",
-        ));
+        // Distinguish a missing explanation from a malformed identity.
+        return Err(io::Error::other(BLANK));
     }
-    if record.number == 0
+    let digest = &record.fingerprint;
+    // Unsupported rules must still parse so the review can show how to remove them.
+    if record.number == INVALID_NUMBER
         || !record.scope.validate(ExemptionPolicy::SourceScoped)
-        || record.fingerprint.len() != 64
-        || !record
-            .fingerprint
+        || digest.len() != HEX_LENGTH
+        || !digest
             .bytes()
-            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
     {
-        return Err(io::Error::other(
-            "boring.lock requires a positive rule number, normalized scope and SHA-256 fingerprint",
-        ));
+        // Never normalize a malformed path or digest into an accepted decision.
+        return Err(io::Error::other(INVALID));
     }
     Ok(())
 }
 
+const LOCK_FILE: &str = "boring.lock";
+const WRITER_LOCK: &str = "boring-review-workflow.lock";
+const ORIGINAL_REVIEWER: u16 = 1;
+
+// boring:reason[50] Move the old reason and saved digest into the converted record without duplicating either.
 fn migrate(record: OldExemption) -> io::Result<Exemption> {
-    let Some((_, old, number, new)) = LEGACY.iter().find(|(id, ..)| *id == record.rule) else {
-        return Err(io::Error::other(
-            "Unknown v0.2.x workflow rule in boring.lock",
-        ));
+    const UNKNOWN: &str = "Unknown v0.2.x workflow rule in boring.lock";
+    const MISSING: &str = "Missing v0.2.1 workflow rule fingerprint in boring.lock";
+    // Never resolve a retired alias against the live catalog.
+    let Some(legacy) = LEGACY.iter().find(|entry| entry.alias == record.rule) else {
+        // The numeric identity cannot be inferred for an unpublished alias.
+        return Err(io::Error::other(UNKNOWN));
     };
-    let fingerprint = match record.fingerprint {
-        Some(saved) if &saved == old => (*new).into(),
-        Some(saved) => saved,
-        None if *number == 1 => (*new).into(),
-        None => {
-            return Err(io::Error::other(
-                "Missing v0.2.1 workflow rule fingerprint in boring.lock",
-            ));
-        }
+    let saved = record
+        .fingerprint
+        .or_else(|| {
+            // Only the first reviewer format predates stored fingerprints.
+            (legacy.number == ORIGINAL_REVIEWER).then(|| legacy.old.to_owned())
+        })
+        .ok_or_else(|| io::Error::other(MISSING))?;
+    // Preserve unknown fingerprints for later stale reporting.
+    let fingerprint = if saved == legacy.old {
+        // Use the conversion frozen at publication without silently approving today's rule.
+        legacy.migrated.into()
+    } else {
+        // A different prior digest cannot claim the known legacy version.
+        saved
     };
     Ok(Exemption {
-        number: *number,
+        number: legacy.number,
         scope: ExemptionScope::Repository,
         fingerprint,
+        inputs: Default::default(),
         reason: record.reason,
     })
 }
 
 pub(crate) fn repository_exempt(root: &Path, rule: &Rule) -> io::Result<bool> {
     Ok(read_exemptions(root)?.iter().any(|entry| {
+        // A local scope cannot authorize a repository-wide action.
         entry.number == rule.number
             && entry.scope == ExemptionScope::Repository
             && entry.fingerprint == rule.fingerprint(&entry.scope)
@@ -384,33 +446,73 @@ pub(crate) fn repository_exempt(root: &Path, rule: &Rule) -> io::Result<bool> {
 }
 
 fn read_exemptions(root: &Path) -> io::Result<Vec<Exemption>> {
-    let path = root.join("boring.lock");
-    match fs::symlink_metadata(&path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Ok(metadata) if metadata.is_file() => {}
-        Ok(_) => return Err(io::Error::other("boring.lock must be a regular file")),
-        Err(error) => return Err(error),
+    const NON_FILE: &str = "boring.lock must be a regular file";
+    let path = root.join(LOCK_FILE);
+    // Only absence means a new repository. Never read through a symbolic link.
+    let metadata = match fs::symlink_metadata(&path) {
+        // Check the directory entry before opening the reader.
+        Ok(metadata) => metadata,
+        // Preserve permission and other metadata errors.
+        Err(error) => {
+            // A user may not have recorded any approvals yet.
+            if error.kind() == io::ErrorKind::NotFound {
+                // No allocation is needed until the first record is added.
+                return Ok(Default::default());
+            }
+            return Err(error);
+        }
+    };
+    // Reject directories, symlinks and device files before reading.
+    if !metadata.is_file() {
+        // A lock is always a repository-owned regular file.
+        return Err(io::Error::other(NON_FILE));
     }
-    parse_exemptions(BufReader::new(File::open(&path)?))
+    parse_exemptions(BufReader::new(File::open(path)?))
 }
 
+/// Borrow all components so duplicate detection needs no path or reason copies.
+#[derive(Eq, PartialEq, Ord, PartialOrd)]
+struct DecisionKey<'a> {
+    number: u16,
+    kind: &'static str,
+    path: &'a Path,
+}
+
+// boring:reason[50] The parser consumes a reader or borrowed index slice exactly once.
 fn parse_exemptions(input: impl io::Read) -> io::Result<Vec<Exemption>> {
+    const DUPLICATE: &str = "boring.lock repeats a rule and scope";
+    // Decode one homogeneous format before validating the complete snapshot.
     let records = match serde_json::from_reader(input)? {
+        // Current locks already contain scoped records.
         ExemptionFile::Records(records) => records,
+        // boring:reason[24] Retain all migrated records for validation and preserve their serialized order.
         ExemptionFile::OldRecords(records) => records
             .into_iter()
             .map(migrate)
             .collect::<io::Result<_>>()?,
+        // boring:reason[24] Normalize the original one-record format into the same owned result as array files.
         ExemptionFile::Single(record) => vec![migrate(record)?],
     };
-    for (index, record) in records.iter().enumerate() {
-        validate(record)?;
-        if records[..index]
-            .iter()
-            .any(|earlier| earlier.number == record.number && earlier.scope == record.scope)
-        {
-            return Err(io::Error::other("boring.lock repeats a rule and scope"));
-        }
+    {
+        // boring:reason[24] One borrowed key per record detects even nonadjacent duplicates in O(n log n) time.
+        let mut seen = BTreeSet::new();
+        records.iter().try_for_each(|record| {
+            // Check normalized paths before comparing their components.
+            validate(record)?;
+            let scope = record.scope.parts();
+            let key = DecisionKey {
+                number: record.number,
+                kind: scope.kind,
+                path: scope.path,
+            };
+            // Ambiguous approvals must not depend on which row was listed first.
+            if !seen.insert(key) {
+                // Reject even identical explanations for a repeated identity.
+                return Err(io::Error::other(DUPLICATE));
+            }
+            Ok(())
+        })?;
+        // boring:reason[51] The duplicate index must span all rows but can be dropped before transferring the records.
     }
     Ok(records)
 }
@@ -418,76 +520,176 @@ fn parse_exemptions(input: impl io::Read) -> io::Result<Vec<Exemption>> {
 fn record_exemption(
     root: &Path,
     rule: &Rule,
+    // boring:reason[50] The persisted record takes ownership of the selected path.
     scope: ExemptionScope,
-    reason: String,
+    reason: &str,
+    // boring:reason[50] Copy the optional borrowed pin into the guarded update without allocating a digest.
     expected: Option<&str>,
 ) -> io::Result<Vec<Exemption>> {
+    const FORBIDDEN: &str = "This rule does not allow exemptions.";
+    const FILE_REQUIRED: &str =
+        "This rule requires --file with a normalized repository-relative path.";
+    const INVALID_SCOPE: &str =
+        "This rule requires a repository exemption, or the scope path is not normalized.";
+    const MISSING_TEST: &str = "Only an existing test with unverified wiring can be exempted. Use the file path reported by check.";
+    // Reject unsupported scopes before touching Git or the lock.
     if !scope.validate(rule.policy) {
-        if rule.policy == ExemptionPolicy::Unavailable {
-            return Err(io::Error::other("This rule does not allow exemptions."));
-        }
-        if rule.policy == ExemptionPolicy::FileOnly {
-            return Err(io::Error::other(
-                "This rule requires --file with a normalized repository-relative path.",
-            ));
-        }
-        return Err(io::Error::other(
-            "This rule requires a repository exemption, or the scope path is not normalized.",
-        ));
+        // Tell the caller which policy prevented this write.
+        let message = match rule.policy {
+            // The rule has no override mechanism.
+            ExemptionPolicy::Unavailable => FORBIDDEN,
+            // Only the precise diagnostic owner can be approved.
+            ExemptionPolicy::FileOnly => FILE_REQUIRED,
+            // Either the scope kind or the path failed normalization.
+            _ => INVALID_SCOPE,
+        };
+        return Err(io::Error::other(message));
     }
     let fingerprint = rule.fingerprint(&scope);
-    if expected.is_some_and(|value| value != fingerprint) {
-        return Err(io::Error::other(
-            "Fingerprint changed; use boring-linter rules to review the current requirement and scope.",
-        ));
-    }
     let record = Exemption {
         number: rule.number,
         scope,
         fingerprint,
+        inputs: stale::snapshot(rule.number),
         reason: reason.trim().into(),
     };
     validate(&record)?;
+    // Database tests require evidence at the actual diagnostic owner.
     if rust::DATABASE_TEST_RULES.contains(&rule.number) {
-        let worktree = Worktree::discover_at(root.to_owned(), None)?;
-        let review = rust::check_database_tests(&worktree, false, &[rule.number])?;
+        // Apply the same project exclusions as the worktree check.
+        let config = crate::check_config::load(root, None, false)?;
+        let skip = &config.skip_directories;
+        let worktree = Worktree::discover_outside(root.to_owned(), None, skip)?;
+        let review = rust::DatabaseTestReview::inspect(&worktree, false, &[rule.number], skip)?;
+        // Only unresolved wiring for a present test can be waived.
         if !record.eligible(Some(&review)) {
-            return Err(io::Error::other(
-                "Only an existing test with unverified wiring can be exempted. Use the file path reported by check.",
-            ));
+            // Missing tests remain obligations.
+            return Err(io::Error::other(MISSING_TEST));
         }
     }
-    // Serialize writers in Git metadata before replacing the repository lock atomically.
+    // Keep the writer guard through atomic replacement, including the fresh read.
     let guard = OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(false)
-        .open(Worktree::git_dir(root)?.join("boring-review-workflow.lock"))?;
+        .open(Worktree::git_dir(root)?.join(WRITER_LOCK))?;
     guard.lock()?;
-    let mut records = read_exemptions(root)?;
-    if let Some(existing) = records
-        .iter_mut()
-        .find(|entry| entry.number == record.number && entry.scope == record.scope)
-    {
-        if existing.fingerprint == record.fingerprint {
-            if existing.reason == record.reason {
-                return Ok(records);
-            }
-            return Err(io::Error::new(
-                io::ErrorKind::AlreadyExists,
-                "boring.lock already has a different reason for this rule and scope; remove that exemption first",
-            ));
+    let records = {
+        // Another writer may have updated the decision while this process waited.
+        let mut records = read_exemptions(root)?;
+        // Repeating an identical command must not change the file or its timestamps.
+        if !merge_decision(&mut records, record, expected)? {
+            // Return the authoritative snapshot without serializing it again.
+            return Ok(records);
         }
-        *existing = record;
-    } else {
-        records.push(record);
-    }
-    let mut pending = NamedTempFile::new_in(root)?;
-    serde_json::to_writer_pretty(&mut pending, &records)?;
-    writeln!(pending)?;
+        records
+        // boring:reason[51] Only the guarded merge modifies the newly read snapshot.
+    };
+    let pending = {
+        // A temporary file in the same directory makes the final rename atomic.
+        let mut pending = NamedTempFile::new_in(root)?;
+        serde_json::to_writer_pretty(&mut pending, &records)?;
+        writeln!(pending)?;
+        pending
+        // boring:reason[51] The JSON encoder and final newline are the only writers.
+    };
     pending.as_file().sync_all()?;
     pending
-        .persist(root.join("boring.lock"))
+        .persist(root.join(LOCK_FILE))
         .map_err(|error| error.error)?;
     Ok(records)
 }
+
+fn merge_decision(
+    records: &mut Vec<Exemption>,
+    // boring:reason[50] Transfer the checked evidence and reason directly into the chosen record.
+    record: Exemption,
+    // boring:reason[50] The optional borrowed pin is Copy and must match the record before any mutation.
+    expected: Option<&str>,
+) -> io::Result<bool> {
+    const CONFLICT: &str = "boring.lock already has a different reason for this rule and scope; remove that exemption first";
+    const PIN_CHANGED: &str =
+        "Fingerprint changed; use boring-linter rules to review the current requirement and scope.";
+    // A supplied pin applies to initial writes as well as renewals.
+    if expected.is_some_and(|value| value != record.fingerprint) {
+        // Recompute the pin for the exact scope before retrying.
+        return Err(io::Error::other(PIN_CHANGED));
+    }
+    // A new scope cannot replace a different approval, even for the same rule.
+    let Some(existing) = records
+        .iter_mut()
+        .find(|entry| entry.number == record.number && entry.scope == record.scope)
+    else {
+        // This is a first decision and no previous pin is required.
+        records.push(record);
+        return Ok(true);
+    };
+    // A current approval is immutable until explicitly removed.
+    if existing.fingerprint == record.fingerprint {
+        // Only an identical reason can make a repeated write idempotent.
+        return (existing.reason == record.reason)
+            .then_some(false)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::AlreadyExists, CONFLICT));
+    }
+    // Reconfirm an expired decision only with a validated current fingerprint.
+    if expected.is_none() {
+        // Provide the scope-specific pin without applying it on the caller's behalf.
+        return Err(io::Error::other(format!(
+            "Stale exemption. Review boring rules and supply --fingerprint {} with an explicit --reason for this scope.",
+            record.fingerprint
+        )));
+    }
+    *existing = record;
+    Ok(true)
+}
+
+#[cfg(test)]
+mod test_support_for_exemption;
+
+#[cfg(test)]
+mod tests_for_merge_decision;
+
+#[cfg(test)]
+mod tests_for_parse_exemptions;
+
+#[cfg(test)]
+mod tests_for_migrate;
+
+#[cfg(test)]
+mod tests_for_validate;
+
+#[cfg(test)]
+mod tests_for_read_exemptions;
+
+#[cfg(test)]
+mod tests_for_into_scope;
+
+#[cfg(test)]
+mod tests_for_select_rule;
+
+#[cfg(test)]
+mod tests_for_run_review_workflow;
+
+#[cfg(test)]
+mod tests_for_run_exempt;
+
+#[cfg(test)]
+mod tests_for_list_rules;
+
+#[cfg(test)]
+mod tests_for_repository_exempt;
+
+#[cfg(test)]
+mod tests_for_record_exemption;
+
+#[cfg(test)]
+mod tests_for_render_staged;
+
+#[cfg(test)]
+mod tests_for_render_worktree_check;
+
+#[cfg(test)]
+mod tests_for_render_findings;
+
+#[cfg(test)]
+mod tests_for_render_source;

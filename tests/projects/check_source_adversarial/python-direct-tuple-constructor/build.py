@@ -8,3 +8,9 @@ def build(items, custom):
     custom.list(items)
     custom.tuple(items)
     return builtins.tuple(queue)
+
+class vendor:
+    tuple = dict
+
+def pair(value: builtins.tuple[int, str], custom: vendor.tuple[int, str]):
+    return value

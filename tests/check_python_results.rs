@@ -1,13 +1,21 @@
-mod test_support_for_cli;
+pub mod cli;
 
+use cli::Fixture;
 use serde_json::Value;
-use test_support_for_cli::Fixture;
+
+const CASE_ACCEPT_VARIABLE_LENGTH_AND_NAMED_PYTHON_RESULTS: &str =
+    "accept-variable-length-and-named-python-results";
+const CASE_REVIEW_PYTHON_CLASS_METHOD_RESULT_SIGNATURES: &str =
+    "review-python-class-method-result-signatures";
+const CASE_REVIEW_PYTHON_FIXED_TUPLE_RETURN_ANNOTATIONS: &str =
+    "review-python-fixed-tuple-return-annotations";
+const RESULTS_PY: &str = "results.py";
 
 #[test]
 fn reviews_sync_and_async_fixed_tuple_annotations() {
-    let fixture = Fixture::from_project("review-python-fixed-tuple-return-annotations");
-    fixture.use_crlf("results.py");
-    let output = fixture.run("check-python-results", &["--format", "json"]);
+    let fixture = Fixture::from_project(CASE_REVIEW_PYTHON_FIXED_TUPLE_RETURN_ANNOTATIONS);
+    fixture.use_crlf(RESULTS_PY);
+    let output = fixture.run(cli::CHECK_PYTHON_RESULTS, cli::JSON_OUTPUT);
     assert_eq!(output.status.code(), Some(1), "{:?}", output);
     let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(findings.len(), 2);
@@ -22,23 +30,20 @@ fn reviews_sync_and_async_fixed_tuple_annotations() {
 
 #[test]
 fn accepts_variadic_tuples_and_named_types() {
-    let fixture = Fixture::from_project("accept-variable-length-and-named-python-results");
-    let output = fixture.run("check-python-results", &["--format", "json"]);
+    let fixture = Fixture::from_project(CASE_ACCEPT_VARIABLE_LENGTH_AND_NAMED_PYTHON_RESULTS);
+    let output = fixture.run(cli::CHECK_PYTHON_RESULTS, cli::JSON_OUTPUT);
     assert_eq!(output.status.code(), Some(0), "{:?}", output);
     assert_eq!(output.stdout, b"[]\n");
 }
 
 #[test]
 fn reviews_class_methods_without_treating_nested_functions_as_api() {
-    let fixture = Fixture::from_project("review-python-class-method-result-signatures");
-    let output = fixture.run("check-python-results", &["--format", "json"]);
+    let fixture = Fixture::from_project(CASE_REVIEW_PYTHON_CLASS_METHOD_RESULT_SIGNATURES);
+    let output = fixture.run(cli::CHECK_PYTHON_RESULTS, cli::JSON_OUTPUT);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
-    let lines: Vec<_> = findings
-        .iter()
-        .map(|item| item["line"].as_u64().unwrap())
-        .collect();
-    assert_eq!(lines, [4, 6, 9]);
+    const EXPECTED_LINES: &[u64] = &[4, 6, 9];
+    cli::assert_lines(&findings, EXPECTED_LINES);
     assert!(
         findings[2]["cause"]
             .as_str()

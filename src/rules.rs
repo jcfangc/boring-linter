@@ -1,82 +1,10 @@
-use std::path::{Component, Path, PathBuf};
-
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
+use std::path::Path;
+mod scope;
+pub(crate) use scope::{ExemptionPolicy, ExemptionScope, ScopeParts, is_repo_path};
 
-#[derive(Clone, Copy, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum ExemptionPolicy {
-    RepositoryOnly,
-    FileOnly,
-    Unavailable,
-    SourceScoped,
-}
-
-impl ExemptionPolicy {
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::RepositoryOnly => "repository_only",
-            Self::FileOnly => "file_only",
-            Self::Unavailable => "unavailable",
-            Self::SourceScoped => "source_scoped",
-        }
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(
-    tag = "kind",
-    content = "path",
-    rename_all = "snake_case",
-    deny_unknown_fields
-)]
-pub(crate) enum ExemptionScope {
-    Repository,
-    Directory(PathBuf),
-    File(PathBuf),
-}
-
-impl ExemptionScope {
-    pub(crate) fn parts(&self) -> (&'static str, &Path) {
-        match self {
-            Self::Repository => ("repository", Path::new("")),
-            Self::Directory(path) => ("directory", path),
-            Self::File(path) => ("file", path),
-        }
-    }
-
-    pub(crate) fn validate(&self, policy: ExemptionPolicy) -> bool {
-        match policy {
-            ExemptionPolicy::Unavailable => false,
-            ExemptionPolicy::RepositoryOnly => matches!(self, Self::Repository),
-            ExemptionPolicy::FileOnly => matches!(self, Self::File(path) if is_repo_path(path)),
-            ExemptionPolicy::SourceScoped => {
-                matches!(self, Self::Repository) || is_repo_path(self.parts().1)
-            }
-        }
-    }
-
-    pub(crate) fn rank(&self, path: &Path) -> Option<(u8, usize)> {
-        match self {
-            Self::Repository => Some((0, 0)),
-            Self::Directory(directory) if path.starts_with(directory) && path != directory => {
-                Some((1, directory.components().count()))
-            }
-            Self::File(file) if path == file => Some((2, 0)),
-            _ => None,
-        }
-    }
-}
-
-pub(crate) fn is_repo_path(path: &Path) -> bool {
-    !path.as_os_str().is_empty()
-        && path.to_str().is_some()
-        && path
-            .components()
-            .all(|part| matches!(part, Component::Normal(_)))
-        && path.as_os_str() == path.components().collect::<PathBuf>().as_os_str()
-}
-
+// The catalog exposes policy and instructions while keeping runtime dispatch internal.
 #[derive(Serialize)]
 pub(crate) struct Rule {
     pub(crate) number: u16,
@@ -95,17 +23,19 @@ pub(crate) struct Rule {
 
 impl Rule {
     pub(crate) fn fingerprint(&self, scope: &ExemptionScope) -> String {
-        let (kind, path) = scope.parts();
-        fingerprint([self.digest, kind, path.to_str().unwrap_or("")])
+        let ScopeParts { kind, path } = scope.parts();
+        fingerprint([self.digest, kind, path.to_str().unwrap_or_default()])
     }
 }
 
-fn fingerprint<'a>(parts: impl IntoIterator<Item = &'a str>) -> String {
-    let mut hash = Sha256::new();
-    for part in parts {
-        hash.update((part.len() as u64).to_be_bytes());
-        hash.update(part.as_bytes());
-    }
+// boring:reason[50] Consume the iterator once so streamed lock inputs need no temporary collection.
+pub(crate) fn fingerprint<'a>(parts: impl IntoIterator<Item = &'a str>) -> String {
+    // Lengths count UTF-8 bytes and preserve empty fields in the lock format.
+    let hash = parts.into_iter().fold(Sha256::new(), |hash, part| {
+        // Prefix each input with its fixed-width length before feeding the payload.
+        hash.chain_update((part.len() as u64).to_be_bytes())
+            .chain_update(part.as_bytes())
+    });
     format!("{:x}", hash.finalize())
 }
 
@@ -121,6 +51,7 @@ pub(crate) fn by_code(code: &str) -> Option<&'static Rule> {
 pub(crate) type Scan =
     for<'a> fn(&'a Path, &str) -> std::io::Result<Vec<boring_linter::Diagnostic<'a>>>;
 
+// Project-level ownership checks have different inputs from per-language scans.
 #[derive(Clone, Copy)]
 pub(crate) enum SourceLanguage {
     Rust,
@@ -129,6 +60,7 @@ pub(crate) enum SourceLanguage {
     Owner,
 }
 
+// A rule may share a scan with other findings in the same group.
 #[derive(Clone, Copy)]
 pub(crate) struct SourceCheck {
     pub(crate) group: &'static str,
@@ -136,6 +68,12 @@ pub(crate) struct SourceCheck {
     pub(crate) by_default: bool,
     pub(crate) rust: Option<Scan>,
     pub(crate) python: Option<Scan>,
+}
+
+// The build script emits one sorted slice of named evidence per rule.
+pub(crate) struct RuleInput {
+    pub(crate) name: &'static str,
+    pub(crate) value: &'static str,
 }
 
 include!(concat!(env!("OUT_DIR"), "/rule_digests.rs"));
@@ -179,23 +117,39 @@ mod catalog {
 pub(crate) use catalog::RULES;
 
 // Frozen conversion from published alias-based lock formats.
-pub(crate) const LEGACY: &[(&str, &str, u16, &str)] = &[
-    (
-        "REVIEWER_REQUIREMENTS",
-        "117c943521a5b69090b66031da14469497b2032377bb0b4a65f068f31dd544d5",
-        1,
-        "ac2123a752c68cf7f2f5bffe75a350f0dd3345c6adaab66072da1f832df8a602",
-    ),
-    (
-        "COMMIT_REVIEW_REQUIREMENTS",
-        "cc9d9d395c42e5a8a1cc10bb17a8e26720a751d915161edd2b3a5e5279396f03",
-        3,
-        "4aa095e65ecb6280b817896c27142582f46ba8e525db565023e823df1581040d",
-    ),
-    (
-        "COMMIT_MESSAGE_REQUIREMENTS",
-        "a949e2df4f46caceb39aa53d3ccb4778f68b8e72020d128e26274df1bcedc5bb",
-        4,
-        "26d3f6676a06af8549decdd05cbf7ce61710c6503739c09819558e2de7402252",
-    ),
+pub(crate) struct LegacyRule {
+    pub(crate) alias: &'static str,
+    pub(crate) old: &'static str,
+    pub(crate) number: u16,
+    pub(crate) migrated: &'static str,
+}
+
+pub(crate) const LEGACY: &[LegacyRule] = &[
+    LegacyRule {
+        alias: "REVIEWER_REQUIREMENTS",
+        old: "117c943521a5b69090b66031da14469497b2032377bb0b4a65f068f31dd544d5",
+        number: 1,
+        migrated: "ac2123a752c68cf7f2f5bffe75a350f0dd3345c6adaab66072da1f832df8a602",
+    },
+    LegacyRule {
+        alias: "COMMIT_REVIEW_REQUIREMENTS",
+        old: "cc9d9d395c42e5a8a1cc10bb17a8e26720a751d915161edd2b3a5e5279396f03",
+        number: 3,
+        migrated: "4aa095e65ecb6280b817896c27142582f46ba8e525db565023e823df1581040d",
+    },
+    LegacyRule {
+        alias: "COMMIT_MESSAGE_REQUIREMENTS",
+        old: "a949e2df4f46caceb39aa53d3ccb4778f68b8e72020d128e26274df1bcedc5bb",
+        number: 4,
+        migrated: "26d3f6676a06af8549decdd05cbf7ce61710c6503739c09819558e2de7402252",
+    },
 ];
+
+#[cfg(test)]
+mod tests_for_by_code;
+#[cfg(test)]
+mod tests_for_by_number;
+#[cfg(test)]
+mod tests_for_fingerprint;
+#[cfg(test)]
+mod tests_for_rule_fingerprint;

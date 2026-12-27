@@ -7,11 +7,8 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Keep every frozen migration SQL file at its original tracked path with identical bytes. Append new migrations for subsequent changes. Use the local origin/main or main commit as the default freeze baseline, or select the exact main/PR base commit with --migration-base. Explain an intentional history transition with a scoped exemption.",
     policy: SourceScoped,
     sources: [
-        "src/funcs_for_check_cli.rs",
-        "src/git_worktree.rs",
+        "@snapshot",
         "src/git_worktree/migration_history.rs",
-        "src/git_worktree/staged.rs",
-        "src/main.rs",
     ],
     source_check: None,
 };

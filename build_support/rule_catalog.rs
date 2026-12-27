@@ -25,7 +25,6 @@ macro_rules! rule {
             policy: stringify!($policy),
             sources: &[$($source,)*],
             source_check: $check,
-            init: stringify!($($init)?),
         }
     };
 }

@@ -6,7 +6,8 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Use #[sqlx::test] on an async test with a database parameter such as pool: sqlx::PgPool. A zero-argument test does not request a database. Explain an alternative isolation strategy with boring:reason[96] above the test or a file or directory exemption.",
     policy: SourceScoped,
     sources: [
-        "src/funcs_for_check_cli.rs",
+        "src/consts.rs",
+        "@snapshot",
         "src/funcs_for_source_scan.rs",
         "src/general.rs",
         "src/general/funcs_for_reason_number.rs",

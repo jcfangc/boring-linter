@@ -1,11 +1,31 @@
+//! theme: ruff
+//! Batch Ruff invocations without changing the identity or location of a reported finding.
+use boring_linter::{Diagnostic, Severity};
+use serde::Deserialize;
 use std::collections::BTreeSet;
 use std::io;
 use std::num::NonZeroUsize;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
-use serde::Deserialize;
+const EMPTY_BATCH: usize = 0;
+const PATH_ARGUMENT_BUDGET: usize = 8 * 1024;
+const ARGUMENT_OVERHEAD: usize = 16;
+const HALVES: usize = 2;
+const SINGLE: usize = 1;
+const OUTPUT_FLAGS: &[&str] = &[
+    "--no-cache",
+    "--no-force-exclude",
+    "--output-format",
+    "json",
+    "--",
+];
+const CLEAN: i32 = 0;
+const REPORTED: i32 = 1;
+const SYNTAX: &str = "invalid-syntax";
+const DISAGREEMENT: &str = "Ruff exit status and JSON findings disagree.";
 
+// Preserve the file, one-based row and native message until the caller selects its policy.
 #[derive(Deserialize)]
 pub(crate) struct RuffFinding {
     pub(crate) filename: PathBuf,
@@ -14,6 +34,7 @@ pub(crate) struct RuffFinding {
     pub(crate) message: String,
 }
 
+// boring:reason[69] Ruff nests row under location, and deserializing NonZeroUsize rejects invalid zero-based reports.
 #[derive(Deserialize)]
 pub(crate) struct RuffLocation {
     pub(crate) row: NonZeroUsize,
@@ -24,42 +45,57 @@ pub(crate) fn run_ruff(
     files: &[PathBuf],
     mode: &[&str],
 ) -> io::Result<Vec<RuffFinding>> {
-    const PATH_ARGUMENT_BUDGET: usize = 8 * 1024;
+    // boring:reason[24] Buffer all findings until the last batch succeeds so failed scans never emit partial JSON.
     let mut results = Vec::new();
+    // boring:reason[24] Keep one normalized key per input across batches so repeated selectors cannot duplicate findings.
     let mut selected = BTreeSet::new();
+    // boring:reason[24] Reuse one argument buffer bounded by the byte budget or one oversized path.
     let mut batch = Vec::new();
-    let mut bytes = 0;
+    let mut bytes = EMPTY_BATCH;
+    // Preserve first occurrence order to make batch failures reproducible.
     for path in files {
+        // boring:reason[25] Duplicate selectors can occur on opposite sides of a batch boundary.
         if !selected.insert(ruff_path_key(path)?) {
+            // Only the first spelling is forwarded.
             continue;
         }
-        let cost = path.as_os_str().as_encoded_bytes().len() + 16;
+        let cost = path.as_os_str().as_encoded_bytes().len() + ARGUMENT_OVERHEAD;
+        // boring:reason[25] Flush before the next argument exceeds the budget, allowing a lone long path.
         if !batch.is_empty() && bytes + cost > PATH_ARGUMENT_BUDGET {
+            // A failed batch aborts the entire result before rendering.
             run_ruff_batch(executable, &batch, mode, &mut results)?;
             batch.clear();
-            bytes = 0;
+            bytes = EMPTY_BATCH;
         }
         batch.push(path.as_path());
         bytes += cost;
     }
     run_ruff_batch(executable, &batch, mode, &mut results)?;
     Ok(results)
+    // boring:reason[51] The final batch uses the same selection history, byte accounting and result buffer.
 }
 
-fn ruff_path_key(path: &Path) -> io::Result<PathBuf> {
-    // Ruff coalesces alternate spellings of the same path but reports symlinks separately.
+pub(crate) fn ruff_path_key(path: &Path) -> io::Result<PathBuf> {
+    // Ruff coalesces alternate spellings but keeps symlink names distinct.
     let absolute = std::path::absolute(path)?;
     let mut normalized = PathBuf::new();
+    // Fold lexical components without requiring the file to exist.
     for component in absolute.components() {
+        // boring:reason[25] Parent traversal removes a component while ordinary components extend the key.
         match component {
+            // Popping the filesystem root leaves it unchanged.
             Component::ParentDir => {
+                // Collapse only the previous lexical component.
                 normalized.pop();
             }
+            // A current-directory component cannot change identity.
             Component::CurDir => {}
+            // Preserve platform prefixes and root markers.
             _ => normalized.push(component.as_os_str()),
         }
     }
     Ok(normalized)
+    // boring:reason[51] A final parent component can still change the normalized path.
 }
 
 fn run_ruff_batch(
@@ -68,50 +104,121 @@ fn run_ruff_batch(
     mode: &[&str],
     findings: &mut Vec<RuffFinding>,
 ) -> io::Result<()> {
-    let output = Command::new(executable)
+    // Ruff with no positional files would scan the process working directory.
+    if files.is_empty() {
+        // Empty selections must not start the tool.
+        return Ok(());
+    }
+    let invocation = Command::new(executable)
         .args(mode)
-        .args([
-            "--no-cache",
-            "--no-force-exclude",
-            "--output-format",
-            "json",
-            "--",
-        ])
+        .args(OUTPUT_FLAGS)
         .args(files)
         .output();
-    let output = match output {
-        Ok(output) => output,
-        Err(error) if error.kind() == io::ErrorKind::ArgumentListTooLong && files.len() > 1 => {
-            let (first, second) = files.split_at(files.len() / 2);
-            run_ruff_batch(executable, first, mode, findings)?;
-            return run_ruff_batch(executable, second, mode, findings);
-        }
-        Err(error) => return Err(io::Error::other(format!("could not run Ruff: {error}"))),
-    };
-    if !matches!(output.status.code(), Some(0 | 1)) {
+    // Only the OS argument-size error can be repaired by splitting this batch.
+    if files.len() > SINGLE
+        && invocation
+            .as_ref()
+            .is_err_and(|error| error.kind() == io::ErrorKind::ArgumentListTooLong)
+    {
+        // boring:reason[26] split_at borrows two disjoint halves of the original path slice in order.
+        let (first, second) = files.split_at(files.len() / HALVES);
+        run_ruff_batch(executable, first, mode, findings)?;
+        return run_ruff_batch(executable, second, mode, findings);
+    }
+    let output =
+        invocation.map_err(|error| io::Error::other(format!("could not run Ruff: {error}")))?;
+    // Operational failures must preserve Ruff's stderr rather than attempting to parse a partial stream.
+    if !matches!(output.status.code(), Some(CLEAN | REPORTED)) {
+        // Keep the process status when the tool exits without a message.
         return Err(io::Error::other(format!(
             "Ruff failed ({}): {}",
             output.status,
             String::from_utf8_lossy(&output.stderr).trim_end()
         )));
     }
-    let results: Vec<RuffFinding> = serde_json::from_slice(&output.stdout)?;
-    if output.status.success() != results.is_empty() {
-        return Err(io::Error::other(
-            "Ruff exit status and JSON findings disagree.",
-        ));
+    findings.extend(decode(&output.stdout, output.status.success())?);
+    Ok(())
+}
+
+pub(crate) fn decode(stdout: &[u8], clean: bool) -> io::Result<Vec<RuffFinding>> {
+    let results: Vec<RuffFinding> = serde_json::from_slice(stdout)?;
+    // Exit zero requires an empty result, while exit one must contain evidence.
+    if clean != results.is_empty() {
+        // A contradictory report cannot prove success or a policy violation.
+        return Err(io::Error::other(DISAGREEMENT));
     }
-    if let Some(error) = results
-        .iter()
-        .find(|result| result.code == "invalid-syntax")
-    {
+    // A syntax failure prevents reliable checks even if other files produced valid diagnostics.
+    if let Some(error) = results.iter().find(|row| row.code == SYNTAX) {
+        // Include the actual failing path when several files share one command.
+        let location = &error.location;
         return Err(io::Error::other(format!(
             "{}:{}: {}",
             error.filename.display(),
-            error.location.row,
+            location.row,
             error.message
         )));
     }
-    findings.extend(results);
-    Ok(())
+    Ok(results)
 }
+
+// Keep the native code mapping and the suggested fix together.
+struct Policy {
+    rule: &'static str,
+    remedy: &'static str,
+}
+const SUBPROCESS: &str = "PLW1510";
+const RESOURCE: &str = "SIM115";
+const CHECK_STATUS: Policy = Policy {
+    rule: "PYTHON_SCRIPT_SUBPROCESS_CHECK",
+    remedy: "Use subprocess.run(..., check=True) so command failures raise an exception.",
+};
+const CLOSE_RESOURCE: Policy = Policy {
+    rule: "PYTHON_SCRIPT_RESOURCE_CONTEXT",
+    remedy: "Open the file with a context manager so exceptions still trigger cleanup.",
+};
+const ANNOTATIONS: Policy = Policy {
+    rule: "PYTHON_SCRIPT_ANNOTATIONS",
+    remedy: "Use explicit parameter and return annotations in engineering scripts.",
+};
+
+impl RuffFinding {
+    pub(crate) fn diagnostic(&self, current: &Path) -> Diagnostic<'_> {
+        // The script command selects two behavioral codes alongside its annotation checks.
+        let policy = match self.code.as_str() {
+            // PLW1510 checks subprocess failure propagation.
+            SUBPROCESS => &CHECK_STATUS,
+            // SIM115 checks explicit file lifetime management.
+            RESOURCE => &CLOSE_RESOURCE,
+            // The remaining selected codes concern signatures.
+            _ => &ANNOTATIONS,
+        };
+        let location = &self.location;
+        Diagnostic {
+            rule: policy.rule,
+            path: self
+                .filename
+                .strip_prefix(current)
+                .unwrap_or(&self.filename),
+            line: location.row.get(),
+            severity: Severity::Error,
+            cause: format!("Ruff {}: {}", self.code, self.message),
+            remedy: policy.remedy,
+            exemption_reason: None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests_for_decode;
+
+#[cfg(test)]
+mod tests_for_diagnostic;
+
+#[cfg(test)]
+mod tests_for_ruff_path_key;
+
+#[cfg(test)]
+mod tests_for_run_ruff;
+
+#[cfg(test)]
+mod tests_for_run_ruff_batch;

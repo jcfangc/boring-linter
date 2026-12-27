@@ -3,6 +3,7 @@
 import argparse
 import gzip
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -15,86 +16,211 @@ import tomllib
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import Final, IO
+
+# GitHub Actions environment and workflow dispatch.
+ENTRY: Final = "__main__"
+REPOSITORY: Final = "GITHUB_REPOSITORY"
+SHA: Final = "GITHUB_SHA"
+PUBLISHED_SHA: Final = "PUBLISHED_SOURCE_SHA"
+STEP_SUMMARY: Final = "GITHUB_STEP_SUMMARY"
+OUTPUT: Final = "GITHUB_OUTPUT"
+MAIN_REF: Final = "refs/heads/main"
+GITHUB_REF: Final = "GITHUB_REF"
+GH_TOKEN: Final = "GH_TOKEN"
+GITHUB_TOKEN: Final = "GITHUB_TOKEN"
+CHANNEL: Final = "channel"
+PIN: Final = "pin"
+RELEASE: Final = "release"
+MAIN_ONLY: Final = "publishing is only allowed from main"
+
+# Build and test the binary with the pinned Rust toolchain.
+CARGO: Final = "cargo"
+TOOLCHAIN: Final = "+1.92"
+BUILD: Final = "build"
+LOCKED: Final = "--locked"
+RELEASE_BUILD: Final = "--release"
+BINARY_SOURCE: Final = "target/release/boring-linter"
+BINARY: Final = "boring-linter"
+TEST: Final = "test"
+TESTS: Final = "--tests"
+TOOLCHAIN_ENV: Final = "RUSTUP_TOOLCHAIN"
+TOOLCHAIN_VERSION: Final = "1.92"
+TEST_RUNNER: Final = "BORING_LINTER_TEST_RUNNER"
+CHECK_SCRIPT: Final = "scripts/check.py"
+INSTALLED: Final = "--installed-linter"
+VERSION_FLAG: Final = "--version"
+MANIFEST: Final = "Cargo.toml"
+VERSION: Final = "version"
+PACKAGE: Final = "package"
+TAG_PATTERN: Final = "v\\d+\\.\\d+\\.\\d+"
+TAG_PREFIX: Final = "v"
+SHA_PATTERN: Final = "[0-9a-f]{40}"
+
+# Release records and Git refs use separate GitHub endpoints.
+GH: Final = "gh"
+API: Final = "api"
+JQ: Final = "--jq"
+COMMIT_SHA: Final = ".sha"
+PAGINATE: Final = "--paginate"
+SLURP: Final = "--slurp"
+REPO_FLAG: Final = "--repo"
+DIR_FLAG: Final = "--dir"
+PATTERN: Final = "--pattern"
+DOWNLOAD: Final = "download"
+DRAFT: Final = "draft"
+NAME: Final = "name"
+METHOD: Final = "--method"
+PATCH: Final = "PATCH"
+POST: Final = "POST"
+FIELD: Final = "-f"
+TYPED_FIELD: Final = "-F"
+PUBLIC: Final = "draft=false"
+SILENT: Final = "--silent"
+PRIVATE: Final = "draft=true"
+AUTO_NOTES: Final = "generate_release_notes=true"
+TAG_NAME: Final = "tag_name"
+HTML_URL: Final = "html_url"
+ID: Final = "id"
+REF: Final = "ref"
+TEMP_TAG: Final = "untagged-"
+
+# Limit authenticated uploads to the GitHub asset endpoint.
+UPLOAD_URL: Final = "upload_url"
+BAD_TEMPLATE: Final = "release upload URL must be a string"
+TEMPLATE_START: Final = "{"
+HTTPS: Final = "https"
+UPLOAD_HOST: Final = "uploads.github.com"
+BAD_HOST: Final = "unexpected GitHub asset upload host"
+QUERY: Final = "?"
+CREATED: Final = 201
+HEADER: Final = "-H"
+DOWNLOAD_ACCEPT: Final = "Accept: application/octet-stream"
+AUTHORIZATION: Final = "Authorization"
+CONTENT_TYPE: Final = "Content-Type"
+ACCEPT: Final = "Accept"
+OCTET_STREAM: Final = "application/octet-stream"
+API_JSON: Final = "application/vnd.github+json"
+TIMEOUT: Final = 120
+
+# Archive layout, validation and temporary download paths.
+CHECKSUM_FILE: Final = "SHA256SUMS"
+EXECUTABLE: Final = 0o755
+BINARY_READ: Final = "rb"
+BINARY_WRITE: Final = "wb"
+CHECKSUM_MISMATCH: Final = "downloaded archive does not match SHA256SUMS"
+TAR_READ: Final = "r:gz"
+VERSION_MISMATCH: Final = "downloaded binary version does not match release tag"
+APPEND: Final = "a"
+EMPTY: Final = ""
+ASCII: Final = "ascii"
+BAD_ARCHIVE: Final = "unexpected release archive contents"
+NO_BINARY: Final = "release archive has no binary"
+RELEASE_PREFIX: Final = "boring-release-"
+UTF8: Final = "utf-8"
+PARAGRAPH: Final = "\n\n"
+TAR_WRITE: Final = "w"
+PUBLISHED_PREFIX: Final = "boring-published-"
+SHA256: Final = "sha256"
+REPRODUCIBLE_EPOCH: Final = 0
+FIRST: Final = 0
+SINGLE: Final = 1
+DRAFT_FOLDER: Final = "draft-download"
+PUBLISHED_FOLDER: Final = "published-download"
 
 
 def run(*args: str, env: dict[str, str] | None = None) -> None:
     subprocess.run(args, env=env, check=True)
 
 
-def capture(*args: str) -> str:
-    return subprocess.check_output(args, text=True).strip()
+def capture(*args: str, env: dict[str, str] | None = None) -> str:
+    return subprocess.check_output(args, text=True, env=env).strip()
 
 
 def source_sha() -> str:
-    return os.environ.get("PUBLISHED_SOURCE_SHA") or os.environ["GITHUB_SHA"]
+    return os.environ.get(PUBLISHED_SHA) or os.environ[SHA]
 
 
 def version() -> str:
-    with Path("Cargo.toml").open("rb") as manifest:
-        tag = f"v{tomllib.load(manifest)['package']['version']}"
-    if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+    with Path(MANIFEST).open(BINARY_READ) as manifest:
+        # Use the checked-out package version as the sole tag source.
+        tag: str = f"v{tomllib.load(manifest)[PACKAGE][VERSION]}"
+    # Only stable three-component versions are published.
+    if not re.fullmatch(TAG_PATTERN, tag):
+        # Fail before making any GitHub request for an unsupported version.
         raise ValueError(f"unsupported release tag: {tag!r}")
     return tag
 
 
 def summary(message: str) -> None:
     print(message, flush=True)
-    if location := os.environ.get("GITHUB_STEP_SUMMARY"):
-        with Path(location).open("a", encoding="utf-8") as output:
-            output.write(message + "\n\n")
+    # Local runs have no Actions summary file.
+    if location := os.environ.get(STEP_SUMMARY):
+        # Append to preserve earlier verification results from this step.
+        with Path(location).open(APPEND, encoding=UTF8) as output:
+            # Separate the message from the next Markdown paragraph.
+            output.write(message + PARAGRAPH)
 
 
 def release_record(repo: str, tag: str) -> dict[str, object] | None:
-    records = json.loads(
-        capture(
-            "gh", "api", "--paginate", "--slurp", f"repos/{repo}/releases?per_page=100"
-        )
+    records: list[list[dict]] = json.loads(
+        capture(GH, API, PAGINATE, SLURP, f"repos/{repo}/releases?per_page=100")
     )
-    matches = [
-        item
-        for page in records
-        for item in page
-        if item["tag_name"] == tag
-        or (
-            item["draft"]
-            and item["name"] == tag
-            and (not item["tag_name"] or item["tag_name"].startswith("untagged-"))
+
+    # GitHub can expose an unpublished tag under a temporary name.
+    def matches(item: dict) -> bool:
+        # GitHub temporarily assigns an untagged name to some private drafts.
+        return item[TAG_NAME] == tag or (
+            item[DRAFT]
+            and item[NAME] == tag
+            and (not item[TAG_NAME] or item[TAG_NAME].startswith(TEMP_TAG))
         )
-    ]
-    if len(matches) > 1:
+
+    # A second match is enough to prove there is no unambiguous draft to resume.
+    candidates: filter[dict] = filter(matches, itertools.chain.from_iterable(records))
+    first: dict | None = next(candidates, None)
+    # Refuse to update a draft when the release list is ambiguous.
+    if next(candidates, None) is not None:
+        # Never choose between multiple drafts sharing a version.
         raise RuntimeError(f"multiple GitHub release records found for {tag}")
-    return matches[0] if matches else None
+    return first
 
 
 def make_archive(output: Path) -> None:
-    run("cargo", "+1.92", "build", "--locked", "--release")
-    source = Path("target/release/boring-linter")
+    run(CARGO, TOOLCHAIN, BUILD, LOCKED, RELEASE_BUILD)
+    source: Path = Path(BINARY_SOURCE)
     with (
-        output.open("wb") as raw,
-        gzip.GzipFile(fileobj=raw, mode="wb", filename="", mtime=0) as compressed,
+        output.open(BINARY_WRITE) as raw,
+        gzip.GzipFile(
+            fileobj=raw, mode=BINARY_WRITE, filename=EMPTY, mtime=REPRODUCIBLE_EPOCH
+        ) as compressed,
+        tarfile.open(fileobj=compressed, mode=TAR_WRITE) as archive,
+        source.open(BINARY_READ) as binary,
     ):
-        with tarfile.open(fileobj=compressed, mode="w") as archive:
-            info = tarfile.TarInfo("boring-linter")
-            info.size = source.stat().st_size
-            info.mode = 0o755
-            with source.open("rb") as binary:
-                archive.addfile(info, binary)
+        # Stream a single executable with a stable name, mode and timestamp.
+        info: tarfile.TarInfo = tarfile.TarInfo(BINARY)
+        info.size = source.stat().st_size
+        info.mode = EXECUTABLE
+        archive.addfile(info, binary)
 
 
 def checksum(archive: Path) -> str:
-    with archive.open("rb") as data:
-        return f"{hashlib.file_digest(data, 'sha256').hexdigest()}  {archive.name}\n"
+    with archive.open(BINARY_READ) as data:
+        # Match the two-space delimiter expected by sha256sum.
+        return f"{hashlib.file_digest(data, SHA256).hexdigest()}  {archive.name}\n"
 
 
 def download_asset(repo: str, asset: dict[str, object], location: Path) -> None:
-    with location.open("wb") as output:
+    with location.open(BINARY_WRITE) as output:
+        # Stream the asset by ID so private drafts can be verified before publication.
         subprocess.run(
+            # boring:reason[24] Pass the repository-specific asset URL and buffering options in one subprocess argv.
             [
-                "gh",
-                "api",
-                "-H",
-                "Accept: application/octet-stream",
-                f"repos/{repo}/releases/assets/{asset['id']}",
+                GH,
+                API,
+                HEADER,
+                DOWNLOAD_ACCEPT,
+                f"repos/{repo}/releases/assets/{asset[ID]}",
             ],
             stdout=output,
             check=True,
@@ -102,72 +228,103 @@ def download_asset(repo: str, asset: dict[str, object], location: Path) -> None:
 
 
 def upload_asset(record: dict[str, object], asset: Path) -> None:
-    template = record["upload_url"]
+    template: object = record[UPLOAD_URL]
+    # Reject absent or malformed API template data before constructing a request.
     if not isinstance(template, str):
-        raise ValueError("release upload URL must be a string")
-    base = template.split("{", 1)[0]
-    parsed = urllib.parse.urlsplit(base)
-    if parsed.scheme != "https" or parsed.netloc != "uploads.github.com":
-        raise ValueError("unexpected GitHub asset upload host")
-    url = base + "?" + urllib.parse.urlencode({"name": asset.name})
-    request = urllib.request.Request(
+        # Only string templates can be expanded as upload URLs.
+        raise ValueError(BAD_TEMPLATE)
+    base: str = template.partition(TEMPLATE_START)[FIRST]
+    parsed: urllib.parse.SplitResult = urllib.parse.urlsplit(base)
+    # Validate the destination before attaching release credentials.
+    if parsed.scheme != HTTPS or parsed.netloc != UPLOAD_HOST:
+        # Do not send the token to an alternate host or over plaintext.
+        raise ValueError(BAD_HOST)
+    # boring:reason[24] Encode one filename as a query mapping to preserve special characters.
+    url: str = base + QUERY + urllib.parse.urlencode({NAME: asset.name})
+    request: urllib.request.Request = urllib.request.Request(
         url,
         data=asset.read_bytes(),
-        method="POST",
+        method=POST,
+        # boring:reason[24] urllib accepts the three request headers together as a mapping.
         headers={
-            "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
-            "Content-Type": "application/octet-stream",
-            "Accept": "application/vnd.github+json",
+            AUTHORIZATION: f"Bearer {os.environ[GH_TOKEN]}",
+            CONTENT_TYPE: OCTET_STREAM,
+            ACCEPT: API_JSON,
         },
     )
-    with urllib.request.urlopen(request, timeout=120) as response:
-        if response.status != 201:
+    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+        # GitHub must acknowledge creation of a new asset.
+        if response.status != CREATED:
+            # A different status must leave the draft unpublished.
             raise RuntimeError(
                 f"unexpected GitHub asset upload response: {response.status}"
             )
 
 
+def verification_env() -> dict[str, str]:
+    """Keep release credentials out of downloaded binaries and test subprocesses."""
+    env: dict[str, str] = os.environ.copy()
+    env.pop(GH_TOKEN, None)
+    env.pop(GITHUB_TOKEN, None)
+    return env
+
+
 def verify_download(directory: Path, bundle: Path, tag: str) -> Path:
-    sums = directory / "SHA256SUMS"
-    if sums.read_text(encoding="ascii") != checksum(bundle):
-        raise RuntimeError("downloaded archive does not match SHA256SUMS")
-    binary_path = directory / "boring-linter"
-    with tarfile.open(bundle, "r:gz") as archive:
-        members = archive.getmembers()
+    sums: Path = directory / CHECKSUM_FILE
+    # Check the exact downloaded bytes before opening the archive.
+    if sums.read_text(encoding=ASCII) != checksum(bundle):
+        # A stale or mismatched checksum cannot authorize this binary.
+        raise RuntimeError(CHECKSUM_MISMATCH)
+    binary_path: Path = directory / BINARY
+    with tarfile.open(bundle, TAR_READ) as archive:
+        # Inspect the full member list before copying any payload.
+        members: list[tarfile.TarInfo] = archive.getmembers()
+        # Only the single expected regular file is executable release content.
         if (
-            len(members) != 1
-            or members[0].name != binary_path.name
-            or not members[0].isfile()
+            len(members) != SINGLE
+            or members[FIRST].name != binary_path.name
+            or not members[FIRST].isfile()
         ):
-            raise RuntimeError("unexpected release archive contents")
-        extracted = archive.extractfile(members[0])
+            # Reject alternate names, links and additional archive members.
+            raise RuntimeError(BAD_ARCHIVE)
+        extracted: IO[bytes] | None = archive.extractfile(members[FIRST])
+        # A regular member must also supply a readable byte stream.
         if extracted is None:
-            raise RuntimeError("release archive has no binary")
-        with extracted, binary_path.open("wb") as binary:
+            # An empty extraction handle must never reach the version check.
+            raise RuntimeError(NO_BINARY)
+        with extracted, binary_path.open(BINARY_WRITE) as binary:
+            # Write to the predetermined destination without extracting archive paths.
             shutil.copyfileobj(extracted, binary)
-    binary_path.chmod(0o755)
-    if capture(str(binary_path), "--version") != f"boring-linter {tag[1:]}":
-        raise RuntimeError("downloaded binary version does not match release tag")
+    binary_path.chmod(EXECUTABLE)
+    env: dict[str, str] = verification_env()
+    env[TEST_RUNNER] = str(binary_path)
+    # Verify the executable version before using it in any regression.
+    if (
+        capture(str(binary_path), VERSION_FLAG, env=env)
+        != f"boring-linter {tag.removeprefix(TAG_PREFIX)}"
+    ):
+        # Reject a valid archive carrying the wrong release version.
+        raise RuntimeError(VERSION_MISMATCH)
     run(
-        "cargo",
-        "+1.92",
-        "test",
-        "--locked",
-        "--tests",
-        env=os.environ | {"BORING_LINTER_TEST_RUNNER": str(binary_path)},
+        CARGO,
+        TOOLCHAIN,
+        TEST,
+        LOCKED,
+        TESTS,
+        env=env,
     )
 
+    # The native tool checks must exercise this same verified executable.
     return binary_path
 
 
 def verify_native_tools(binary: Path) -> None:
-    env = os.environ | {"RUSTUP_TOOLCHAIN": "1.92"}
-    env.pop("GH_TOKEN", None)
-    env.pop("GITHUB_TOKEN", None)
+    env: dict[str, str] = verification_env()
+    env[TOOLCHAIN_ENV] = TOOLCHAIN_VERSION
     run(
         sys.executable,
-        "scripts/check.py",
-        "--installed-linter",
+        CHECK_SCRIPT,
+        INSTALLED,
         str(binary),
         env=env,
     )
@@ -175,105 +332,131 @@ def verify_native_tools(binary: Path) -> None:
 
 def published_assets(repo: str, tag: str, folder: Path, filename: str) -> None:
     run(
-        "gh",
-        "release",
-        "download",
+        GH,
+        RELEASE,
+        DOWNLOAD,
         tag,
-        "--repo",
+        REPO_FLAG,
         repo,
-        "--dir",
+        DIR_FLAG,
         str(folder),
-        "--pattern",
+        PATTERN,
         filename,
-        "--pattern",
-        "SHA256SUMS",
+        PATTERN,
+        CHECKSUM_FILE,
     )
     verify_download(folder, folder / filename, tag)
 
 
+def release_assets(repo: str, release_id: object) -> dict[str, dict]:
+    """Index this draft's uploaded assets by the names clients download."""
+    items: list[dict] = json.loads(
+        capture(GH, API, f"repos/{repo}/releases/{release_id}/assets")
+    )
+    # boring:reason[24] Reuse the remote asset index to check both the archive and its checksum.
+    assets: dict[str, dict] = {}
+    # Retain the IDs returned by GitHub for authenticated downloads.
+    for item in items:
+        # The asset name remains stable across retries of the same draft.
+        assets[item[NAME]] = item
+    return assets
+
+
 def publish_release(tag: str) -> None:
-    repo = os.environ["GITHUB_REPOSITORY"]
-    sha = source_sha()
-    filename = f"boring-linter-{tag}-x86_64-unknown-linux-gnu.tar.gz"
-    record = release_record(repo, tag)
-    if record and record["draft"] is False:
-        with tempfile.TemporaryDirectory(prefix="boring-published-") as location:
+    repo: str = os.environ[REPOSITORY]
+    sha: str = source_sha()
+    filename: str = f"boring-linter-{tag}-x86_64-unknown-linux-gnu.tar.gz"
+    record: dict | None = release_record(repo, tag)
+    # A retry of a published release may verify it but must never modify assets.
+    if record and record[DRAFT] is False:
+        # Use a fresh directory so local build artifacts cannot satisfy verification.
+        with tempfile.TemporaryDirectory(prefix=PUBLISHED_PREFIX) as location:
+            # Fetch the public assets again even when no upload is needed.
             published_assets(repo, tag, Path(location), filename)
-        summary(
-            f"GitHub Release {tag} already published; skipped: {record['html_url']}"
-        )
+        summary(f"GitHub Release {tag} already published; skipped: {record[HTML_URL]}")
         return
-    if capture("gh", "api", f"repos/{repo}/commits/{tag}", "--jq", ".sha") != sha:
+    # Validate the pinned commit immediately before creating or resuming a draft.
+    if capture(GH, API, f"repos/{repo}/commits/{tag}", JQ, COMMIT_SHA) != sha:
+        # A moved tag cannot safely reuse the selected source checkout.
         raise RuntimeError(f"version {tag} no longer points at {sha}")
+    # Only a missing record permits draft creation.
     if record is None:
         # The list endpoint need not expose a draft immediately after creation.
         # Continue using the ID returned by the create endpoint.
         record = json.loads(
             capture(
-                "gh",
-                "api",
-                "--method",
-                "POST",
+                GH,
+                API,
+                METHOD,
+                POST,
                 f"repos/{repo}/releases",
-                "-f",
+                FIELD,
                 f"tag_name={tag}",
-                "-f",
+                FIELD,
                 f"target_commitish={sha}",
-                "-f",
+                FIELD,
                 f"name={tag}",
-                "-F",
-                "draft=true",
-                "-F",
-                "generate_release_notes=true",
+                TYPED_FIELD,
+                PRIVATE,
+                TYPED_FIELD,
+                AUTO_NOTES,
             )
         )
-    if record["draft"] is not True:
+    # Only an explicit private draft can receive missing assets.
+    if record is None or record[DRAFT] is not True:
+        # Stop on a malformed creation response or unexpected publication state.
         raise RuntimeError(f"cannot safely resume draft {tag} for {sha}")
-    asset_records = json.loads(
-        capture("gh", "api", f"repos/{repo}/releases/{record['id']}/assets")
-    )
-    existing = {item["name"]: item for item in asset_records}
-    with tempfile.TemporaryDirectory(prefix="boring-release-") as location:
-        folder = Path(location)
-        bundle = folder / filename
-        sums = folder / "SHA256SUMS"
+    existing: dict[str, dict] = release_assets(repo, record[ID])
+    with tempfile.TemporaryDirectory(prefix=RELEASE_PREFIX) as location:
+        # Keep the original, draft download and public download in separate directories.
+        folder: Path = Path(location)
+        bundle: Path = folder / filename
+        sums: Path = folder / CHECKSUM_FILE
+        # Resume a partial upload by reusing the remote archive.
         if filename in existing:
+            # Download by asset ID to preserve the original published bytes.
             download_asset(repo, existing[filename], bundle)
         else:
+            # Build only when the draft has no archive.
             make_archive(bundle)
-        if "SHA256SUMS" in existing:
-            download_asset(repo, existing["SHA256SUMS"], sums)
+        # A checksum uploaded by an earlier attempt must also be verified.
+        if CHECKSUM_FILE in existing:
+            # A remote checksum takes precedence over a newly generated one.
+            download_asset(repo, existing[CHECKSUM_FILE], sums)
         else:
-            sums.write_text(checksum(bundle), encoding="ascii")
+            # Create a missing checksum from the selected bundle.
+            sums.write_text(checksum(bundle), encoding=ASCII)
         verify_download(folder, bundle, tag)
-        for asset in (bundle, sums):
-            if asset.name not in existing:
-                upload_asset(record, asset)
+        # Upload only after the pair has passed verification, including on retries.
+        if filename not in existing:
+            # An existing archive is immutable.
+            upload_asset(record, bundle)
+        # An interrupted run may have uploaded only the archive.
+        if CHECKSUM_FILE not in existing:
+            # Publish the checksum for the exact verified bytes.
+            upload_asset(record, sums)
         # Download the actual uploaded assets before exposing the draft.
-        draft = folder / "draft-download"
+        draft: Path = folder / DRAFT_FOLDER
         draft.mkdir()
-        uploaded = json.loads(
-            capture("gh", "api", f"repos/{repo}/releases/{record['id']}/assets")
-        )
-        assets = {item["name"]: item for item in uploaded}
-        for name in (filename, "SHA256SUMS"):
-            download_asset(repo, assets[name], draft / name)
-        binary = verify_download(draft, draft / filename, tag)
+        assets: dict[str, dict] = release_assets(repo, record[ID])
+        download_asset(repo, assets[filename], draft / filename)
+        download_asset(repo, assets[CHECKSUM_FILE], draft / CHECKSUM_FILE)
+        binary: Path = verify_download(draft, draft / filename, tag)
         verify_native_tools(binary)
         summary(f"Native tool regressions passed for downloaded draft {tag}.")
         run(
-            "gh",
-            "api",
-            "--method",
-            "PATCH",
-            f"repos/{repo}/releases/{record['id']}",
-            "-f",
+            GH,
+            API,
+            METHOD,
+            PATCH,
+            f"repos/{repo}/releases/{record[ID]}",
+            FIELD,
             f"tag_name={tag}",
-            "-F",
-            "draft=false",
-            "--silent",
+            TYPED_FIELD,
+            PUBLIC,
+            SILENT,
         )
-        delivered = folder / "published-download"
+        delivered: Path = folder / PUBLISHED_FOLDER
         delivered.mkdir()
         published_assets(repo, tag, delivered, filename)
     summary(
@@ -282,48 +465,65 @@ def publish_release(tag: str) -> None:
 
 
 def pin_version(tag: str) -> None:
-    repo = os.environ["GITHUB_REPOSITORY"]
-    sha = os.environ["GITHUB_SHA"]
-    ref = f"refs/tags/{tag}"
-    matches = json.loads(
-        capture("gh", "api", f"repos/{repo}/git/matching-refs/tags/{tag}")
+    repo: str = os.environ[REPOSITORY]
+    sha: str = os.environ[SHA]
+    ref: str = f"refs/tags/{tag}"
+    matches: list[dict] = json.loads(
+        capture(GH, API, f"repos/{repo}/git/matching-refs/tags/{tag}")
     )
-    if not any(match["ref"] == ref for match in matches):
+    # A prefix match can refer to a different patch version.
+    # Require an exact ref match even when other tags share the prefix.
+    exists: bool = any(map(lambda match: match[REF] == ref, matches))
+    # Existing tags are immutable even when another commit requested the same version.
+    if not exists:
+        # Create a new tag without overwriting an existing pin.
         run(
-            "gh",
-            "api",
-            "--method",
-            "POST",
+            GH,
+            API,
+            METHOD,
+            POST,
             f"repos/{repo}/git/refs",
-            "-f",
+            FIELD,
             f"ref={ref}",
-            "-f",
+            FIELD,
             f"sha={sha}",
-            "--silent",
+            SILENT,
         )
-    pinned = capture("gh", "api", f"repos/{repo}/commits/{tag}", "--jq", ".sha")
-    if not re.fullmatch(r"[0-9a-f]{40}", pinned):
+    pinned: str = capture(GH, API, f"repos/{repo}/commits/{tag}", JQ, COMMIT_SHA)
+    # Only a complete Git commit ID can be passed to the release checkout.
+    if not re.fullmatch(SHA_PATTERN, pinned):
+        # Reject abbreviated or malformed API responses before writing step outputs.
         raise RuntimeError(f"invalid pinned commit: {pinned!r}")
+    # Another commit may already have reserved this version.
     if pinned != sha:
+        # Explain why the workflow will use a different source commit.
         summary(
             f"{tag} remains pinned to {pinned}. Reuse that source for any unfinished publication."
         )
-    with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+    with Path(os.environ[OUTPUT]).open(APPEND, encoding=UTF8) as output:
+        # Pass the resolved source and tag to downstream jobs together.
         output.write(f"source_sha={pinned}\nrelease_tag={tag}\n")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("channel", choices=["pin", "release"])
-    args = parser.parse_args()
-    if os.environ.get("GITHUB_REF") != "refs/heads/main":
-        raise RuntimeError("publishing is only allowed from main")
-    tag = version()
-    if args.channel == "pin":
+    parser: argparse.ArgumentParser = argparse.ArgumentParser()
+    # boring:reason[24] argparse validates and displays the two supported delivery stages.
+    parser.add_argument(CHANNEL, choices=[PIN, RELEASE])
+    args: argparse.Namespace = parser.parse_args()
+    # Only main can create tags or publish releases.
+    if os.environ.get(GITHUB_REF) != MAIN_REF:
+        # Fail closed when the branch context is missing or unexpected.
+        raise RuntimeError(MAIN_ONLY)
+    tag: str = version()
+    # Pinning happens before the separate release job checks out its source.
+    if args.channel == PIN:
+        # Reserve the version without building or uploading assets.
         pin_version(tag)
     else:
+        # Resume publishing from the source selected by the pin job.
         publish_release(tag)
 
 
-if __name__ == "__main__":
+# Importing this module for local regression tests must never publish.
+if __name__ == ENTRY:
     main()

@@ -1,20 +1,20 @@
-mod test_support_for_cli;
+pub mod cli;
 
+use cli::Fixture;
 use serde_json::Value;
 use std::process::Command;
-use test_support_for_cli::Fixture;
 
-fn check(fixture: &Fixture, rules: &str) -> (Option<i32>, Vec<Value>) {
-    let output = fixture.run("check", &["--rule", rules, "--format", "json"]);
-    let findings = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| panic!("{output:?}"));
-    (output.status.code(), findings)
-}
+const CASE_ENGINEERING_REUSE_DIRECTIONS: &str = "engineering-reuse-directions";
+const CASE_ENGINEERING_RUFF_POLICY: &str = "engineering-ruff-policy";
+const CASE_ENGINEERING_VARIABLE_ANNOTATIONS: &str = "engineering-variable-annotations";
+const RULES_32_33: &str = "32,33";
+const RULES_34_35_36_37_38_39_40_41_42_43: &str = "34,35,36,37,38,39,40,41,42,43";
+const RULE_31: &str = "31";
 
 #[test]
 fn simple_variable_declarations_are_checked_in_each_scope() {
-    let fixture = Fixture::from_project("engineering-variable-annotations");
-    let (status, findings) = check(&fixture, "31");
-    assert_eq!(status, Some(1));
+    let fixture = Fixture::from_project(CASE_ENGINEERING_VARIABLE_ANNOTATIONS);
+    let findings = fixture.check_json(&[cli::RULE_FLAG, RULE_31], cli::FINDINGS);
     assert_eq!(
         findings
             .iter()
@@ -26,7 +26,7 @@ fn simple_variable_declarations_are_checked_in_each_scope() {
 
 #[test]
 fn reuse_reports_each_direction_and_exempts_only_one_script() {
-    let fixture = Fixture::from_project("engineering-reuse-directions");
+    let fixture = Fixture::from_project(CASE_ENGINEERING_REUSE_DIRECTIONS);
     assert!(
         Command::new("git")
             .current_dir(fixture.path())
@@ -35,8 +35,7 @@ fn reuse_reports_each_direction_and_exempts_only_one_script() {
             .unwrap()
             .success()
     );
-    let (status, rows) = check(&fixture, "32,33");
-    assert_eq!(status, Some(1));
+    let rows = fixture.check_json(&[cli::RULE_FLAG, RULES_32_33], cli::FINDINGS);
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0]["path"], "scripts/hook.py");
     assert_eq!(rows[0]["rule_number"], 33);
@@ -57,7 +56,7 @@ fn reuse_reports_each_direction_and_exempts_only_one_script() {
             .status
             .success()
     );
-    let (_, rows) = check(&fixture, "32,33");
+    let rows = fixture.check_json(&[cli::RULE_FLAG, RULES_32_33], cli::FINDINGS);
     assert_eq!(rows[0]["severity"], "review");
     assert_eq!(rows[1]["severity"], "exempt");
 }
@@ -65,18 +64,19 @@ fn reuse_reports_each_direction_and_exempts_only_one_script() {
 #[test]
 #[ignore = "requires Ruff"]
 fn ruff_probes_use_project_defaults_and_can_be_exempted_individually() {
-    let fixture = Fixture::from_project("engineering-ruff-policy");
-    let ruff = std::env::var_os("BORING_LINTER_TEST_RUFF").unwrap_or_else(|| "ruff".into());
+    let fixture = Fixture::from_project(CASE_ENGINEERING_RUFF_POLICY);
+    let ruff = std::env::var_os(cli::TEST_RUFF_ENV).unwrap_or_else(|| cli::RUFF.into());
     let run = || {
-        let output = test_support_for_cli::cli()
+        // Use the same Ruff executable before and after recording individual exemptions.
+        let output = cli::command()
             .current_dir(fixture.path())
-            .env("BORING_LINTER_CHECK_RUFF", &ruff)
+            .env(cli::CHECK_RUFF_ENV, &ruff)
             .args([
-                "check",
-                "--rule",
-                "34,35,36,37,38,39,40,41,42,43",
-                "--format",
-                "json",
+                cli::CHECK,
+                cli::RULE_FLAG,
+                RULES_34_35_36_37_38_39_40_41_42_43,
+                cli::FORMAT_FLAG,
+                cli::JSON,
             ])
             .output()
             .unwrap();
@@ -108,4 +108,51 @@ fn ruff_probes_use_project_defaults_and_can_be_exempted_individually() {
     let rows = run();
     assert_eq!(rows[0]["severity"], "review");
     assert_eq!(rows[1]["severity"], "exempt");
+}
+
+#[cfg(unix)]
+#[test]
+fn success_with_findings_is_a_tool_failure() {
+    use std::os::unix::fs::PermissionsExt;
+    const CASE: &str = "contradictory-ruff-status";
+    const RULE: &str = "34";
+    let fixture = Fixture::from_project(CASE);
+    let ruff = fixture.path().join(cli::RUFF);
+    std::fs::set_permissions(&ruff, std::fs::Permissions::from_mode(cli::EXECUTABLE_MODE)).unwrap();
+    let output = cli::command()
+        .current_dir(fixture.path())
+        .env(cli::CHECK_RUFF_ENV, &ruff)
+        .args([
+            cli::CHECK,
+            cli::RULE_FLAG,
+            RULE,
+            cli::FORMAT_FLAG,
+            cli::JSON,
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(output.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("Ruff exit status and JSON findings disagree")
+    );
+}
+
+const HOOK_POLICY: &str = r#"{"skip_directories":[".githooks"]}"#;
+const HOOK_PATH: &str = ".githooks/pre-commit";
+const CONFIG_PATH: &str = "boring-linter.json";
+const STAGE_ALL: &[&str] = &["."];
+const INVALID_UTF8: &[u8] = &[0xff];
+
+#[test]
+fn skipped_hook_is_neither_decoded_nor_evidence_of_reuse() {
+    let fixture = Fixture::from_project(CASE_ENGINEERING_REUSE_DIRECTIONS);
+    fixture.write(CONFIG_PATH, HOOK_POLICY);
+    fixture.write(HOOK_PATH, INVALID_UTF8);
+    fixture.stage(STAGE_ALL);
+    let rows = fixture.check_json(&[cli::RULE_FLAG, RULES_32_33], cli::FINDINGS);
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|row| row["rule_number"] == 32));
+    assert!(rows.iter().any(|row| row["path"] == "scripts/shared.py"));
 }

@@ -7,9 +7,10 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Annotate new variables in simple assignments in engineering scripts.",
     policy: SourceScoped,
     sources: [
-        "src/funcs_for_check_cli.rs",
+        "@scripts",
         "src/funcs_for_script_reuse.rs",
         "src/python.rs",
+        "src/python/source_lines.rs",
         "src/python/funcs_for_variable_annotations.rs",
     ],
     source_check: None,

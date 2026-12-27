@@ -7,11 +7,12 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Prefer a view. Use -- boring:materialization JSON at the SQL file head with name and final, or name, why, maintain, invalidate and rebuild. Use boring:reason[59] for a local exception.",
     policy: SourceScoped,
     sources: [
+        "src/consts.rs",
         "src/database.rs",
         "src/database/columns.rs",
         "src/database/document.rs",
         "src/database/queries.rs",
-        "src/funcs_for_check_cli.rs",
+        "@snapshot",
         "src/funcs_for_source_scan.rs",
         "src/general.rs",
         "src/general/funcs_for_reason_number.rs",

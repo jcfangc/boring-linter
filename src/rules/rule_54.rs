@@ -7,11 +7,12 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Consider a separate relation for an independent fact. Explain why this column belongs here. Use boring:reason[54] above the reported line.",
     policy: SourceScoped,
     sources: [
+        "src/consts.rs",
         "src/database.rs",
         "src/database/columns.rs",
         "src/database/document.rs",
         "src/database/queries.rs",
-        "src/funcs_for_check_cli.rs",
+        "@snapshot",
         "src/funcs_for_source_scan.rs",
         "src/general.rs",
         "src/general/funcs_for_reason_number.rs",

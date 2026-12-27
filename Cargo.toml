@@ -1,6 +1,6 @@
 [package]
 name = "boring-linter"
-version = "0.5.17"
+version = "0.5.18"
 edition = "2024"
 
 [dependencies]
@@ -29,3 +29,6 @@ toml = { version = "0.9", default-features = false, features = ["std", "parse", 
 disallowed_types = "warn"
 excessive_nesting = "warn"
 needless_collect = "warn"
+
+[dev-dependencies]
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }

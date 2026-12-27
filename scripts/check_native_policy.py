@@ -1,6 +1,7 @@
 """Verify the configured Clippy and Ruff policy with positive and negative controls."""
 
 import argparse
+import itertools
 import json
 import os
 import shutil
@@ -8,9 +9,12 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from collections.abc import Iterable, Iterator, Set
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Final
 
-RUST = """pub fn excessive(a: bool, mut b: bool, c: bool) {
+RUST: Final = """pub fn excessive(a: bool, mut b: bool, c: bool) {
     if a {
         while b {
             if c { return; } b = false;
@@ -44,7 +48,7 @@ pub fn unrelated(_: &dyn local::Any) {}
 pub fn misleading_text() -> &'static str { "std::any::Any" }
 """
 
-PYTHON = """def excessive(a, b, c):
+PYTHON: Final = """def excessive(a, b, c):
     if a:
         while b:
             if c:
@@ -89,131 +93,271 @@ def unrelated(value: Any) -> str:
     return "typing.Any"
 """
 
-CLIPPY = ["cargo", "clippy", "--locked", "--all-targets"]
+
+# Probe locations refer to the two embedded sources above, including blank lines.
+@dataclass(frozen=True, order=True)
+class Location:
+    code: str
+    line: int
+
+
+CLIPPY: Final = "Clippy"
+RUFF: Final = "Ruff"
+DISALLOWED: Final = "clippy::disallowed_types"
+NESTING: Final = "clippy::excessive_nesting"
+COLLECT: Final = "clippy::needless_collect"
+ANN: Final = "ANN401"
+# boring:reason[24] Exact span sets collapse duplicate Cargo messages across test and library targets.
+RUST_ANY: Final = {
+    Location(DISALLOWED, 23),
+    Location(DISALLOWED, 24),
+    Location(DISALLOWED, 25),
+    Location(DISALLOWED, 26),
+}
+# boring:reason[24] The full policy checks the same Any cases plus nesting and eager collection.
+RUST_ALL: Final = RUST_ANY | {Location(NESTING, 4), Location(COLLECT, 16)}
+# boring:reason[24] Ruff must report each parameter, return and forward annotation independently.
+PYTHON_ANY: Final = {Location(ANN, 29), Location(ANN, 30), Location(ANN, 34)}
+# boring:reason[24] Only the full control suite includes these two non-annotation rules.
+PYTHON_ALL: Final = PYTHON_ANY | {Location("PLR1702", 2), Location("C419", 17)}
+
+MANIFEST: Final = "Cargo.toml"
+BINARY_READ: Final = "rb"
+UTF8: Final = "utf-8"
+LINTS: Final = "lints"
+# boring:reason[24] Reuse one empty fallback table for missing optional Cargo lint sections.
+EMPTY_TABLE: Final[dict] = {}
+WORKSPACE: Final = "workspace"
+PACKAGE: Final = "package"
+CLIPPY_KEY: Final = "clippy"
+LEVEL: Final = "level"
+WARN: Final = "warn"
+DENY: Final = "deny"
+FORBID: Final = "forbid"
+EMPTY: Final = ""
+PROBE_PACKAGE: Final = '[package]\nname = "native-policy-probe"\nversion = "0.0.0"\nedition = "2024"\n[lints.clippy]\n'
+HIDDEN_CONFIG: Final = ".clippy.toml"
+CONFIG: Final = "clippy.toml"
+SRC: Final = "src"
+LIB: Final = "src/lib.rs"
+TARGET: Final = "target"
+TARGET_ENV: Final = "CARGO_TARGET_DIR"
+CARGO: Final = "cargo"
+# boring:reason[24] Cargo consumes a fixed argv for offline probe initialization.
+GENERATE: Final = [CARGO, "generate-lockfile", "--offline"]
+# boring:reason[24] Keep the complete Clippy invocation fixed across the two probe modes.
+CLIPPY_COMMAND: Final = [
+    CARGO,
+    CLIPPY_KEY,
+    "--locked",
+    "--all-targets",
+    "--message-format=json",
+]
+REASON: Final = "reason"
+COMPILER: Final = "compiler-message"
+MESSAGE: Final = "message"
+CODE: Final = "code"
+SPANS: Final = "spans"
+PRIMARY: Final = "is_primary"
+FILENAME: Final = "file_name"
+LINE: Final = "line_start"
+LOCATION: Final = "location"
+ROW: Final = "row"
+# boring:reason[24] Keep Ruff's stdin filename and no-fix options together in one reusable argument list.
+RUFF_ARGS: Final = [
+    "check",
+    "--no-fix",
+    "--no-fix-only",
+    "--output-format",
+    "json",
+    "--exit-zero",
+    "--stdin-filename",
+    "boring_native_policy_probe.py",
+    "-",
+]
+RUFF_FLAG: Final = "--ruff"
+RUFF_BIN: Final = "ruff"
+ROOT_FLAG: Final = "--root"
+ANY_FLAG: Final = "--any-only"
+RUST_MODE: Final = "rust"
+PYTHON_MODE: Final = "python"
+# boring:reason[24] argparse uses both choices for validation and help output.
+LANGUAGES: Final = [RUST_MODE, PYTHON_MODE]
+PROBE_PREFIX: Final = "boring-native-policy-"
+PASSED: Final = "Native lint policy probes passed."
+ENTRY: Final = "__main__"
+
+
+POLICY_MISMATCH: Final = 3
+
+
+class PolicyMismatch(SystemExit):
+    """The tool ran and its control diagnostics did not match."""
 
 
 def check_locations(
-    tool: str, actual: set[tuple[str, int]], expected: set[tuple[str, int]]
+    tool: str, actual: Iterable[Location], expected: Set[Location]
 ) -> None:
-    if actual != expected:
-        missing = sorted(expected - actual)
-        unexpected = sorted(actual - expected)
-        raise SystemExit(
+    """Compare only selected rules, retaining unexpected spans for negative controls."""
+    # boring:reason[24] Collapse repeated spans before comparing both directions of the diagnostic contract.
+    observed: set[Location] = set(actual)
+    # Unexpected positives are just as important as missing diagnostics.
+    if observed != expected:
+        # boring:reason[24] Sort only the bounded missing controls for reproducible failure output.
+        missing: list[Location] = sorted(expected - observed)
+        # boring:reason[24] Sort unexpected probe locations to make failures independent of compiler ordering.
+        unexpected: list[Location] = sorted(observed - expected)
+        raise PolicyMismatch(
             f"{tool} policy probe failed. Missing diagnostics: {missing}. "
             f"Unexpected diagnostics: {unexpected}. "
             "Check the project's native lint configuration."
         )
 
 
-def verify_clippy(root: Path, probe: Path, any_only: bool = False) -> None:
-    # Mirror the native policy without compiling the project's dependencies.
-    with (root / "Cargo.toml").open("rb") as manifest:
-        config = tomllib.load(manifest)
-    lints = config.get("lints", {})
-    if lints.get("workspace") or "package" not in config:
-        lints = config.get("workspace", {}).get("lints", {})
-    clippy = lints.get("clippy", {})
-    # The probe compares diagnostic locations independently of their severity.
-    levels = []
-    for name in ("excessive_nesting", "needless_collect", "disallowed_types"):
-        level = clippy.get(name)
-        if isinstance(level, dict):
-            level = level.get("level")
-        if level in ("warn", "deny", "forbid"):
-            levels.append(f'{name} = "warn"\n')
-    (probe / "Cargo.toml").write_text(
-        '[package]\nname = "native-policy-probe"\nversion = "0.0.0"\nedition = "2024"\n'
-        "[lints.clippy]\n" + "".join(levels),
-        encoding="utf-8",
+def enabled(value: object) -> bool:
+    """Cargo accepts a plain level or a table with level and priority."""
+    # Priority changes ordering but does not enable an otherwise allowed lint.
+    if isinstance(value, dict):
+        # Read only the configured level from the detailed form.
+        value = value.get(LEVEL)
+    return value == WARN or value == DENY or value == FORBID
+
+
+def clippy_settings(root: Path) -> str:
+    # Copy policy into a dependency-free package so the probe stays offline.
+    try:
+        # Only an absent project manifest qualifies for the repository-level review.
+        with (root / MANIFEST).open(BINARY_READ) as manifest:
+            # Parse the project settings before deciding whether the workspace owns them.
+            config: dict = tomllib.load(manifest)
+    except FileNotFoundError as error:
+        # Standalone Rust snippets have no Cargo policy. Other I/O and parse errors must stop the check.
+        raise PolicyMismatch(
+            f"Missing {MANIFEST} for the Clippy policy probe."
+        ) from error
+    lints: dict = config.get(LINTS, EMPTY_TABLE)
+    # Virtual workspaces and inheriting members use workspace lint definitions.
+    if lints.get(WORKSPACE) or PACKAGE not in config:
+        # Missing workspace policy should surface as missing probe diagnostics.
+        lints = config.get(WORKSPACE, EMPTY_TABLE).get(LINTS, EMPTY_TABLE)
+    clippy: dict = lints.get(CLIPPY_KEY, EMPTY_TABLE)
+    # Probe with warning severity so all diagnostics can be compared together.
+    return EMPTY.join(
+        map(
+            lambda name: f'{name} = "warn"\n',
+            filter(lambda name: enabled(clippy.get(name)), LINT_NAMES),
+        )
     )
-    for name in (".clippy.toml", "clippy.toml"):
-        if (root / name).is_file():
-            shutil.copyfile(root / name, probe / name)
-            break
-    source = probe / "src"
-    source.mkdir()
-    (source / "lib.rs").write_text(RUST, encoding="utf-8")
-    subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=probe, check=True)
-    output = subprocess.run(
-        [*CLIPPY, "--message-format=json"],
+
+
+# boring:reason[24] Each Clippy rule has one manifest key even when it produces multiple spans.
+LINT_NAMES: Final = ["excessive_nesting", "needless_collect", "disallowed_types"]
+
+
+def clippy_locations(line: str) -> Iterator[Location]:
+    """Ignore build events and secondary labels from the Cargo JSON stream."""
+    event: dict = json.loads(line)
+    # Cargo emits status and artifact records alongside compiler output.
+    if event.get(REASON) != COMPILER:
+        # These events have no source diagnostics.
+        return
+    message: dict = event[MESSAGE]
+    code: dict | None = message.get(CODE)
+    # Compiler notes can have no lint code at all.
+    if not code or not code.get(CODE):
+        # Uncoded notes cannot satisfy a configured lint.
+        return
+    # A diagnostic can identify several independent primary spans.
+    for span in message[SPANS]:
+        # boring:reason[25] Only primary labels belonging to the probe source count toward its expected locations.
+        if span[PRIMARY] and span[FILENAME] == LIB:
+            # Retain line numbers to distinguish real violations from lookalikes.
+            yield Location(code[CODE], span[LINE])
+
+
+def selected(
+    locations: Iterable[Location], expected: Set[Location]
+) -> Iterator[Location]:
+    """Only ignore rules outside the requested probe, never unexpected lines."""
+    # boring:reason[24] Reuse the selected rule codes across the whole diagnostic stream.
+    codes: set[str] = set(map(lambda site: site.code, expected))
+    return filter(lambda site: site.code in codes, locations)
+
+
+def verify_clippy(root: Path, probe: Path, any_only: bool = False) -> None:
+    # Reproduce the project's Clippy configuration without compiling its dependencies.
+    (probe / MANIFEST).write_text(PROBE_PACKAGE + clippy_settings(root), encoding=UTF8)
+    config: Path = root / HIDDEN_CONFIG
+    # Clippy prefers the hidden configuration when both files exist.
+    if not config.is_file():
+        # Fall back to the conventional filename.
+        config = root / CONFIG
+    # Leave the probe unconfigured when the project supplies no file.
+    if config.is_file():
+        # Preserve the selected filename so Clippy discovers it normally.
+        shutil.copyfile(config, probe / config.name)
+    (probe / SRC).mkdir()
+    (probe / LIB).write_text(RUST, encoding=UTF8)
+    subprocess.run(GENERATE, cwd=probe, check=True)
+    env: dict[str, str] = os.environ.copy()
+    env[TARGET_ENV] = str(probe / TARGET)
+    output: str = subprocess.run(
+        CLIPPY_COMMAND,
         cwd=probe,
-        env=os.environ | {"CARGO_TARGET_DIR": str(probe / "target")},
+        env=env,
         check=True,
         stdout=subprocess.PIPE,
         text=True,
     ).stdout
-    target_codes = {
-        "clippy::excessive_nesting",
-        "clippy::needless_collect",
-        "clippy::disallowed_types",
-    }
-    actual: set[tuple[str, int]] = set()
-    for line in output.splitlines():
-        event = json.loads(line)
-        if event.get("reason") == "compiler-message":
-            message = event["message"]
-            code = (message.get("code") or {}).get("code")
-            if code in target_codes:
-                for span in message["spans"]:
-                    if span["is_primary"] and span["file_name"] == "src/lib.rs":
-                        actual.add((code, span["line_start"]))
-    expected = {
-        ("clippy::disallowed_types", 23),
-        ("clippy::disallowed_types", 24),
-        ("clippy::disallowed_types", 25),
-        ("clippy::disallowed_types", 26),
-    }
-    if any_only:
-        actual = {item for item in actual if item[0] == "clippy::disallowed_types"}
-    else:
-        expected |= {("clippy::excessive_nesting", 4), ("clippy::needless_collect", 16)}
-    check_locations("Clippy", actual, expected)
+    # Rust type checks must remain independent of the optional nesting controls.
+    expected: Set[Location] = RUST_ANY if any_only else RUST_ALL
+    locations: Iterator[Location] = itertools.chain.from_iterable(
+        map(clippy_locations, output.splitlines())
+    )
+    check_locations(CLIPPY, selected(locations, expected), expected)
+
+
+def ruff_location(message: dict) -> Location:
+    """Normalize Ruff's nested location without changing its one-based line."""
+    return Location(message[CODE], message[LOCATION][ROW])
 
 
 def verify_ruff(root: Path, ruff: str, any_only: bool = False) -> None:
-    output = subprocess.run(
-        [
-            ruff,
-            "check",
-            "--no-fix",
-            "--no-fix-only",
-            "--output-format",
-            "json",
-            "--exit-zero",
-            "--stdin-filename",
-            "boring_native_policy_probe.py",
-            "-",
-        ],
-        cwd=root,
-        check=True,
-        input=PYTHON,
-        stdout=subprocess.PIPE,
-        text=True,
+    # boring:reason[24] subprocess needs the caller-selected Ruff executable and options in one argument vector.
+    command: list[str] = [ruff, *RUFF_ARGS]
+    output: str = subprocess.run(
+        command, cwd=root, check=True, input=PYTHON, stdout=subprocess.PIPE, text=True
     ).stdout
-    actual = {
-        (message["code"], message["location"]["row"]) for message in json.loads(output)
-    }
-    expected = {("ANN401", 29), ("ANN401", 30), ("ANN401", 34)}
-    if not any_only:
-        expected |= {("PLR1702", 2), ("C419", 17)}
-    codes = {code for code, _ in expected}
-    check_locations("Ruff", {item for item in actual if item[0] in codes}, expected)
+    # The standalone annotation check should not depend on collection policy.
+    expected: Set[Location] = PYTHON_ANY if any_only else PYTHON_ALL
+    locations: Iterator[Location] = map(ruff_location, json.loads(output))
+    check_locations(RUFF, selected(locations, expected), expected)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--ruff", default="ruff")
-    parser.add_argument("--root", type=Path, default=Path.cwd())
-    parser.add_argument("--any-only", choices=("rust", "python"))
-    args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="boring-native-policy-") as directory:
-        probe = Path(directory)
-        if args.any_only != "python":
-            verify_clippy(args.root, probe, args.any_only == "rust")
-        if args.any_only != "rust":
-            verify_ruff(args.root, args.ruff, args.any_only == "python")
-    print("Native lint policy probes passed.")
+    parser: argparse.ArgumentParser = argparse.ArgumentParser()
+    parser.add_argument(RUFF_FLAG, default=RUFF_BIN)
+    parser.add_argument(ROOT_FLAG, type=Path, default=Path.cwd())
+    parser.add_argument(ANY_FLAG, choices=LANGUAGES)
+    args: argparse.Namespace = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix=PROBE_PREFIX) as directory:
+        # Clean probe build products on success and failure.
+        probe: Path = Path(directory)
+        # Python-only projects should not require a Rust installation.
+        if args.any_only != PYTHON_MODE:
+            # Select the narrow type policy only for the embedded Rust check.
+            verify_clippy(args.root, probe, args.any_only == RUST_MODE)
+        # Skip Ruff when invoked solely to probe Clippy disallowed types.
+        if args.any_only != RUST_MODE:
+            # Use the caller-selected executable, including isolated CI installations.
+            verify_ruff(args.root, args.ruff, args.any_only == PYTHON_MODE)
+    print(PASSED)
 
 
-if __name__ == "__main__":
-    main()
+# The regression suite imports the diagnostic comparator directly.
+if __name__ == ENTRY:
+    try:
+        main()
+    except PolicyMismatch as mismatch:
+        print(mismatch, file=sys.stderr)
+        raise SystemExit(POLICY_MISMATCH) from mismatch

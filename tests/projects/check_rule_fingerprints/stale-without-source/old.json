@@ -1,0 +1,4 @@
+[
+  {"number": 97, "scope": {"kind": "repository"}, "fingerprint": "0000000000000000000000000000000000000000000000000000000000000000", "reason": "Custom runner."},
+  {"number": 999, "scope": {"kind": "file", "path": "gone.rs"}, "fingerprint": "0000000000000000000000000000000000000000000000000000000000000000", "reason": "Removed adapter."}
+]

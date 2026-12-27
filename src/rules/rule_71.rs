@@ -7,7 +7,9 @@ pub(super) const RULE: super::Rule = rule! {
     requirements: "Use the sorted, deduplicated visible read set for query operations and explicit write set for mutation operations. Join relation names with double underscores, preserving explicit schema names. Explain an intentional exception with boring:reason[71].",
     policy: SourceScoped,
     sources: [
+        "src/consts.rs",
         "src/database.rs",
+        "src/database/read_scope.rs",
         "src/database/columns.rs",
         "src/database/document.rs",
         "src/database/operation_path.rs",
@@ -15,7 +17,7 @@ pub(super) const RULE: super::Rule = rule! {
         "src/database/relation_signature.rs",
         "src/database/relation_signature/relations.rs",
         "src/database/sql_effect.rs",
-        "src/funcs_for_check_cli.rs",
+        "@snapshot",
         "src/funcs_for_source_scan.rs",
         "src/general.rs",
         "src/general/funcs_for_reason_number.rs",
