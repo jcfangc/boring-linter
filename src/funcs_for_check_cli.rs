@@ -45,6 +45,16 @@ pub(crate) fn run_check(
     let selectors = restrict.then_some(files.as_slice());
     let migration_history_enabled = !restrict && (rules.is_empty() || rules.contains(&80));
     for &number in rules {
+        // Test modules can live outside the selected file or index delta.
+        if matches!(number, 94 | 95) {
+            // Mixing snapshots could make an uncommitted test satisfy a staged function.
+            if staged || restrict {
+                return Err(io::Error::other(format!(
+                    "Rule {number} needs the complete Cargo worktree. Run without --staged or file selectors."
+                )));
+            }
+            continue;
+        }
         if number == 80 {
             if restrict {
                 return Err(io::Error::other(
@@ -205,6 +215,17 @@ pub(crate) fn run_check(
         if check_roles {
             numbers.push(45);
             ownership.extend(rust::check_workspace_roles(&worktree.root)?);
+        }
+        let function_tests: Vec<_> = [94, 95]
+            .into_iter()
+            .filter(|number| {
+                rules.contains(number) || rules.is_empty() && !restrict && rust_project
+            })
+            .collect();
+        // Both obligations use the same module graph and independent exemptions.
+        if !function_tests.is_empty() {
+            ownership.extend(rust::check_function_tests(&worktree, &function_tests)?);
+            numbers.extend(function_tests);
         }
         let database_tests = if rules.is_empty()
             || rules

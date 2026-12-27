@@ -95,7 +95,11 @@ fn every_file_including_the_reverse_migration_needs_a_separate_test() {
 
 const CONDITIONAL: &str = "conditional-tests-need-file-evidence";
 const TARGET_CONDITIONS: &str = "cargo-target-and-attribute-conditions";
+const OPERATIONS: &str = "sql-and-rust-operations";
 const OPERATION: &str = "src/databases/query/apples/find.rs";
+const FIND_SQL: &str = "src/databases/query/apples/find.SQL";
+const FIND_TEST: &str = "tests/databases/query/apples/tests_for_find.rs";
+const RESTOCK_SQL: &str = "databases/mutation/apples/restock.sql";
 const INITIAL: &str = "migrations/0001_init.sql";
 const WEIGHT: &str = "migrations/0002_weight.sql";
 const SUITE: &str = "tests/migrations/tests_for_all_migrations.rs";
@@ -375,16 +379,144 @@ fn conditional_test_attributes_distinguish_an_unknown_guard_from_a_disabled_test
 }
 
 #[test]
+fn sql_only_and_rust_only_operations_each_need_a_cargo_test() {
+    let project = Fixture::from_project(OPERATIONS);
+    let listed = listed_tests(&project, &[]);
+    assert_eq!(listed.matches(": test").count(), 3, "{listed}");
+    sites(&project, "61,62,63", &[]);
+
+    project.write(".gitignore", "tests/databases/\n");
+    project.write("src/databases/query/apples/mod.SQL", "SELECT 1;");
+    project.write("src/databases/query/apples/mod.rs", "");
+    project.write("src/databases/query/apples/helper.py", "");
+    sites(
+        &project,
+        "61,62,63",
+        &[
+            (61, RESTOCK_SQL),
+            (61, "src/databases/mutation/apples/buy.rs"),
+            (61, FIND_SQL),
+        ],
+    );
+    let selected = check(&project, &["--rule", "61", FIND_SQL], 1);
+    assert_eq!(selected.len(), 1);
+    assert_eq!(selected[0]["path"], FIND_SQL);
+    assert!(selected[0]["cause"].as_str().unwrap().contains(FIND_TEST));
+    let mut default = check(&project, &[FIND_SQL], 1);
+    default.retain(|row| row["rule_number"] == 61);
+    assert_eq!(default, selected);
+    reject(&project, &["61", "--file", FIND_SQL]);
+}
+
+#[test]
+fn a_companion_preserves_the_mirror_until_the_last_source_disappears() {
+    let project = Fixture::from_project(OPERATIONS);
+    project.write(
+        OPERATION,
+        "pub const FIND: &str = include_str!(\"find.SQL\");",
+    );
+    sites(&project, "61", &[]);
+    fs::remove_file(project.path().join(OPERATION)).unwrap();
+    assert!(check(&project, &["--rule", "61", FIND_TEST], 0).is_empty());
+    fs::remove_file(project.path().join(FIND_SQL)).unwrap();
+    let rows = check(&project, &["--rule", "61", FIND_TEST], 1);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["path"], FIND_TEST);
+    assert!(rows[0]["cause"].as_str().unwrap().contains("Orphan"));
+}
+
+#[test]
+fn file_exemptions_follow_the_current_operation_owner() {
+    let project = Fixture::from_project(OPERATIONS);
+    project.write(
+        FIND_TEST,
+        format!(
+            "#[cfg(feature = \"upgrades\")]\n{}",
+            project.read(FIND_TEST)
+        ),
+    );
+    sites(&project, "61", &[(61, FIND_SQL)]);
+    exempt(&project, "61", FIND_SQL);
+    assert_eq!(
+        check(&project, &["--rule", "61"], 0)[0]["severity"],
+        "exempt"
+    );
+
+    project.write(
+        OPERATION,
+        "pub const FIND: &str = include_str!(\"find.SQL\");",
+    );
+    let rows = check(
+        &project,
+        &["--rule", "61", FIND_SQL, OPERATION, FIND_TEST],
+        1,
+    );
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["path"], OPERATION);
+    assert_eq!(rows[0]["severity"], "review");
+    reject(&project, &["61", "--file", FIND_SQL]);
+    exempt(&project, "61", OPERATION);
+    assert_eq!(
+        check(&project, &["--rule", "61", FIND_SQL], 0)[0]["severity"],
+        "exempt"
+    );
+}
+
+#[test]
+fn two_operation_roots_cannot_share_the_same_test() {
+    let project = Fixture::from_project(OPERATIONS);
+    let rust = "src/databases/mutation/apples/restock.rs";
+    let companion = "src/databases/mutation/apples/restock.SQL";
+    let test = "tests/databases/mutation/apples/tests_for_restock.rs";
+    project.write(
+        rust,
+        "pub const RESTOCK: &str = include_str!(\"restock.SQL\");",
+    );
+    project.write(companion, project.read(RESTOCK_SQL));
+    let rows = check(&project, &["--rule", "61"], 1);
+    assert_eq!(rows.len(), 2, "{rows:#?}");
+    assert_eq!(rows[0]["path"], RESTOCK_SQL);
+    assert_eq!(rows[1]["path"], rust);
+    assert!(
+        rows.iter()
+            .all(|row| row["cause"].as_str().unwrap().contains("Multiple sources"))
+    );
+    assert_eq!(check(&project, &["--rule", "61", test], 1), rows);
+    assert_eq!(
+        check(&project, &["--rule", "61", RESTOCK_SQL], 1),
+        rows[..1]
+    );
+    assert_eq!(check(&project, &["--rule", "61", companion], 1), rows[1..]);
+    reject(&project, &["61", "--file", RESTOCK_SQL]);
+}
+
+#[test]
+fn a_member_named_src_owns_its_own_sql_operations() {
+    let project = Fixture::from_project(OPERATIONS);
+    project.write(
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"src\"]\nresolver = \"3\"\n",
+    );
+    project.write(
+        "src/Cargo.toml",
+        "[package]\nname = \"orchard\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[lib]\npath = \"lib.rs\"\n",
+    );
+    let rows = check(&project, &["--rule", "61", FIND_SQL], 1);
+    assert_eq!(rows.len(), 1, "{rows:#?}");
+    assert_eq!(rows[0]["path"], FIND_SQL);
+    assert!(
+        rows[0]["cause"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("src/{FIND_TEST}"))
+    );
+}
+
+#[test]
 fn selecting_an_uppercase_sql_file_also_checks_the_matching_operation() {
     let project = Fixture::from_project(TARGET_CONDITIONS);
-    fs::remove_file(
-        project
-            .path()
-            .join("tests/databases/query/apples/tests_for_find.rs"),
-    )
-    .unwrap();
-    let sql = "src/databases/query/apples/find.SQL";
-    let selected = check(&project, &["--rule", "61", sql], 1);
+    fs::remove_file(project.path().join(FIND_TEST)).unwrap();
+    let selected = check(&project, &["--rule", "61", FIND_SQL], 1);
     assert_eq!(selected, check(&project, &["--rule", "61", OPERATION], 1));
     assert_eq!(selected[0]["path"], OPERATION);
 }
