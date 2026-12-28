@@ -8,7 +8,11 @@ fn require_both_manifest_and_selected_rust_source() {
     let dir = tempfile::tempdir().unwrap();
     let paths = [Path::new(SOURCE)];
     assert!(!can_check_owner_modules(dir.path(), &paths));
-    std::fs::write(dir.path().join(FILE), CONTENT).unwrap();
+    std::io::Write::write_all(
+        &mut std::fs::File::create_new(dir.path().join(FILE)).unwrap(),
+        CONTENT.as_bytes(),
+    )
+    .unwrap();
     assert!(!can_check_owner_modules(dir.path(), &[]));
     assert!(can_check_owner_modules(dir.path(), &paths));
 }

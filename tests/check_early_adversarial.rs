@@ -103,12 +103,12 @@ fn missing_native_configuration_still_allows_a_repository_exemption() {
 #[test]
 #[ignore = "requires Ruff"]
 fn ruff_auto_fix_options_leave_the_any_probe_in_diagnostic_mode() {
-    let project = Fixture::from_project(CASE_NATIVE_ANY_PROBE_KEEPS_DIAGNOSTIC_OUTPUT);
     let ruff = std::env::var_os(cli::TEST_RUFF_ENV).unwrap_or_else(|| cli::RUFF.into());
     // Both automatic fix modes must preserve the diagnostic probe.
     for mode in [FIX, FIX_ONLY] {
-        // Replace the Ruff settings rather than accumulating options across invocations.
-        project.write(
+        // Each mode gets a fresh configuration and cannot inherit prior settings.
+        let project = Fixture::from_project(CASE_NATIVE_ANY_PROBE_KEEPS_DIAGNOSTIC_OUTPUT);
+        project.create(
             RUFF_TOML,
             format!("{mode} = true\n[lint]\nselect = ['ANN401']\n"),
         );
@@ -133,7 +133,7 @@ fn ruff_auto_fix_options_leave_the_any_probe_in_diagnostic_mode() {
 #[ignore = "requires Ruff"]
 fn invalid_python_script_bytes_cannot_disappear_from_ruff_output() {
     let project = Fixture::empty(CASE_ENGINEERING_SCRIPT_REJECTS_UNDECODABLE_INPUT);
-    project.write(BAD_PY, [cli::INVALID_UTF8]);
+    project.create(BAD_PY, [cli::INVALID_UTF8]);
     let ruff = std::env::var(cli::TEST_RUFF_ENV).unwrap_or_else(|_| cli::RUFF.into());
     let result = project.run(
         cli::CHECK_PYTHON_SCRIPTS,

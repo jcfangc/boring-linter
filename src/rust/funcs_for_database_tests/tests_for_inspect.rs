@@ -6,7 +6,11 @@ const RUNNER: u16 = 97;
 #[test]
 fn explicit_sqlx_probe_propagates_metadata_errors() {
     let root = tempfile::tempdir().unwrap();
-    std::fs::write(root.path().join(MANIFEST_NAME), BROKEN).unwrap();
+    std::io::Write::write_all(
+        &mut std::fs::File::create_new(root.path().join(MANIFEST_NAME)).unwrap(),
+        BROKEN.as_bytes(),
+    )
+    .unwrap();
     let tree = Worktree {
         root: root.path().into(),
         sources: Default::default(),

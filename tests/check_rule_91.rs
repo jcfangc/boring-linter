@@ -76,7 +76,7 @@ fn both_sides_see_the_other_operation_once_per_shared_column_and_site() {
 fn an_explained_write_still_supplies_peer_evidence() {
     let project = Fixture::from_project(OVERLAP);
     let sql = project.read(RECONCILE);
-    project.write(RECONCILE, sql.replace(REASON_85, REASON_91));
+    project.revise(RECONCILE, sql.replace(REASON_85, REASON_91));
     let rows = project.check_json(
         &[cli::RULE_FLAG, RULE_91, RECONCILE, RELEASE],
         cli::FINDINGS,
@@ -110,7 +110,7 @@ fn the_staged_snapshot_never_borrows_unstaged_writers_or_reasons() {
     project.stage(&[RESERVE]);
     assert!(project.check_json(&args, 0).is_empty());
     project.stage(&[RELEASE]);
-    project.write(RELEASE, FN_RELEASE);
+    project.revise(RELEASE, FN_RELEASE);
     let rows = project.check_json(&args, cli::FINDINGS);
     assert_eq!(Fixture::sites(&rows), [cli::site(91, 3), cli::site(91, 2)]);
     let lock = project.run(

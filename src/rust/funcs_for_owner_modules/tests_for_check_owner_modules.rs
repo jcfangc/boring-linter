@@ -6,7 +6,11 @@ const INVALID: &str = "[package";
 #[test]
 fn malformed_manifest_reports_cargo_failure() {
     let folder = tempfile::tempdir().unwrap();
-    std::fs::write(folder.path().join(MANIFEST_NAME), INVALID).unwrap();
+    std::io::Write::write_all(
+        &mut std::fs::File::create_new(folder.path().join(MANIFEST_NAME)).unwrap(),
+        INVALID.as_bytes(),
+    )
+    .unwrap();
     assert!(
         check_owner_modules(folder.path(), &[], true, &[])
             .err()

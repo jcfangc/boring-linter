@@ -172,8 +172,8 @@ fn staged_sql_and_rust_ignore_unstaged_fixes_and_unselected_files() {
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
-    project.write(BACKFILL_LOGS_SQL, DELETE_FROM_LOGS_WHERE_EXPIRED);
-    project.write(INLINE_RS, FN_REFRESH);
+    project.revise(BACKFILL_LOGS_SQL, DELETE_FROM_LOGS_WHERE_EXPIRED);
+    project.revise(INLINE_RS, FN_REFRESH);
     let rows = project.check_json(&[cli::STAGED_FLAG, cli::RULE_FLAG, RULE_83], cli::FINDINGS);
     assert_eq!(
         sites(&rows),

@@ -95,7 +95,7 @@ fn reopening_a_project_starts_with_its_original_source_and_no_exemptions() {
     );
     assert!(exemption.status.success(), "{exemption:?}");
     assert!(first.run_nesting_check(&[]).status.success());
-    first.write(SRC_NESTED_RS, FN_RUN);
+    first.revise(SRC_NESTED_RS, FN_RUN);
 
     // Opening a second fixture must never import the first repository’s lock.
     let second = open();
@@ -241,7 +241,7 @@ fn fingerprints_bind_scope_and_repository_rules_reject_file_exemptions() {
         let mut records: Vec<Value> = serde_json::from_slice(&saved).unwrap();
         assert_eq!(records[0]["fingerprint"], fingerprint);
         records.first_mut().unwrap()[SCOPE_KEY] = serde_json::json!({"kind": "repository"});
-        fixture.write(cli::LOCK_FILE, serde_json::to_vec(&records).unwrap());
+        fixture.revise(cli::LOCK_FILE, serde_json::to_vec(&records).unwrap());
     } // boring:reason[51] The tampered record is needed only until its modified scope is serialized.
     let result = fixture.run_nesting_check(cli::JSON_OUTPUT);
     assert_eq!(result.status.code(), Some(1), "{result:?}");
@@ -269,7 +269,7 @@ fn a_file_scope_cannot_suppress_or_shadow_a_repository_reminder() {
         let mut records: Vec<Value> = serde_json::from_slice(&saved).unwrap();
         records.first_mut().unwrap()[SCOPE_KEY] =
             serde_json::json!({"kind": "file", "path": "a.rs"});
-        fixture.write(cli::LOCK_FILE, serde_json::to_vec(&records).unwrap());
+        fixture.revise(cli::LOCK_FILE, serde_json::to_vec(&records).unwrap());
     } // boring:reason[51] The tampered record is needed only until its modified scope is serialized.
 
     // A file-scoped record cannot authorize the repository reminder.
@@ -320,7 +320,7 @@ fn staged_check_uses_the_index_version_of_the_exemption() {
         Some(1)
     );
     git_add(cli::LOCK_FILE);
-    fixture.write(cli::LOCK_FILE, INVALID_WORKTREE_LOCK);
+    fixture.revise(cli::LOCK_FILE, INVALID_WORKTREE_LOCK);
     let staged = fixture.run_nesting_check(&[cli::STAGED_FLAG, cli::FORMAT_FLAG, cli::JSON]);
     assert!(staged.status.success(), "{staged:?}");
     let findings: Vec<Value> = serde_json::from_slice(&staged.stdout).unwrap();
@@ -337,7 +337,11 @@ fn staged_check_uses_the_index_version_of_the_exemption() {
     assert!(valid_lock.status.success());
     fs::remove_file(&lock).unwrap();
     fs::create_dir(&lock).unwrap();
-    fs::write(lock.join(NESTED), valid_lock.stdout).unwrap();
+    std::io::Write::write_all(
+        &mut fs::File::create_new(lock.join(NESTED)).unwrap(),
+        &valid_lock.stdout,
+    )
+    .unwrap();
     git_add(cli::LOCK_FILE);
     let staged = fixture.run_nesting_check(&[cli::STAGED_FLAG, cli::FORMAT_FLAG, cli::JSON]);
     assert_eq!(staged.status.code(), Some(2), "{staged:?}");
@@ -410,9 +414,9 @@ fn staged_lock_distinguishes_intent_to_add_from_an_empty_blob() {
 
     // Stage an empty blob while keeping a valid working copy to test index precedence.
     let valid = fixture.read(cli::LOCK_FILE);
-    fixture.write(cli::LOCK_FILE, EMPTY);
+    fixture.revise(cli::LOCK_FILE, EMPTY);
     git(&[cli::GIT_ADD, cli::LOCK_FILE]);
-    fixture.write(cli::LOCK_FILE, valid);
+    fixture.revise(cli::LOCK_FILE, valid);
     let empty = check();
     assert_eq!(empty.status.code(), Some(2), "{empty:?}");
     assert!(empty.stdout.is_empty());
@@ -425,9 +429,9 @@ fn staged_lock_distinguishes_intent_to_add_from_an_empty_blob() {
         QUIET_COMMIT_MESSAGE,
         RECORD_ADAPTER_EXEMPTION,
     ]);
-    fixture.write(cli::LOCK_FILE, INVALID_WORKTREE_LOCK);
+    fixture.revise(cli::LOCK_FILE, INVALID_WORKTREE_LOCK);
     let source = fixture.read(SRC_ADAPTER_RS);
-    fixture.write(
+    fixture.revise(
         SRC_ADAPTER_RS,
         format!("// Dispatch a pending request.\n{source}"),
     );

@@ -84,8 +84,8 @@ fn sqlx_uses_rust_reasons_and_keeps_two_inserts_in_one_argument_distinct() {
 fn staged_sources_only_use_staged_file_and_directory_exemptions() {
     let project = Fixture::from_project(PROJECT);
     project.stage(&[REPLAY, WORKER]);
-    project.write(REPLAY, INSERT_INTO_EVENTS_VALUES_1_ON_CONFLICT);
-    project.write(WORKER, FN_REPLAY);
+    project.revise(REPLAY, INSERT_INTO_EVENTS_VALUES_1_ON_CONFLICT);
+    project.revise(WORKER, FN_REPLAY);
     assert!(
         project
             .check_json(&["--rule", "93", REPLAY, WORKER], 0)

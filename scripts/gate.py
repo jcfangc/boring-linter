@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Final
 
 ROOT: Path = Path(__file__).resolve().parent.parent
+CREATE_TEXT: Final = "x"
 GIT: Final = "git"
 NO_REPLACEMENTS: Final = "--no-replace-objects"
 REV_PARSE: Final = "rev-parse"
@@ -120,7 +121,9 @@ def check_tree(tree: str) -> None:
         # Match the object format before exposing the original object database.
         run(GIT, INIT, QUIET, FORMAT_OPTION + git(REV_PARSE, OBJECT_FORMAT))
         alternates: Path = root / ALTERNATES
-        alternates.write_text(objects + LF, encoding=UTF8)
+        with alternates.open(CREATE_TEXT, encoding=UTF8) as output:
+            # Fail if the temporary workspace already contains this file.
+            output.write(objects + LF)
         # Preserve both possible main refs for migration-history checks.
         copy_baseline(REMOTE_MAIN, run)
         copy_baseline(LOCAL_MAIN, run)

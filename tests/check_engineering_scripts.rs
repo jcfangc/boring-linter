@@ -148,8 +148,8 @@ const INVALID_UTF8: &[u8] = &[0xff];
 #[test]
 fn skipped_hook_is_neither_decoded_nor_evidence_of_reuse() {
     let fixture = Fixture::from_project(CASE_ENGINEERING_REUSE_DIRECTIONS);
-    fixture.write(CONFIG_PATH, HOOK_POLICY);
-    fixture.write(HOOK_PATH, INVALID_UTF8);
+    fixture.create(CONFIG_PATH, HOOK_POLICY);
+    fixture.revise(HOOK_PATH, INVALID_UTF8);
     fixture.stage(STAGE_ALL);
     let rows = fixture.check_json(&[cli::RULE_FLAG, RULES_32_33], cli::FINDINGS);
     assert_eq!(rows.len(), 2);

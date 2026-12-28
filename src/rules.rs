@@ -76,7 +76,7 @@ pub(crate) struct RuleInput {
     pub(crate) value: &'static str,
 }
 
-include!(concat!(env!("OUT_DIR"), "/rule_digests.rs"));
+include!(concat!(env!("OUT_DIR"), "/", env!("BORING_RULE_DIGESTS")));
 
 macro_rules! source_check {
     (group: $group:literal, applicability: $language:ident, by_default: $default:literal,

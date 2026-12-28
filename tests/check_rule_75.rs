@@ -54,7 +54,7 @@ fn exact_query_hashes_require_current_tracked_metadata() {
     );
     git(&project, &[cli::GIT_ADD, SQLX]);
     cli::assert_lines(&check(&project, cli::FINDINGS), MISSING_QUERY_FILE);
-    project.write(
+    project.revise(
         ORCHARD_SRC_LIB_RS,
         project
             .read(ORCHARD_SRC_LIB_RS)
@@ -62,17 +62,17 @@ fn exact_query_hashes_require_current_tracked_metadata() {
     );
     assert!(check(&project, 0).is_empty());
     let sql = project.read(ORCHARD_SRC_FIND_SQL);
-    project.write(ORCHARD_SRC_FIND_SQL, format!("{sql} "));
+    project.revise(ORCHARD_SRC_FIND_SQL, format!("{sql} "));
     cli::assert_lines(&check(&project, cli::FINDINGS), EDITED_SQL);
-    project.write(ORCHARD_SRC_FIND_SQL, sql);
+    project.revise(ORCHARD_SRC_FIND_SQL, sql);
     let digest = format!("{:x}", sha2::Sha256::digest(b"SELECT 1"));
     let metadata = format!(".sqlx/query-{digest}.json");
     let original = project.read(&metadata);
-    project.write(&metadata, original.replace(ORIGINAL_QUERY, REVISED_QUERY));
+    project.revise(&metadata, original.replace(ORIGINAL_QUERY, REVISED_QUERY));
     cli::assert_lines(&check(&project, cli::FINDINGS), STALE_METADATA);
-    project.write(&metadata, [cli::INVALID_UTF8]);
+    project.revise(&metadata, [cli::INVALID_UTF8]);
     cli::assert_lines(&check(&project, cli::FINDINGS), STALE_METADATA);
-    project.write(&metadata, original);
+    project.revise(&metadata, original);
     git(&project, &[cli::GIT_REMOVE, cli::CACHED_FLAG, &metadata]);
     cli::assert_lines(&check(&project, cli::FINDINGS), STALE_METADATA);
 }

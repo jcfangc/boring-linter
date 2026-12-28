@@ -10,7 +10,11 @@ const INPUT: &str = "[package";
 fn invalid_manifest_fails() {
     let dir = tempfile::tempdir().unwrap();
     let manifest = dir.path().join(MANIFEST);
-    fs::write(&manifest, INPUT).unwrap();
+    std::io::Write::write_all(
+        &mut fs::File::create_new(&manifest).unwrap(),
+        INPUT.as_bytes(),
+    )
+    .unwrap();
     assert!(read_cargo_metadata(&manifest).is_err());
 }
 proptest::proptest! {

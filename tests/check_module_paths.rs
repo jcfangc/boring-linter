@@ -96,7 +96,7 @@ fn default_staged_check_uses_the_index_and_leaves_path_data_alone() {
             .unwrap()
             .success()
     );
-    project.write(cli::LIBRARY_ROOT, PUB_MOD_CATALOG);
+    project.revise(cli::LIBRARY_ROOT, PUB_MOD_CATALOG);
     let result = project.run(cli::CHECK, &[cli::STAGED_FLAG, cli::FORMAT_FLAG, cli::JSON]);
     assert_eq!(result.status.code(), Some(1), "{result:?}");
     let findings: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();

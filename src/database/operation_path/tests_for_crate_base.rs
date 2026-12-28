@@ -10,7 +10,11 @@ fn member_named_src_owns_its_own_manifest() {
     let dir = tempfile::tempdir().unwrap();
     let package = Path::new(PACKAGE);
     std::fs::create_dir_all(dir.path().join(package)).unwrap();
-    std::fs::write(dir.path().join(package).join(MANIFEST), CONTENT).unwrap();
+    std::io::Write::write_all(
+        &mut std::fs::File::create_new(dir.path().join(package).join(MANIFEST)).unwrap(),
+        CONTENT.as_bytes(),
+    )
+    .unwrap();
     assert_eq!(crate_base(dir.path(), Path::new(FILE)), Some(package));
 }
 proptest::proptest! {

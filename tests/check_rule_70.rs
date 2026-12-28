@@ -142,7 +142,7 @@ fn staged_classification_uses_positive_evidence_from_the_index() {
     let query = SRC_DATABASES_QUERY_APPLES_CHANGE_SQL;
     let mutation = SRC_DATABASES_MUTATION_APPLES_READ_SQL;
     stage(&project, &[query, mutation]);
-    project.write(query, SELECT_ID_FROM_APPLES);
+    project.revise(query, SELECT_ID_FROM_APPLES);
     assert!(check(&project, &[query], 0).is_empty());
     assert_eq!(
         sites(&check(&project, &["--staged"], 1)),

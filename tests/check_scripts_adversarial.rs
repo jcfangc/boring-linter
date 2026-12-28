@@ -135,13 +135,13 @@ fn directly_executed_relative_paths_match_with_or_without_dot_slash() {
 #[test]
 #[ignore = "requires Ruff"]
 fn selected_ruff_probes_reach_workflow_scripts_and_keep_json_with_project_fix_settings() {
-    let fixture = Fixture::from_project(CASE_RUFF_PROBES_FOLLOW_CI_AND_DISABLE_AUTO_FIXES);
-    track_project(&fixture);
     let ruff = std::env::var_os(cli::TEST_RUFF_ENV).unwrap_or_else(|| cli::RUFF.into());
     // Neither automatic fix mode may hide a missing Ruff diagnostic.
     for setting in [FIX, FIX_ONLY] {
         // Configure just one fix mode per isolated probe.
-        fixture.write(
+        let fixture = Fixture::from_project(CASE_RUFF_PROBES_FOLLOW_CI_AND_DISABLE_AUTO_FIXES);
+        track_project(&fixture);
+        fixture.create(
             RUFF_TOML,
             format!("{setting} = true\n[lint]\nselect = ['ANN', 'SIM115']\nignore = ['ANN003']\n"),
         );

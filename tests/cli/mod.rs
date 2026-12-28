@@ -5,6 +5,7 @@ mod consts;
 mod test_support_for_cli;
 pub use consts::*;
 pub use test_support_for_cli::Fixture;
+pub use test_support_for_cli::replacement;
 
 pub fn command() -> Command {
     let executable =

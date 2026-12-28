@@ -81,13 +81,14 @@ dependencies = [
 
 [[package]]
 name = "boring-linter"
-version = "0.5.18"
+version = "0.5.19"
 dependencies = [
  "clap",
  "heck",
  "proc-macro2",
  "proptest",
  "rustc_lexer",
+ "rustix",
  "rustpython-ast",
  "rustpython-parser",
  "serde",

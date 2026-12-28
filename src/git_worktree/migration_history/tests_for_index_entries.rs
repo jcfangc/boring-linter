@@ -8,7 +8,7 @@ const ADD: &[&str] = &["add", "-N", FILE];
 #[test]
 fn intent_to_add_is_not_a_resolved_blob() {
     let temp = repository();
-    std::fs::File::create(temp.path().join(FILE)).unwrap();
+    std::fs::File::create_new(temp.path().join(FILE)).unwrap();
     run(temp.path(), ADD);
     assert!(
         !index_entries(temp.path(), temp.path())

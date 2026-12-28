@@ -243,7 +243,7 @@ fn a_table_header_requires_named_fields_even_for_empty_classifications() {
         serde_json::from_str(declaration.strip_prefix(TABLE_HEADER_PREFIX).unwrap()).unwrap();
     let check_header = |header: &Value| {
         // Vary only the header, keeping the underlying declaration valid.
-        project.write(DEVICES_SQL, format!("-- boring:table {header}\n{ddl}"));
+        project.revise(DEVICES_SQL, format!("-- boring:table {header}\n{ddl}"));
         let rows = warnings(&project, RULES_53_60);
         assert!(rows.iter().any(|row| row["rule_number"] == 53), "{rows:#?}");
     };
@@ -280,7 +280,7 @@ fn adding_dropping_or_renaming_columns_invalidates_the_previous_description() {
         sql.replace(END_COLUMNS, UNITS_INT_NOT_NULL),
     ] {
         // Replace the whole statement to prevent earlier edits from affecting the result.
-        project.write(STOCK_SQL, changed);
+        project.revise(STOCK_SQL, changed);
         let rows = warnings(&project, RULES_53_60);
         assert!(rows.iter().any(|row| row["rule_number"] == 53), "{rows:#?}");
     }
@@ -320,13 +320,13 @@ fn only_explicit_references_require_a_key_regardless_of_joins_and_names() {
     let no_declaration = check();
     assert!(no_declaration.status.success(), "{no_declaration:?}");
     let declared = sql.replace(PURCHASER_HEADER, PURCHASER_DERIVED_REFERENCES_PURCHASER);
-    project.write(TABLES_SQL, &declared);
+    project.revise(TABLES_SQL, &declared);
     let rows = warnings(&project, RULES_56_60);
     assert_eq!(rows.len(), 1, "{rows:#?}");
     assert_eq!(rows[0]["rule_number"], 56);
     assert_eq!(rows[0]["path"], "tables.sql");
     assert_eq!(rows[0]["line"], 7);
-    project.write(LOOKUP_SQL, READ_TICKET);
+    project.revise(LOOKUP_SQL, READ_TICKET);
     assert_sites(&project, RULES_56_60, EXPECTED_SITES);
     // Accept both column references and a named table constraint for the declared key.
     for constraint in [
@@ -335,7 +335,7 @@ fn only_explicit_references_require_a_key_regardless_of_joins_and_names() {
         CONSTRAINT_BUYER_FOREIGN_KEY_PURCHASER_REFERENCES_BUYERS_TICKET,
     ] {
         // Add one foreign key form at a time without changing the reference declaration.
-        project.write(
+        project.revise(
             TABLES_SQL,
             declared.replace(
                 PURCHASER_BIGINT_NOT_NULL,

@@ -113,7 +113,7 @@ fn file_exemptions_and_staged_reasons_use_the_same_snapshot() {
     // Store the original explanations with CRLF and a BOM in the index.
     project.use_crlf(ADAPTER_RS);
     let original = project.read(ADAPTER_RS);
-    project.write(ADAPTER_RS, format!("\u{feff}{original}"));
+    project.revise(ADAPTER_RS, format!("\u{feff}{original}"));
     assert!(
         Command::new("git")
             .current_dir(project.path())
@@ -130,7 +130,7 @@ fn file_exemptions_and_staged_reasons_use_the_same_snapshot() {
     );
 
     // Worktree changes cannot suppress diagnostics from the staged source.
-    project.write(ADAPTER_RS, STRUCT_NOFIELDS);
+    project.revise(ADAPTER_RS, STRUCT_NOFIELDS);
     assert!(project.check_json(&["--rule", "68,69"], 0).is_empty());
     let staged = project.check_json(
         &[cli::STAGED_FLAG, cli::RULE_FLAG, RULES_68_69],

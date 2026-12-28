@@ -93,8 +93,8 @@ fn standalone_explanations_and_existing_loop_reasons_are_reusable() {
 #[test]
 fn strings_trailing_comments_and_placeholders_cannot_cover_decisions() {
     let project = Fixture::from_project(CASE_MISSING_CONTROL_COMMENTS);
-    project.write(CONTROLS_RS, FAKE_CONTROL_COMMENTS);
-    project.write(CONTROLS_PY, FAKE_PYTHON_COMMENTS);
+    project.revise(CONTROLS_RS, FAKE_CONTROL_COMMENTS);
+    project.revise(CONTROLS_PY, FAKE_PYTHON_COMMENTS);
     const MISSING_RS_COMMENTS: &[u64] = &[5, 7];
     lines(&project, CONTROLS_RS, MISSING_RS_COMMENTS);
     const MISSING_PY_COMMENTS: &[u64] = &[4, 6];
@@ -104,14 +104,14 @@ fn strings_trailing_comments_and_placeholders_cannot_cover_decisions() {
 #[test]
 fn alternatives_and_compact_expressions_each_own_their_comment() {
     let project = Fixture::from_project(CASE_EXPLAIN_EACH_DECISION);
-    project.write(CONTROLS_RS, COMMENTED_ALTERNATIVES);
-    project.write(CONTROLS_PY, EXPLAINED_COMPREHENSION);
+    project.revise(CONTROLS_RS, COMMENTED_ALTERNATIVES);
+    project.revise(CONTROLS_PY, EXPLAINED_COMPREHENSION);
     lines(&project, CONTROLS_RS, &[]);
     lines(&project, CONTROLS_PY, &[]);
-    project.write(CONTROLS_PY, PARTIAL_COMPREHENSION);
+    project.revise(CONTROLS_PY, PARTIAL_COMPREHENSION);
     const MISSING_PY_COMMENTS: &[u64] = &[2];
     lines(&project, CONTROLS_PY, MISSING_PY_COMMENTS);
-    project.write(CONTROLS_RS, COMMENTED_LOOP);
+    project.revise(CONTROLS_RS, COMMENTED_LOOP);
     const MISSING_RS_COMMENTS: &[u64] = &[4];
     lines(&project, CONTROLS_RS, MISSING_RS_COMMENTS);
 }
@@ -119,10 +119,10 @@ fn alternatives_and_compact_expressions_each_own_their_comment() {
 #[test]
 fn refutable_bindings_and_pattern_guards_are_decisions() {
     let project = Fixture::from_project(CASE_MISSING_CONTROL_COMMENTS);
-    project.write(CONTROLS_RS, LET_ELSE_AND_MATCH);
+    project.revise(CONTROLS_RS, LET_ELSE_AND_MATCH);
     const MISSING_RS_COMMENTS: &[u64] = &[2, 3, 4, 4, 5];
     lines(&project, CONTROLS_RS, MISSING_RS_COMMENTS);
-    project.write(CONTROLS_PY, MATCH_WITH_GUARD);
+    project.revise(CONTROLS_PY, MATCH_WITH_GUARD);
     const MISSING_PY_COMMENTS: &[u64] = &[1, 2, 2, 3];
     lines(&project, CONTROLS_PY, MISSING_PY_COMMENTS);
 }

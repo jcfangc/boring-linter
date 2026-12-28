@@ -5,9 +5,9 @@
       "kind": "file",
       "path": "scripts/publish_version.py"
     },
-    "fingerprint": "eb973d897bb52e9327d0f8db8fd23e4b89b7735396a515669d4a78e57cea6406",
+    "fingerprint": "892bbb3891431aabce5bcc3f672456de9544985bbfbe47ee0eff7b7d790dbaea",
     "inputs": {
-      "Cargo.toml + Cargo.lock": "e0a4460e7441aa0675e356cd8970b90f000b94ffb1f21b4bb30aaf10a9cdaa64",
+      "Cargo.toml + Cargo.lock": "22483ebc9d54e8d04c3b5d4ff672f72d20241ef23b28c44d11d34a269778643b",
       "definition": "4b563741bf6b5e6719e2e72584c8eaf209b2ffdf6b2c5a8b48c1f65b6002ef3a",
       "src/check_config.rs": "6de5ef364e1d46daec97bc4acc0093272e17149c98a252ed919895fa00bd9199",
       "src/check_scripts.rs": "c96a1b6a90cd1cd81ee41a0c9c40875177ba946bf7b02c1df75c5184aec947bf",
@@ -17,19 +17,19 @@
       "src/git_worktree.rs": "e4a7d18b118788f088c3530fce1122c190ba54deb29f86bced699e322a95a449",
       "src/rules/scope.rs": "7a81ef85a9ffa123cd84e12f8923917701a3ab6cb1c1c9d79776dfa1dca9801b"
     },
-    "reason": "The release workflow invokes pin and release with GH_TOKEN and contents write access. The pre-commit hook runs gate.py and check.py only. Keeping publish_version.py CI-only prevents tag and release writes while preparing a commit."
+    "reason": "The release workflow invokes pin and release with GH_TOKEN. The pre-commit hook runs gate.py and check.py only. Keeping publish_version.py CI-only prevents release writes while preparing commits."
   },
   {
     "number": 44,
     "scope": {
       "kind": "repository"
     },
-    "fingerprint": "b3fec6dab94fe17f959ed04d22c427e91b3f2bae55e81970388d6f8a9b862c66",
+    "fingerprint": "9afe336e0c9ca7c06d55558bdb8a9fed5af362866216f1347c7f284400d94065",
     "inputs": {
-      "Cargo.toml + Cargo.lock": "e0a4460e7441aa0675e356cd8970b90f000b94ffb1f21b4bb30aaf10a9cdaa64",
+      "Cargo.toml + Cargo.lock": "22483ebc9d54e8d04c3b5d4ff672f72d20241ef23b28c44d11d34a269778643b",
       "definition": "1a124769a94a725f16550c97a9b1e25341f0c473da2f0c0babd0b446cb670c95",
       "src/check_config.rs": "6de5ef364e1d46daec97bc4acc0093272e17149c98a252ed919895fa00bd9199",
-      "src/check_reminders.rs": "8e7d226d1b27fc832bcd8b4f0cf4cbae3d8560f5c563c46daf2fefeb507fb140",
+      "src/check_reminders.rs": "eea1d668c3364da0bf2adb91773d9dbfba6a335b71400f6ddcef7a20f3115371",
       "src/config.rs": "116ceac38f66b849a82ecd1c6c7051063aacc8e19f3749b9cd0f5152efdc9b2f",
       "src/funcs_for_review_workflow_cli/exemption_policy.rs": "49371282063af06129f559208abd1189ff178373ba77abca6b3983e8680a7f8b",
       "src/git_worktree.rs": "e4a7d18b118788f088c3530fce1122c190ba54deb29f86bced699e322a95a449",
@@ -37,19 +37,19 @@
       "src/rust.rs": "a63cc175bf412f804d6c86dc6510d45326d994e2ce982e62df82d1c6ead1dc21",
       "src/rust/funcs_for_cargo_project.rs": "d0450e260c4c6ee3af6779ffca2a03e5f8c79787ee903957327b1b7f6f350589"
     },
-    "reason": "AGENTS.md places CLI and end-to-end tests under tests/ and private implementation tests in tests_for_ modules. tests/check_rule_75.rs exercises tracked metadata via the CLI. src/git_worktree/tests_for_tracked_selection.rs checks the inventory helper directly."
+    "reason": "AGENTS.md assigns CLI regressions to tests/ and private checks to tests_for_ modules. tests/check_rule_106.rs exercises repository confirmation while src/check_reminders/tests_for_enabled.rs verifies reminder selection."
   },
   {
     "number": 49,
     "scope": {
       "kind": "repository"
     },
-    "fingerprint": "db0c61d51bbe0ec18a66647fe9e1faab038e5592b2b35b1e34d7b1ca3cd685f8",
+    "fingerprint": "84a62019a3392ca09e89bd78f611d58f54ca5ec6d94202f87e62c423221ffc34",
     "inputs": {
-      "Cargo.toml + Cargo.lock": "e0a4460e7441aa0675e356cd8970b90f000b94ffb1f21b4bb30aaf10a9cdaa64",
+      "Cargo.toml + Cargo.lock": "22483ebc9d54e8d04c3b5d4ff672f72d20241ef23b28c44d11d34a269778643b",
       "definition": "4fbf24ff2561b2804b92f301ab5e62ca0bb296bc990f5c91b10cdb018b85aeec",
       "src/check_config.rs": "6de5ef364e1d46daec97bc4acc0093272e17149c98a252ed919895fa00bd9199",
-      "src/check_reminders.rs": "8e7d226d1b27fc832bcd8b4f0cf4cbae3d8560f5c563c46daf2fefeb507fb140",
+      "src/check_reminders.rs": "eea1d668c3364da0bf2adb91773d9dbfba6a335b71400f6ddcef7a20f3115371",
       "src/config.rs": "116ceac38f66b849a82ecd1c6c7051063aacc8e19f3749b9cd0f5152efdc9b2f",
       "src/funcs_for_review_workflow_cli/exemption_policy.rs": "49371282063af06129f559208abd1189ff178373ba77abca6b3983e8680a7f8b",
       "src/git_worktree.rs": "e4a7d18b118788f088c3530fce1122c190ba54deb29f86bced699e322a95a449",
@@ -57,19 +57,19 @@
       "src/rust.rs": "a63cc175bf412f804d6c86dc6510d45326d994e2ce982e62df82d1c6ead1dc21",
       "src/rust/funcs_for_cargo_project.rs": "d0450e260c4c6ee3af6779ffca2a03e5f8c79787ee903957327b1b7f6f350589"
     },
-    "reason": "AGENTS.md requires proptest boundary and combination checks alongside concrete examples. Cargo.toml includes proptest. tests_for_tracked_selection generates paths containing Git wildcard characters and tests_for_finish_offline varies file order and query values."
+    "reason": "AGENTS.md requires proptest boundary and combination checks alongside examples. src/check_reminders/tests_for_finding.rs now includes 106 among generated reminder selections."
   },
   {
     "number": 52,
     "scope": {
       "kind": "repository"
     },
-    "fingerprint": "e908a84aa358c5ad9bf1984f5f8c8d29f7f58ef4792b1e98ce409f26aa5543b9",
+    "fingerprint": "f7eb03f38d89695fa512c215e31392863b4419e0e2d9968035c533fdb5f91d1a",
     "inputs": {
-      "Cargo.toml + Cargo.lock": "e0a4460e7441aa0675e356cd8970b90f000b94ffb1f21b4bb30aaf10a9cdaa64",
+      "Cargo.toml + Cargo.lock": "22483ebc9d54e8d04c3b5d4ff672f72d20241ef23b28c44d11d34a269778643b",
       "definition": "4223a6c49da449e435390e0cf148a9f6c5148626496c25e736759c3f7af49d76",
       "src/check_config.rs": "6de5ef364e1d46daec97bc4acc0093272e17149c98a252ed919895fa00bd9199",
-      "src/check_reminders.rs": "8e7d226d1b27fc832bcd8b4f0cf4cbae3d8560f5c563c46daf2fefeb507fb140",
+      "src/check_reminders.rs": "eea1d668c3364da0bf2adb91773d9dbfba6a335b71400f6ddcef7a20f3115371",
       "src/config.rs": "116ceac38f66b849a82ecd1c6c7051063aacc8e19f3749b9cd0f5152efdc9b2f",
       "src/funcs_for_review_workflow_cli/exemption_policy.rs": "49371282063af06129f559208abd1189ff178373ba77abca6b3983e8680a7f8b",
       "src/git_worktree.rs": "e4a7d18b118788f088c3530fce1122c190ba54deb29f86bced699e322a95a449",
@@ -77,24 +77,42 @@
       "src/rust.rs": "a63cc175bf412f804d6c86dc6510d45326d994e2ce982e62df82d1c6ead1dc21",
       "src/rust/funcs_for_cargo_project.rs": "d0450e260c4c6ee3af6779ffca2a03e5f8c79787ee903957327b1b7f6f350589"
     },
-    "reason": "AGENTS.md requires lazy iteration by default, memory reuse, valid lifetimes, bounded materialization and review of implicit copying. Rule 75 restricts its Git inventory to .sqlx and retains one digest per selected SQL file, pending verification sites for resolved file macros, and one cached result per distinct checked query."
+    "reason": "AGENTS.md prioritizes lazy iteration, bounded materialization and reuse. check_reminders::enabled filters a fixed array of ten possible reminders and retains only selected numbers."
   },
   {
     "number": 74,
     "scope": {
       "kind": "repository"
     },
-    "fingerprint": "378679c4bb1d5cb292971b98399155f43de19e47012e5b492b7712d3b60db46f",
+    "fingerprint": "672fb9b47ec2e15e7188f9823744fdb66be42558bf6cfbc10db36d76d70ed71d",
     "inputs": {
-      "Cargo.toml + Cargo.lock": "e0a4460e7441aa0675e356cd8970b90f000b94ffb1f21b4bb30aaf10a9cdaa64",
+      "Cargo.toml + Cargo.lock": "22483ebc9d54e8d04c3b5d4ff672f72d20241ef23b28c44d11d34a269778643b",
       "definition": "2a019aad445f122a48433a0ced2032182227460e391fcb7a6b7aa05148aa38dd",
       "src/check_config.rs": "6de5ef364e1d46daec97bc4acc0093272e17149c98a252ed919895fa00bd9199",
-      "src/check_reminders.rs": "8e7d226d1b27fc832bcd8b4f0cf4cbae3d8560f5c563c46daf2fefeb507fb140",
+      "src/check_reminders.rs": "eea1d668c3364da0bf2adb91773d9dbfba6a335b71400f6ddcef7a20f3115371",
       "src/config.rs": "116ceac38f66b849a82ecd1c6c7051063aacc8e19f3749b9cd0f5152efdc9b2f",
       "src/funcs_for_review_workflow_cli/exemption_policy.rs": "49371282063af06129f559208abd1189ff178373ba77abca6b3983e8680a7f8b",
       "src/git_worktree.rs": "e4a7d18b118788f088c3530fce1122c190ba54deb29f86bced699e322a95a449",
       "src/rules/scope.rs": "7a81ef85a9ffa123cd84e12f8923917701a3ab6cb1c1c9d79776dfa1dca9801b"
     },
-    "reason": "AGENTS.md names shared code by responsibility and places it at the nearest common ancestor. src/database/funcs_for_row_filter.rs owns the common predicate checks used by locking reads and writes. The SQLx-only digest cache stays inside src/database/sqlx_offline.rs."
+    "reason": "AGENTS.md places shared behavior at the nearest common ancestor. src/check_reminders.rs owns repository reminder selection while src/file_operations.rs owns the diagnostics shared by both language visitors."
+  },
+  {
+    "number": 106,
+    "scope": {
+      "kind": "repository"
+    },
+    "fingerprint": "cfa27c992af513ad5bb2e78a6660c3f2b509ec52cb507649da80685c6657c63a",
+    "inputs": {
+      "Cargo.toml + Cargo.lock": "22483ebc9d54e8d04c3b5d4ff672f72d20241ef23b28c44d11d34a269778643b",
+      "definition": "d82f18f97b36668a4ccf7a91b5880d1c13cc9c68cf02c36072d7eb1ab5f1517a",
+      "src/check_config.rs": "6de5ef364e1d46daec97bc4acc0093272e17149c98a252ed919895fa00bd9199",
+      "src/check_reminders.rs": "eea1d668c3364da0bf2adb91773d9dbfba6a335b71400f6ddcef7a20f3115371",
+      "src/config.rs": "116ceac38f66b849a82ecd1c6c7051063aacc8e19f3749b9cd0f5152efdc9b2f",
+      "src/funcs_for_review_workflow_cli/exemption_policy.rs": "49371282063af06129f559208abd1189ff178373ba77abca6b3983e8680a7f8b",
+      "src/git_worktree.rs": "e4a7d18b118788f088c3530fce1122c190ba54deb29f86bced699e322a95a449",
+      "src/rules/scope.rs": "7a81ef85a9ffa123cd84e12f8923917701a3ab6cb1c1c9d79776dfa1dca9801b"
+    },
+    "reason": "AGENTS.md 文件操作安全章节明确禁止直接删除目录树、手动遍历、子进程和第三方库代删。意外内容保留并报告，临时资源由独立环境所有者回收。"
   }
 ]

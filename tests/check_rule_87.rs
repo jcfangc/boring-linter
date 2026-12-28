@@ -132,8 +132,8 @@ fn malformed_declarations_belong_to_rule_60_without_hiding_later_ones() {
 fn staged_sql_and_rust_only_use_staged_file_and_directory_exemptions() {
     let project = Fixture::from_project(PROJECT);
     project.stage(&[FORWARD, INLINE]);
-    project.write(FORWARD, ORIGINAL_QUERY);
-    project.write(INLINE, FN_INSTALL);
+    project.revise(FORWARD, ORIGINAL_QUERY);
+    project.revise(INLINE, FN_INSTALL);
     assert!(
         project
             .check_json(&["--rule", "87", FORWARD, INLINE], 0)

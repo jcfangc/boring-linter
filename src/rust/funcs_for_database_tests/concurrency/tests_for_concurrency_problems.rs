@@ -12,8 +12,16 @@ fn distinct_roots_must_not_share_a_test() {
     let root = tempfile::tempdir().unwrap();
     let case = Path::new(env!("CARGO_MANIFEST_DIR")).join(CASE);
     std::fs::create_dir(root.path().join(SRC)).unwrap();
-    std::fs::copy(case.join(MANIFEST), root.path().join(MANIFEST)).unwrap();
-    std::fs::copy(case.join(LIB), root.path().join(LIB)).unwrap();
+    std::io::copy(
+        &mut std::fs::File::open(case.join(MANIFEST)).unwrap(),
+        &mut std::fs::File::create_new(root.path().join(MANIFEST)).unwrap(),
+    )
+    .unwrap();
+    std::io::copy(
+        &mut std::fs::File::open(case.join(LIB)).unwrap(),
+        &mut std::fs::File::create_new(root.path().join(LIB)).unwrap(),
+    )
+    .unwrap();
     let tree = Worktree {
         root: root.path().into(),
         sources: [FIRST.into(), SECOND.into()].into(),

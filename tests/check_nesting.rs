@@ -46,7 +46,7 @@ fn python_elif_shares_a_level_and_else_containing_if_adds_a_level() {
 #[test]
 fn nesting_parse_failure_keeps_json_stdout_empty() {
     let fixture = Fixture::from_project(CASE_REJECT_PARTIAL_NESTING_RESULTS_AFTER_PARSE_ERROR);
-    fixture.write(Z_PY, INVALID_PYTHON);
+    fixture.create(Z_PY, INVALID_PYTHON);
     let output = fixture.run(cli::CHECK_NESTING, cli::JSON_OUTPUT);
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());

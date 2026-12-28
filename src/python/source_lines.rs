@@ -10,7 +10,7 @@ const ORIGIN: usize = 0;
 const ONE: usize = 1;
 
 /// Borrow ordinary LF files, including those that only need a BOM removed.
-pub(super) fn normalize(text: &str) -> Cow<'_, str> {
+pub(crate) fn normalize(text: &str) -> Cow<'_, str> {
     let text = text.strip_prefix(BOM).unwrap_or(text);
     // Python treats a CRLF pair as one line ending, including inside multiline strings.
     if text.contains(CR) {
@@ -24,13 +24,13 @@ pub(super) fn normalize(text: &str) -> Cow<'_, str> {
 
 // boring:reason[69] Private offsets guarantee a zero origin and sorted starts before any caller performs binary search.
 /// AST visitors may ask for earlier lines after visiting a nested expression.
-pub(super) struct SourceLines {
+pub(crate) struct SourceLines {
     // boring:reason[24] One byte offset per physical line supports binary search in arbitrary traversal order.
     starts: Vec<usize>,
 }
 
 impl SourceLines {
-    pub(super) fn new(text: &str) -> Self {
+    pub(crate) fn new(text: &str) -> Self {
         Self {
             // boring:reason[24] Retain sorted offsets for repeated lookups, including the empty final line.
             starts: std::iter::once(ORIGIN)
@@ -39,11 +39,11 @@ impl SourceLines {
         }
     }
 
-    pub(super) fn line(&self, offset: usize) -> usize {
+    pub(crate) fn line(&self, offset: usize) -> usize {
         self.starts.partition_point(|&start| start <= offset)
     }
 
-    pub(super) fn start(&self, offset: usize) -> usize {
+    pub(crate) fn start(&self, offset: usize) -> usize {
         self.starts[self.line(offset) - ONE]
     }
 }

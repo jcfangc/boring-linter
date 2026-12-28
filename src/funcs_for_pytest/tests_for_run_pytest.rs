@@ -5,7 +5,11 @@ const PASS: &str = "print('suite passed')\n";
 #[test]
 fn successful_module_is_not_a_finding() {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join(LOCAL_MODULE), PASS).unwrap();
+    std::io::Write::write_all(
+        &mut std::fs::File::create_new(dir.path().join(LOCAL_MODULE)).unwrap(),
+        PASS.as_bytes(),
+    )
+    .unwrap();
     run_pytest(dir.path()).unwrap();
 }
 proptest::proptest! {

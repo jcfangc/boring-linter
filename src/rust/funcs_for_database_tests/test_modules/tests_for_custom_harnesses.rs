@@ -6,7 +6,11 @@ const DEFAULT: &str = "[[test]]\nname='ordinary'";
 fn an_omitted_setting_uses_the_standard_runner() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join(MANIFEST);
-    std::fs::write(&path, DEFAULT).unwrap();
+    std::io::Write::write_all(
+        &mut std::fs::File::create_new(&path).unwrap(),
+        DEFAULT.as_bytes(),
+    )
+    .unwrap();
     assert!(custom_harnesses(&path).unwrap().is_empty());
 }
 proptest::proptest! {

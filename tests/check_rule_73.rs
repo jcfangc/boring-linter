@@ -91,7 +91,7 @@ fn staged_inline_sql_uses_the_index_and_local_reason() {
         .output()
         .unwrap();
     assert!(staged.status.success(), "{staged:?}");
-    project.write(path, FN_FIND);
+    project.revise(path, FN_FIND);
     let rows = check(&project, &[cli::STAGED_FLAG], cli::FINDINGS);
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0]["path"], path);

@@ -1,5 +1,7 @@
 //! Own the scratch repository for one CLI scenario and remove it when the fixture drops.
 
+pub mod replacement;
+use replacement::{ReplaceIntent, replace_checked};
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -50,14 +52,34 @@ impl Fixture {
         fs::read_to_string(self.path().join(path)).unwrap()
     }
 
-    // boring:reason[50] Forward owned buffers and borrowed slices directly to fs::write without cloning either.
-    pub fn write(&self, path: &str, content: impl AsRef<[u8]>) {
-        fs::write(self.path().join(path), content).unwrap();
+    #[track_caller]
+    // boring:reason[50] Accept owned or borrowed fixture contents without copying the buffer.
+    pub fn create(&self, path: &str, content: impl AsRef<[u8]>) {
+        self.create_new(path, content.as_ref())
+            .unwrap_or_else(|error| panic!("cannot create {path}: {error}"));
+    }
+
+    #[track_caller]
+    // boring:reason[50] Consume temporary fixture text without cloning it for the checked revision.
+    pub fn revise(&self, path: &str, content: impl AsRef<[u8]>) {
+        let expected = self
+            .version(path)
+            .unwrap_or_else(|error| panic!("cannot observe {path}: {error}"));
+        let permit = self
+            .permit(path)
+            .unwrap_or_else(|error| panic!("cannot acquire permission for {path}: {error}"));
+        replace_checked(
+            ReplaceIntent::ReviseFixture,
+            permit,
+            expected,
+            content.as_ref(),
+        )
+        .unwrap_or_else(|error| panic!("cannot revise {path}: {error}"));
     }
 
     pub fn use_crlf(&self, path: &str) {
         let text = self.read(path).replace(super::CRLF, super::LF);
-        self.write(path, text.replace(super::LF, super::CRLF));
+        self.revise(path, text.replace(super::LF, super::CRLF));
     }
 
     pub fn run_nesting_check(&self, args: &[&str]) -> Output {
@@ -172,7 +194,11 @@ fn copy_project(source: &Path, destination: &Path) -> std::io::Result<()> {
                 "Expected a regular file at {:?}",
                 entry.path()
             );
-            fs::copy(entry.path(), target)?;
+            let mut input = fs::File::open(entry.path())?;
+            let mut output = fs::File::create_new(target)?;
+            std::io::copy(&mut input, &mut output)?;
+            output.set_permissions(input.metadata()?.permissions())?;
+            // boring:reason[51] Both handles are bound to this one copy through the final permission update.
         }
         Ok(())
     })

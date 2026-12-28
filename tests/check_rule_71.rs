@@ -132,7 +132,7 @@ fn staged_checker_does_not_infer_unseen_relations_or_read_worktree_fixes() {
     let query = SRC_DATABASES_QUERY_APPLES_MISSING_SQL;
     let partial = SRC_DATABASES_QUERY_APPLES_PURCHASES_SELECTED_RS;
     stage(&project, &[query, partial]);
-    project.write(query, SELECT_ID_FROM_APPLES);
+    project.revise(query, SELECT_ID_FROM_APPLES);
     let rows = check(&project, &[cli::STAGED_FLAG], cli::FINDINGS);
     assert_eq!(filenames(&rows), [query], "{rows:#?}");
     assert!(cause(&rows, "/missing.sql").contains("purchases"));

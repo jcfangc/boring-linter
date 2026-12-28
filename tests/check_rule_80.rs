@@ -131,36 +131,32 @@ fn frozen_migrations_are_immutable_and_new_ones_can_be_appended() {
     assert!(check(&project, &[], 0).is_empty());
 
     // Appending migrations or editing documentation must preserve frozen history.
-    project.write(
+    project.create(
         MIGRATIONS_20261223143000_NEW_SQL,
         CREATE_TABLE_PURCHASES_ID_BIGINT,
     );
-    project.write(
+    project.create(
         CRATES_ORCHARD_MIGRATIONS_20261223143000_NEW_SQL,
         ORIGINAL_QUERY,
     );
-    project.write(MIGRATIONS_README_MD, UPDATED_DOCUMENTATION);
-    project.write(
+    project.revise(MIGRATIONS_README_MD, UPDATED_DOCUMENTATION);
+    project.revise(
         TESTS_PROJECTS_FIXTURE_MIGRATIONS_0001_CREATE_SQL,
         REVISED_QUERY,
     );
-    project.write(DOCS_MIGRATIONS_EXAMPLE_SQL, REVISED_QUERY);
-    project.write(SRC_DATABASES_MUTATION_MIGRATIONS_CREATE_SQL, REVISED_QUERY);
+    project.revise(DOCS_MIGRATIONS_EXAMPLE_SQL, REVISED_QUERY);
+    project.revise(SRC_DATABASES_MUTATION_MIGRATIONS_CREATE_SQL, REVISED_QUERY);
     assert!(check(&project, &[], 0).is_empty());
 
     // Change bytes, delete a file and rename another to distinguish all three violations.
-    project.write(
+    project.revise(
         INITIAL,
         format!("{}-- Changed comment\n", project.read(INITIAL)),
     );
     std::fs::remove_file(project.path().join(UP)).unwrap();
-    std::fs::rename(
-        project.path().join(NESTED),
-        project
-            .path()
-            .join(CRATES_ORCHARD_MIGRATIONS_0001_RENAMED_SQL),
-    )
-    .unwrap();
+    project
+        .move_new(NESTED, CRATES_ORCHARD_MIGRATIONS_0001_RENAMED_SQL)
+        .unwrap();
     let expected = [NESTED, INITIAL, UP];
     let found = check(&project, &[], cli::FINDINGS);
     assert_eq!(paths(&found), expected, "{found:?}");
@@ -232,7 +228,7 @@ fn baseline_selection_requires_real_git_evidence() {
     // Advance local main while the remote reference still identifies the original baseline.
     git(&project, &[BRANCH, RENAME_BRANCH, MAIN]);
     git(&project, &[UPDATE_REF, REFS_REMOTES_ORIGIN_MAIN, &base]);
-    project.write(INITIAL, REVISED_QUERY);
+    project.revise(INITIAL, REVISED_QUERY);
     git(&project, &[cli::GIT_ADD, INITIAL]);
     commit(&project, CHANGED_LOCAL_MAIN);
     assert_eq!(paths(&check(&project, &[], 1)), [INITIAL]);
@@ -287,12 +283,12 @@ fn raw_worktree_bytes_and_alternate_index_are_independent() {
     assert_eq!(paths(&check(&project, &[], 1)), [INITIAL]);
 
     // Preserve native Git's relative alternate index behavior from a subdirectory.
-    std::fs::copy(
-        project.path().join(GIT_INDEX),
-        project.path().join(cli::ALTERNATE_INDEX),
+    std::io::copy(
+        &mut std::fs::File::open(project.path().join(GIT_INDEX)).unwrap(),
+        &mut std::fs::File::create_new(project.path().join(cli::ALTERNATE_INDEX)).unwrap(),
     )
     .unwrap();
-    project.write(INITIAL, REVISED_QUERY);
+    project.revise(INITIAL, REVISED_QUERY);
     let result = Command::new(cli::GIT)
         .current_dir(project.path())
         .env(cli::INDEX_ENV, cli::ALTERNATE_INDEX)
@@ -317,7 +313,7 @@ fn raw_worktree_bytes_and_alternate_index_are_independent() {
     assert!(check(&project, &["--staged"], 0).is_empty());
 
     // Removing the index entry and adding it only with -N cannot preserve history.
-    project.write(INITIAL, CREATE_TABLE_APPLES_ID_BIGINT);
+    project.revise(INITIAL, CREATE_TABLE_APPLES_ID_BIGINT);
     git(&project, &[cli::GIT_REMOVE, cli::CACHED_FLAG, INITIAL]);
     git(&project, &[cli::GIT_ADD, INTENT_TO_ADD, INITIAL]);
     assert_eq!(paths(&check(&project, &[], 1)), [INITIAL]);
@@ -330,7 +326,7 @@ fn local_replacement_refs_cannot_redefine_a_frozen_commit() {
     let project = fixture();
     let base = freeze(&project);
     git(&project, &[SWITCH, GIT_CONFIG_OPTION, FEATURE]);
-    project.write(INITIAL, REVISED_QUERY);
+    project.revise(INITIAL, REVISED_QUERY);
     git(&project, &[cli::GIT_ADD, INITIAL]);
     let revision = commit(&project, CHANGED_FROZEN_FILES);
     git(&project, &[REPLACE, &base, &revision]);
@@ -350,13 +346,13 @@ fn edits_across_hash_batches_and_a_deletion_keep_path_order() {
     let suffix = FILL.repeat(PADDING);
     let path = |number: usize| format!("migrations/{number:04}_{suffix}.sql");
     // Exceed the hash command budget using filenames alone, independently of the temporary root length.
-    (FIRST..COUNT).for_each(|number| project.write(&path(number), ORIGINAL_QUERY));
+    (FIRST..COUNT).for_each(|number| project.create(&path(number), ORIGINAL_QUERY));
     freeze(&project);
     let first = path(FIRST);
     let middle = path(MIDDLE);
     let last = path(LAST);
-    project.write(&first, REVISED_QUERY);
-    project.write(&last, REVISED_QUERY);
+    project.revise(&first, REVISED_QUERY);
+    project.revise(&last, REVISED_QUERY);
     std::fs::remove_file(project.path().join(&middle)).unwrap();
     let findings = check(&project, &[], cli::FINDINGS);
     assert_eq!(paths(&findings), [first, middle, last]);

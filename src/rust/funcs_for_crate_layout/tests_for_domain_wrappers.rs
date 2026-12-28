@@ -14,8 +14,16 @@ fn nested_wrapper_is_not_an_entry() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     fs::create_dir(root.join(SRC)).unwrap();
-    fs::write(root.join(MANIFEST), PACKAGE).unwrap();
-    fs::write(root.join(LIB), ENTRY).unwrap();
+    std::io::Write::write_all(
+        &mut fs::File::create_new(root.join(MANIFEST)).unwrap(),
+        PACKAGE.as_bytes(),
+    )
+    .unwrap();
+    std::io::Write::write_all(
+        &mut fs::File::create_new(root.join(LIB)).unwrap(),
+        ENTRY.as_bytes(),
+    )
+    .unwrap();
     let reports = domain_wrappers(&root.join(MANIFEST)).unwrap();
     assert_eq!(reports.len(), 1);
     assert_eq!(reports[0].name, "domain_catalog");

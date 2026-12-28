@@ -95,7 +95,7 @@ fn repository_reminder_persists_only_until_its_exemption_is_removed() {
     assert_eq!(diagnostics[0]["exemption_reason"], REASON);
 
     // Running below the root must recover the same repository decision.
-    fixture.write(AGENTS_MD, REVIEWER_REQUIREMENTS_ARE_RECORDED_HERE);
+    fixture.create(AGENTS_MD, REVIEWER_REQUIREMENTS_ARE_RECORDED_HERE);
     let nested = repository.join(NESTED);
     fs::create_dir(&nested).unwrap();
     let next = command()
@@ -152,7 +152,7 @@ fn invalid_and_conflicting_exemptions_cannot_silence_the_reminder() {
     // Reject unknown records and incomplete evidence before publishing any diagnostics.
     for record in [RULE_UNKNOWN_REASON_STALE, RULE_REVIEWER_REQUIREMENTS_REASON] {
         // Replace the entire lock to isolate each malformed record.
-        fixture.write(cli::LOCK_FILE, record);
+        fixture.revise(cli::LOCK_FILE, record);
         let invalid = fixture.run(COMMAND, cli::JSON_OUTPUT);
         assert_eq!(invalid.status.code(), Some(2), "{invalid:?}");
         assert!(invalid.stdout.is_empty());
@@ -163,7 +163,7 @@ fn invalid_and_conflicting_exemptions_cannot_silence_the_reminder() {
 fn commit_reminders_reconfirm_legacy_exemption_and_require_separate_reasons() {
     let fixture = Fixture::empty(CASE_MIGRATE_LEGACY_REVIEWER_EXEMPTION_AND_RECORD_COMMIT_RULES);
     let repository = fixture.path().to_path_buf();
-    fixture.write(
+    fixture.create(
         cli::LOCK_FILE,
         RULE_REVIEWER_REQUIREMENTS_REASON_REVIEWER_POLICY_RECORDED,
     );
@@ -269,7 +269,7 @@ fn changed_rule_requires_a_new_exemption_even_with_the_same_alias() {
     let fixture = Fixture::empty(CASE_RECONFIRM_EXEMPTION_AFTER_RULE_LITERAL_CHANGES);
     let rule = RULE_4;
     let old_fingerprint = ZERO_DIGIT.repeat(cli::SHA256_HEX_LENGTH);
-    fixture.write(
+    fixture.create(
         cli::LOCK_FILE,
         serde_json::json!([
             {"rule": "COMMIT_MESSAGE_REQUIREMENTS", "fingerprint": old_fingerprint, "reason": "Previous hook contract"}

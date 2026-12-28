@@ -33,7 +33,7 @@ const BROKEN_SOURCE: &[u8] = &[0xff];
 #[test]
 fn only_the_named_subtrees_are_pruned_before_decoding() {
     let project = Fixture::from_project(PROJECT);
-    project.write(INPUT, BROKEN_SOURCE);
+    project.revise(INPUT, BROKEN_SOURCE);
     project.stage(ALL);
     // Prefix collisions and Git metacharacters must leave siblings visible.
     for args in [NESTING, INDEX] {
@@ -53,7 +53,7 @@ fn only_the_named_subtrees_are_pruned_before_decoding() {
 fn policy_and_sources_use_the_same_snapshot() {
     let project = Fixture::from_project(PROJECT);
     project.stage(ALL);
-    project.write(POLICY, DISABLED);
+    project.revise(POLICY, DISABLED);
     assert_eq!(project.check_json(NESTING, WARNING).len(), ALL_NESTED_FILES);
     assert_eq!(project.check_json(INDEX, WARNING).len(), EXPECTED.len());
     assert!(!project.check_json(TRACKED_RATIO, WARNING).is_empty());
@@ -65,7 +65,7 @@ fn invalid_boundaries_fail_closed() {
     // Each malformed policy must fail before the first finding reaches stdout.
     for config in INVALID {
         // Replace the policy before checking the next malformed boundary.
-        project.write(POLICY, config);
+        project.revise(POLICY, config);
         let output = project.run_nesting_check(&[]);
         assert_eq!(output.status.code(), Some(BAD_INPUT));
         assert!(output.stdout.is_empty());
@@ -81,9 +81,9 @@ const SELECTED: &[&str] = &[DRIVER, INPUT];
 #[test]
 fn explicit_config_replaces_defaults_and_keeps_directory_paths_root_relative() {
     let project = Fixture::from_project(PROJECT);
-    project.write(CUSTOM_POLICY, CUSTOM_CONTENT);
+    project.create(CUSTOM_POLICY, CUSTOM_CONTENT);
     project.stage(ALL);
-    project.write(CUSTOM_POLICY, project.read(POLICY));
+    project.revise(CUSTOM_POLICY, project.read(POLICY));
     // The staged selector includes the sample excluded by the default policy.
     let staged = project.check_json(CUSTOM_INDEX, WARNING);
     assert!(

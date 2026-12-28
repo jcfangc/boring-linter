@@ -7,7 +7,11 @@ const RUNTIME: &str = r#"fn f(){sqlx::query(include_str!("api.sql"));}"#;
 #[test]
 fn runtime_include_needs_no_metadata() {
     let root = tempfile::tempdir().unwrap();
-    std::fs::write(root.path().join(MANIFEST), CONTENT).unwrap();
+    std::io::Write::write_all(
+        &mut std::fs::File::create_new(root.path().join(MANIFEST)).unwrap(),
+        CONTENT.as_bytes(),
+    )
+    .unwrap();
     let result = crate::database::scan(&[Path::new(HOST)], &[RULE], Some(root.path()), |_| {
         // Supply only the runtime query so no metadata inventory is needed.
         Ok(RUNTIME.to_owned())

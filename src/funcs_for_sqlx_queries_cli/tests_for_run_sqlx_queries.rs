@@ -5,7 +5,11 @@ const INVALID: &str = r#"{"skip_directories":["../outside"]}"#;
 #[test]
 fn directory_escape_is_rejected_before_git_discovery() {
     let root = tempfile::tempdir().unwrap();
-    std::fs::write(root.path().join(CONFIG), INVALID).unwrap();
+    std::io::Write::write_all(
+        &mut std::fs::File::create_new(root.path().join(CONFIG)).unwrap(),
+        INVALID.as_bytes(),
+    )
+    .unwrap();
     let args = SqlxQueryArgs {
         files: Default::default(),
         format: Format::Json,

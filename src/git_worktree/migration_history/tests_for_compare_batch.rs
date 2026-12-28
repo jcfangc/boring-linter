@@ -1,7 +1,8 @@
 //! Raw bytes must match even when the decoded SQL is equivalent.
 use super::{
     Frozen, HashRequest, MigrationHistoryReview, Path, compare_batch,
-    test_support_for_check_migration_history::repository, tree_entries,
+    test_support_for_check_migration_history::{baseline_with_file, repository},
+    tree_entries,
 };
 const HEAD: &str = "HEAD";
 const FIRST: &str = "migrations/initial.sql";
@@ -9,7 +10,8 @@ const CRLF: &str = "SELECT 1;\r\n";
 
 #[test]
 fn line_ending_change_is_visible() {
-    let temp = repository();
+    let baseline = baseline_with_file();
+    let temp = baseline.temp;
     let root = temp.path();
     let entries = tree_entries(root, HEAD).unwrap();
     let path = Path::new(FIRST);
@@ -21,7 +23,10 @@ fn line_ending_change_is_visible() {
         migration: &migration,
         full_path: root.join(path),
     };
-    std::fs::write(&request.full_path, CRLF).unwrap();
+    // Replace the final LF with CRLF on the original file without reopening its path.
+    let file = baseline.file;
+    std::io::Seek::rewind(&mut &file).unwrap();
+    std::io::Write::write_all(&mut &file, CRLF.as_bytes()).unwrap();
     let review = {
         // Compare the CRLF bytes against the original LF blob.
         let mut review = MigrationHistoryReview::default();

@@ -67,7 +67,7 @@ fn only_exact_suite_paths_in_a_workspace_are_checked() {
     ] {
         // Create each candidate at its actual Cargo-relative path before checking ownership.
         std::fs::create_dir_all(project.path().join(path).parent().unwrap()).unwrap();
-        project.write(path, TEST_FN_DEMO);
+        project.create(path, TEST_FN_DEMO);
     }
     let rows = project.check_json(RULE, cli::FINDINGS);
     assert_eq!(rows.len(), 3, "{rows:#?}");
@@ -84,7 +84,7 @@ fn only_exact_suite_paths_in_a_workspace_are_checked() {
 fn staged_test_attributes_reasons_and_scoped_exemptions_are_independent() {
     let project = Fixture::from_project(CASE_REVIEW);
     project.stage(&[OPS, MIGRATIONS]);
-    project.write(OPS, EXPLAINED_POOL_EXCEPTION);
+    project.revise(OPS, EXPLAINED_POOL_EXCEPTION);
     assert!(project.check_json(&["--rule", "96", OPS], 0).is_empty());
     // The working tree lock cannot explain tests in the index until staged.
     // Exercise each scope with its own path so a swapped selector cannot pass.

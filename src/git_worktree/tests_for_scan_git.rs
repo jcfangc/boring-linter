@@ -37,7 +37,11 @@ fn exclusion_keeps_native_bytes_distinct_from_replacement_characters() {
     let excluded = PathBuf::from(std::ffi::OsStr::from_bytes(RAW));
     let folder = temp.path().join(&excluded);
     fs::create_dir(&folder).unwrap();
-    fs::write(folder.join(CHILD), CONTENT).unwrap();
+    std::io::Write::write_all(
+        &mut fs::File::create_new(folder.join(CHILD)).unwrap(),
+        CONTENT.as_bytes(),
+    )
+    .unwrap();
     write(temp.path(), SIBLING_PATH);
     let bytes = scan_git(temp.path(), UNTRACKED, &[], &[excluded]).unwrap();
     assert_eq!(bytes, "bad-�/sibling.rs\0".as_bytes());

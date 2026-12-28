@@ -82,7 +82,7 @@ fn batch_cleanup_can_explain_zero_rows_and_count_only_reporting() {
     );
     assert_ne!(rows[2]["cause"], rows[3]["cause"]);
     let unexplained = project.read(BATCH).replace(REASON_84, REASON_83);
-    project.write(BATCH, unexplained);
+    project.revise(BATCH, unexplained);
     let rows = project.check_json(&[cli::RULE_FLAG, RULE_84, BATCH], cli::FINDINGS);
     assert_eq!(
         Fixture::sites(&rows),
@@ -159,8 +159,8 @@ fn staged_sql_and_rust_use_scoped_exemptions_from_the_index() {
     let project = Fixture::from_project(PROJECT);
     let args = [cli::STAGED_FLAG, cli::RULE_FLAG, RULE_84];
     stage(&project, &[BATCH, INLINE]);
-    project.write(BATCH, DELETE_FROM_ORDERS_WHERE_EXPIRED_RETURNING_ID);
-    project.write(INLINE, FN_CLEAR);
+    project.revise(BATCH, DELETE_FROM_ORDERS_WHERE_EXPIRED_RETURNING_ID);
+    project.revise(INLINE, FN_CLEAR);
     assert!(
         project
             .check_json(&["--rule", "84", BATCH, INLINE], 0)

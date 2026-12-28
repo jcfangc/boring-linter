@@ -5,6 +5,7 @@ use serde::Serialize;
 mod config;
 pub use config::Config;
 pub mod consts;
+pub mod file_operations;
 pub mod general;
 pub mod git_worktree;
 pub mod python;
@@ -78,7 +79,11 @@ pub struct Diagnostic<'a> {
 }
 
 mod rule_requirements {
-    include!(concat!(env!("OUT_DIR"), "/rule_requirements.rs"));
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/",
+        env!("BORING_RULE_REQUIREMENTS")
+    ));
 }
 
 #[cfg(test)]

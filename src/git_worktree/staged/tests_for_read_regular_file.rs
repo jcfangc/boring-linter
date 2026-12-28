@@ -12,7 +12,7 @@ fn directory_containing_one_file_is_rejected() {
     let root = temp.path();
     let directory = root.join(LOCK);
     std::fs::create_dir(&directory).unwrap();
-    std::fs::File::create(directory.join(CHILD)).unwrap();
+    std::fs::File::create_new(directory.join(CHILD)).unwrap();
     git(root, ADD);
     let reader = StagedFiles {
         working_directory: root.into(),

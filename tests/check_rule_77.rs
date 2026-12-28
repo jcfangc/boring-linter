@@ -98,7 +98,7 @@ fn staged_ddl_is_checked_without_reading_the_worktree_fix() {
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
-    project.write(OPERATIONS_RS, FN_CREATE);
+    project.revise(OPERATIONS_RS, FN_CREATE);
     let rows = check(&project, &[cli::STAGED_FLAG], cli::FINDINGS);
     assert!(sites(&rows).eq([INLINE_DDL]), "{rows:?}");
 }

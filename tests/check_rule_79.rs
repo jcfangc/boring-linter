@@ -77,7 +77,7 @@ fn sqlx_dependency_and_migrations_activate_native_validation_reminder() {
 
     // Removing the SQLx dependency must deactivate the reminder.
     let manifest = project.read(cli::MANIFEST);
-    project.write(cli::MANIFEST, manifest.replace(PACKAGE_SQLX, PACKAGE_SERDE));
+    project.revise(cli::MANIFEST, manifest.replace(PACKAGE_SQLX, PACKAGE_SERDE));
     assert!(check(&project, 0).is_empty());
     let root = project.path().to_owned();
     drop(project);

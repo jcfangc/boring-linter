@@ -10,7 +10,11 @@ const INPUT: &str = "[workspace]\nmembers=[]";
 fn virtual_manifest_is_not_a_package() {
     let dir = tempfile::tempdir().unwrap();
     let manifest = dir.path().join(MANIFEST);
-    fs::write(&manifest, INPUT).unwrap();
+    std::io::Write::write_all(
+        &mut fs::File::create_new(&manifest).unwrap(),
+        INPUT.as_bytes(),
+    )
+    .unwrap();
     assert!(read_cargo_package(&manifest).is_err());
 }
 proptest::proptest! {

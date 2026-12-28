@@ -135,7 +135,7 @@ fn ci_merges_config_and_cli_inputs_in_stable_order() {
 #[test]
 fn ci_can_distinguish_clean_json_from_an_execution_failure() {
     let fixture = Fixture::from_project(CASE_REJECT_PARTIAL_CI_RESULTS);
-    fixture.write(Z_INVALID_RS, [cli::INVALID_UTF8]);
+    fixture.create(Z_INVALID_RS, [cli::INVALID_UTF8]);
 
     // Selecting just the clean file must produce a valid empty JSON array.
     let clean = fixture.run_nesting_check(&[CLEAN_RS, cli::FORMAT_FLAG, cli::JSON]);
@@ -166,7 +166,7 @@ fn ci_can_distinguish_clean_json_from_an_execution_failure() {
 fn filename_with_newline_cannot_forge_a_human_diagnostic() {
     let fixture = Fixture::empty(CASE_NEWLINE_PATH);
     let name = FORGED_DIAGNOSTIC_PATH;
-    fixture.write(name, NESTED);
+    fixture.create(name, NESTED);
 
     // JSON must preserve the original filename for machine consumers.
     let json = fixture.run_nesting_check(&[name, cli::FORMAT_FLAG, cli::JSON]);
@@ -215,7 +215,11 @@ fn non_utf8_paths_fail_before_any_diagnostic_is_written() {
     let fixture = Fixture::from_project(CASE_REJECT_NON_UTF8_PATH);
     const INVALID_PATH: &[u8] = b"z\xff.rs";
     let raw = OsStr::from_bytes(INVALID_PATH);
-    fs::write(fixture.path().join(raw), NESTED).unwrap();
+    std::io::Write::write_all(
+        &mut fs::File::create_new(fixture.path().join(raw)).unwrap(),
+        NESTED.as_bytes(),
+    )
+    .unwrap();
 
     // Both renderers must fail before publishing partial results.
     for format in [cli::HUMAN, cli::JSON] {
@@ -231,16 +235,16 @@ fn non_utf8_paths_fail_before_any_diagnostic_is_written() {
 fn unsupported_source_encoding_is_not_miscounted() {
     let fixture = Fixture::empty(CASE_ENCODING);
     let content = WINDOWS_COMMENT.repeat(cli::UTF16_COMMENT_REPETITIONS);
-    fixture.write(UTF8_RS, &content);
+    fixture.create(UTF8_RS, &content);
     // Include the BOM in the same byte stream as the encoded fixture.
     const BOM: u16 = 0xfeff;
     let units = std::iter::once(BOM).chain(content.encode_utf16());
-    fixture.write(
+    fixture.create(
         UTF16_LE_RS,
         // boring:reason[24] The fixture writer takes a contiguous buffer for one fixed-size little-endian input.
         units.clone().flat_map(u16::to_le_bytes).collect::<Vec<_>>(),
     );
-    fixture.write(
+    fixture.create(
         UTF16_BE_PY,
         // boring:reason[24] Write the big-endian counterpart from the same units after releasing the little-endian buffer.
         units.flat_map(u16::to_be_bytes).collect::<Vec<_>>(),
