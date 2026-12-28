@@ -8,8 +8,16 @@ const RULE: u16 = 94;
 #[test]
 fn target_outside_snapshot_does_not_generate_obligations() {
     let root = tempfile::tempdir().unwrap();
-    std::fs::write(root.path().join(MANIFEST), PACKAGE).unwrap();
-    std::fs::write(root.path().join(SOURCE), FUNCTION).unwrap();
+    std::io::Write::write_all(
+        &mut std::fs::File::create_new(root.path().join(MANIFEST)).unwrap(),
+        PACKAGE.as_bytes(),
+    )
+    .unwrap();
+    std::io::Write::write_all(
+        &mut std::fs::File::create_new(root.path().join(SOURCE)).unwrap(),
+        FUNCTION.as_bytes(),
+    )
+    .unwrap();
     let snapshot = Worktree {
         root: root.path().into(),
         sources: Default::default(),

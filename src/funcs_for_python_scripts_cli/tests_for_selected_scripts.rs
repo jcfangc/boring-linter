@@ -6,7 +6,11 @@ const BODY: &str = "pass";
 fn script_outside_git_still_runs_validation() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join(FILE);
-    std::fs::write(&path, BODY).unwrap();
+    std::io::Write::write_all(
+        &mut std::fs::File::create_new(&path).unwrap(),
+        BODY.as_bytes(),
+    )
+    .unwrap();
     assert_eq!(
         selected_scripts([path.clone()].into(), None).unwrap(),
         [path]

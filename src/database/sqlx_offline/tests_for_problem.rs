@@ -8,7 +8,11 @@ fn cache_retains_first_failure_within_one_scan() {
     let hash = digest(QUERY);
     let path = Path::new(CACHE).join(format!("query-{hash}.json"));
     std::fs::create_dir(root.path().join(CACHE)).unwrap();
-    std::fs::write(root.path().join(&path), METADATA).unwrap();
+    std::io::Write::write_all(
+        &mut std::fs::File::create_new(root.path().join(&path)).unwrap(),
+        METADATA,
+    )
+    .unwrap();
     let mut cache = OfflineCache::new(root.path());
     cache.tracked = Some([path.clone()].into());
     let first = cache.problem(&hash).unwrap();

@@ -35,11 +35,11 @@ const RULE: &[&str] = &["--rule", "94"];
 fn inline_and_external_unit_tests_cover_only_their_declaring_module() {
     let project = Fixture::from_project(PROJECT);
     assert!(project.check_json(RULE, 0).is_empty());
-    project.write(
+    project.revise(
         LIMITS,
         project.read(LIMITS).replace(WIRED_TEST_MODULE, EMPTY),
     );
-    project.write(
+    project.revise(
         cli::LIBRARY_ROOT,
         format!(
             "{}\n#[cfg(test)] mod tests_for_capped {{ #[test] fn unrelated() {{}} }}",
@@ -55,13 +55,13 @@ fn inline_and_external_unit_tests_cover_only_their_declaring_module() {
 #[test]
 fn trait_defaults_and_same_named_methods_require_distinct_test_modules() {
     let project = Fixture::from_project(PROJECT);
-    project.write(
+    project.revise(
         cli::LIBRARY_ROOT,
         project
             .read(cli::LIBRARY_ROOT)
             .replace(TESTS_FOR_PERMITS, TESTS_FOR_AVAILABLE),
     );
-    project.write(
+    project.revise(
         LIMITS,
         project
             .read(LIMITS)
@@ -89,7 +89,7 @@ fn test_helpers_comments_and_inactive_tests_do_not_cover_a_private_function() {
     // Keep the external module connected while changing the evidence inside it.
     for body in [FN_HELPER, COMMENTED_TEST, IGNORED_TEST, DISABLED_TEST] {
         // Replace the entire external module so an earlier active test cannot survive.
-        project.write(EXTERNAL, body);
+        project.revise(EXTERNAL, body);
         let rows = project.check_json(RULE, cli::FINDINGS);
         assert_eq!(
             Fixture::sites(&rows),
@@ -103,7 +103,7 @@ fn test_helpers_comments_and_inactive_tests_do_not_cover_a_private_function() {
 #[test]
 fn a_disabled_cargo_harness_cannot_run_the_declared_tests() {
     let project = Fixture::from_project(PROJECT);
-    project.write(
+    project.revise(
         cli::MANIFEST,
         format!("{}\n[lib]\nharness = false\n", project.read("Cargo.toml")),
     );
@@ -145,7 +145,7 @@ fn partial_scans_cannot_establish_unit_test_coverage() {
 #[test]
 fn local_functions_and_private_helpers_create_their_own_obligations() {
     let project = Fixture::from_project(PROJECT);
-    project.write(cli::LIBRARY_ROOT, NESTED_FUNCTIONS);
+    project.revise(cli::LIBRARY_ROOT, NESTED_FUNCTIONS);
     let rows = project.check_json(RULE, cli::FINDINGS);
     assert_eq!(Fixture::sites(&rows), [cli::site(94, 2)], "{rows:#?}");
     assert!(

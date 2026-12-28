@@ -437,7 +437,7 @@ fn compiled_catalog_and_runtime_scope_use_the_same_digest() {
 fn old_numeric_fingerprint_is_read_and_requires_explicit_reconfirmation() {
     let project = Fixture::from_project(CASE_PREVIOUS_FINGERPRINT_NEEDS_RECONFIRMATION);
     let old = project.read(PREVIOUS_LOCK_JSON);
-    project.write(cli::LOCK_FILE, &old);
+    project.create(cli::LOCK_FILE, &old);
     let rows = project.run(
         cli::CHECK,
         &[cli::RULE_FLAG, RULE_6, cli::FORMAT_FLAG, cli::JSON],
@@ -507,7 +507,7 @@ fn presentation_and_installation_cannot_revoke_reviews() {
     );
     assert_eq!(
         changed(&before, &change_file("src/check_reminders.rs")),
-        [28, 44, 49, 52, 67, 72, 74, 76, 79]
+        [28, 44, 49, 52, 67, 72, 74, 76, 79, 106]
     );
     assert_eq!(
         changed(&before, &change_file("src/rules/scope.rs")).len(),
@@ -527,7 +527,7 @@ fn presentation_and_installation_cannot_revoke_reviews() {
 #[test]
 fn stale_lock_blocks_silent_unselected_and_staged_checks() {
     let project = Fixture::from_project(CASE_STALE_WITHOUT_SOURCE);
-    project.write(cli::LOCK_FILE, project.read(OLD_JSON));
+    project.create(cli::LOCK_FILE, project.read(OLD_JSON));
     project.stage(&[cli::LOCK_FILE]);
     let rows = project.check_json(&[cli::RULE_FLAG, RULE_6], cli::FINDINGS);
     assert_eq!(rows.len(), 2);
@@ -544,7 +544,7 @@ fn stale_lock_blocks_silent_unselected_and_staged_checks() {
     assert_eq!(rows[0]["evidence"]["affected_rules"], 2);
     assert!(rows[0]["evidence"]["changed_inputs"].is_null());
     assert!(rows[1]["suggestion"].as_str().unwrap().contains("Remove"));
-    project.write(cli::LOCK_FILE, EMPTY_LOCK);
+    project.revise(cli::LOCK_FILE, EMPTY_LOCK);
     assert!(project.check_json(&["--rule", "6"], 0).is_empty());
     assert_eq!(project.check_json(&["--staged", "--rule", "6"], 1).len(), 2);
 }
@@ -566,7 +566,7 @@ fn genuine_shared_input_change_gives_structural_advice() {
     let old = &maps[&cli::NESTING_NUMBER];
     let pin = fingerprints::scoped_digest(&fingerprints::digest(old), REPOSITORY, EMPTY);
     let record = serde_json::json!([{"number":6,"scope":{"kind":"repository"},"inputs":old,"fingerprint":pin,"reason":"Old dispatch."}]);
-    project.write(cli::LOCK_FILE, record.to_string());
+    project.create(cli::LOCK_FILE, record.to_string());
     let rows = project.check_json(&[cli::RULE_FLAG, RULE_6], cli::FINDINGS);
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["evidence"]["recorded"], pin);
@@ -591,7 +591,7 @@ fn genuine_shared_input_change_gives_structural_advice() {
 #[test]
 fn a_live_parent_cannot_hide_a_stale_child_or_renew_it() {
     let project = Fixture::from_project(CASE_PREVIOUS_FINGERPRINT_NEEDS_RECONFIRMATION);
-    project.write(cli::LOCK_FILE, project.read(PREVIOUS_LOCK_JSON));
+    project.create(cli::LOCK_FILE, project.read(PREVIOUS_LOCK_JSON));
     assert!(
         project
             .run(

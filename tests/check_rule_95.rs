@@ -53,7 +53,7 @@ fn only_an_enabled_test_inside_the_property_macro_counts() {
         DISABLED_PROPERTY,
     ] {
         // Change only the property declaration, leaving the production functions intact.
-        project.write(EXTERNAL, body);
+        project.revise(EXTERNAL, body);
         let rows = project.check_json(&[cli::RULE_FLAG, RULE_95], cli::FINDINGS);
         assert_eq!(
             Fixture::sites(&rows),
@@ -67,7 +67,7 @@ fn only_an_enabled_test_inside_the_property_macro_counts() {
 fn local_reasons_only_explain_the_matching_kind_of_test() {
     let project = Fixture::from_project(PROJECT);
     let source = EXPLAINED_UNIT_TEST_EXCEPTION;
-    project.write(SOURCE, source);
+    project.revise(SOURCE, source);
     let rows = project.check_json(BOTH, cli::FINDINGS);
     assert_eq!(
         Fixture::sites(&rows),

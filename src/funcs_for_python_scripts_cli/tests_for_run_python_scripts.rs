@@ -7,7 +7,11 @@ const TOOL: &str = "missing";
 fn non_python_input_is_an_error() {
     let root = tempfile::tempdir().unwrap();
     let file = root.path().join(SCRIPT);
-    std::fs::write(&file, BODY).unwrap();
+    std::io::Write::write_all(
+        &mut std::fs::File::create_new(&file).unwrap(),
+        BODY.as_bytes(),
+    )
+    .unwrap();
     let args = PythonScriptArgs {
         files: [file].into(),
         format: Format::Json,

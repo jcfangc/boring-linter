@@ -74,7 +74,7 @@ fn local_reasons_and_scope_exemptions_follow_the_checked_snapshot() {
 
     // A script shebang, BOM and CRLF must preserve original diagnostic lines.
     project.use_crlf(source);
-    project.write(
+    project.revise(
         source,
         format!(
             "\u{feff}#!/usr/bin/env rust-script\r\n{}",
@@ -83,7 +83,7 @@ fn local_reasons_and_scope_exemptions_follow_the_checked_snapshot() {
     );
     cli::assert_lines(&check(&project, &[], cli::FINDINGS), SHIFTED_LINES);
     stage(&project, &[source]);
-    project.write(source, STRUCT_EMPTY);
+    project.revise(source, STRUCT_EMPTY);
     assert!(check(&project, &[], 0).is_empty());
     cli::assert_lines(
         &check(&project, &[cli::STAGED_FLAG], cli::FINDINGS),

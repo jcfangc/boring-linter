@@ -6,7 +6,11 @@ const MALFORMED: &str = "[";
 #[test]
 fn malformed_manifests_do_not_become_synthetic_packages() {
     let root = tempfile::tempdir().unwrap();
-    std::fs::write(root.path().join(CARGO), MALFORMED).unwrap();
+    std::io::Write::write_all(
+        &mut std::fs::File::create_new(root.path().join(CARGO)).unwrap(),
+        MALFORMED.as_bytes(),
+    )
+    .unwrap();
     assert!(test_packages(root.path()).is_err());
 }
 proptest::proptest! {

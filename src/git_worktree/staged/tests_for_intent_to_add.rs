@@ -9,7 +9,7 @@ const ADD: &[&str] = &["add", FILE];
 fn a_real_empty_blob_remains_visible() {
     let temp = repository();
     let root = temp.path();
-    std::fs::File::create(root.join(FILE)).unwrap();
+    std::fs::File::create_new(root.join(FILE)).unwrap();
     git(root, ADD);
     assert!(!intent_to_add(root, &root.join(FILE)).unwrap());
 }

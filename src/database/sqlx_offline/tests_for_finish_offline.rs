@@ -19,7 +19,11 @@ fn external_query_uses_selected_snapshot_without_reopening_file() {
         .status()
         .unwrap();
     assert!(status.success());
-    std::fs::write(root.path().join(MANIFEST), TOML).unwrap();
+    std::io::Write::write_all(
+        &mut std::fs::File::create_new(root.path().join(MANIFEST)).unwrap(),
+        TOML.as_bytes(),
+    )
+    .unwrap();
     let paths = [Path::new(HOST), Path::new(FILE)];
     let sources = [CALL, QUERY];
     let result = crate::database::scan(&paths, &[RULE], Some(root.path()), |index| {

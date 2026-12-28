@@ -14,6 +14,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
+CREATE_TEXT: Final = "x"
+CREATE_BINARY: Final = "xb"
+READ_BINARY: Final = "rb"
 RUST: Final = """pub fn excessive(a: bool, mut b: bool, c: bool) {
     if a {
         while b {
@@ -286,7 +289,9 @@ def selected(
 
 def verify_clippy(root: Path, probe: Path, any_only: bool = False) -> None:
     # Reproduce the project's Clippy configuration without compiling its dependencies.
-    (probe / MANIFEST).write_text(PROBE_PACKAGE + clippy_settings(root), encoding=UTF8)
+    with (probe / MANIFEST).open(CREATE_TEXT, encoding=UTF8) as destination:
+        # Fail if the temporary workspace already contains this file.
+        destination.write(PROBE_PACKAGE + clippy_settings(root))
     config: Path = root / HIDDEN_CONFIG
     # Clippy prefers the hidden configuration when both files exist.
     if not config.is_file():
@@ -295,9 +300,16 @@ def verify_clippy(root: Path, probe: Path, any_only: bool = False) -> None:
     # Leave the probe unconfigured when the project supplies no file.
     if config.is_file():
         # Preserve the selected filename so Clippy discovers it normally.
-        shutil.copyfile(config, probe / config.name)
+        with (
+            config.open(READ_BINARY) as settings,
+            (probe / config.name).open(CREATE_BINARY) as copy,
+        ):
+            # The probe owns only the destination created by this call.
+            shutil.copyfileobj(settings, copy)
     (probe / SRC).mkdir()
-    (probe / LIB).write_text(RUST, encoding=UTF8)
+    with (probe / LIB).open(CREATE_TEXT, encoding=UTF8) as destination:
+        # Fail if the temporary workspace already contains this file.
+        destination.write(RUST)
     subprocess.run(GENERATE, cwd=probe, check=True)
     env: dict[str, str] = os.environ.copy()
     env[TARGET_ENV] = str(probe / TARGET)

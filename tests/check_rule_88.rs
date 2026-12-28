@@ -89,7 +89,7 @@ fn reassigning_the_lookup_value_does_not_check_the_other_columns() {
 fn long_chains_preserve_the_required_equality_without_enumerating_alternatives() {
     let project = Fixture::from_project(PROJECT);
     let alternatives = ACTIVE_OR_RETIRED_AND.repeat(DISJUNCTION_COUNT);
-    project.write(
+    project.revise(
         APPLY_SQL,
         format!("UPDATE stock SET qty = $2 WHERE {alternatives}qty = $3;"),
     );
@@ -128,7 +128,7 @@ fn local_reasons_apply_to_one_update_and_one_check() {
 fn staged_sqlx_arguments_and_exemptions_share_the_index_snapshot() {
     let project = Fixture::from_project(PROJECT);
     project.stage(&[IMPORT_RS]);
-    project.write(IMPORT_RS, FN_IMPORT);
+    project.revise(IMPORT_RS, FN_IMPORT);
     assert!(
         project
             .check_json(&["--rule", "88", "import.rs"], 0)

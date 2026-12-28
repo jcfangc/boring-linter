@@ -21,7 +21,7 @@ const TYPE_Z_RS: &str = "type_z.rs";
 #[test]
 fn type_owner_filenames_match_top_level_definitions_only() {
     let fixture = Fixture::from_project(CASE_REVIEW_OWNER_NAME_AGAINST_TOP_LEVEL_RUST_TYPES);
-    fixture.write(OTHER_RS, NOT_PARSED_OUTSIDE_THE_NAMING_CONVENTION);
+    fixture.create(OTHER_RS, NOT_PARSED_OUTSIDE_THE_NAMING_CONVENTION);
     let output = fixture.run(cli::CHECK_RUST_LAYOUT, cli::JSON_OUTPUT);
     assert_eq!(output.status.code(), Some(1), "{:?}", output.stderr);
     let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
@@ -43,7 +43,7 @@ fn type_owner_filenames_match_top_level_definitions_only() {
 #[test]
 fn incomplete_type_owner_source_fails_without_partial_json() {
     let fixture = Fixture::from_project(CASE_REJECT_PARTIAL_LAYOUT_REPORT_AFTER_PARSE_ERROR);
-    fixture.write(TYPE_Z_RS, STRUCT_Z);
+    fixture.create(TYPE_Z_RS, STRUCT_Z);
     let result = fixture.run(cli::CHECK_RUST_LAYOUT, cli::JSON_OUTPUT);
     assert_eq!(result.status.code(), Some(2));
     assert!(result.stdout.is_empty());

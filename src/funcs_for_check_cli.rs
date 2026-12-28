@@ -32,7 +32,7 @@ const ROLES: u16 = 45;
 const RUST_UNIT: u16 = 94;
 const RUST_PROPERTIES: u16 = 95;
 const DATABASE_PROJECT: &[u16] = &[67, 72, OFFLINE, 76, 79, RUNNER_NUMBER];
-const WORKTREE_ONLY: &[u16] = &[10, 11, OWNER, 28, PYTEST, SCRIPT_RATIO_NUMBER, 52, 74];
+const WORKTREE_ONLY: &[u16] = &[10, 11, OWNER, 28, PYTEST, SCRIPT_RATIO_NUMBER, 52, 74, 106];
 const PROJECT_RULES: std::ops::RangeInclusive<u16> = 31..=49;
 const INVALID_HISTORY: &str =
     "Rule 80 needs the complete repository snapshot. Run without file selectors.";

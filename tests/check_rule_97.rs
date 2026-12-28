@@ -16,7 +16,6 @@ const DB_TESTS_MIGRATIONS_MAIN_RS: &str = "db/tests/migrations/main.rs:\n";
 const DEPS: &str = "deps";
 const DEPS_JOB: &str = "deps/job";
 const DEPS_JOB_D: &str = "deps/job.d";
-const EMPTY: &str = "";
 const FILTER_WITH_SPACE: &str = "test name";
 const INIT: &str = "init";
 const MISSING: &str = "missing";
@@ -78,7 +77,7 @@ fn check_is_read_only_and_initialization_is_idempotent() {
     assert!(String::from_utf8_lossy(&repeated.stdout).contains("Files created: 0"));
     assert_eq!(project.read(SCRIPT), script);
     assert_eq!(project.read(CONFIG), config);
-    project.write(CONFIG, format!("{config}\n[build]\njobs = 2\n"));
+    project.revise(CONFIG, format!("{config}\n[build]\njobs = 2\n"));
     fs::remove_file(project.path().join(SCRIPT)).unwrap();
     init(&project, CHECK, cli::SUCCESS);
     assert_eq!(project.read(SCRIPT), script);
@@ -101,7 +100,7 @@ fn unrelated_repositories_and_unsupported_rules_do_not_create_files() {
         Some(2)
     );
     assert!(!project.path().join(CONFIG).exists());
-    project.write(DB_CARGO_TOML, PACKAGE_MANIFEST);
+    project.revise(DB_CARGO_TOML, PACKAGE_MANIFEST);
     init(&project, CHECK, cli::SUCCESS);
     assert!(!project.path().join(SCRIPT).exists());
 }
@@ -114,7 +113,7 @@ fn conflicts_preserve_both_files_and_custom_runners_can_be_exempted() {
         let project = Fixture::from_project(CASE_STORE);
         fs::create_dir(project.path().join(path).parent().unwrap()).unwrap();
         let custom = CUSTOM_RUNNER_CONFIG;
-        project.write(path, custom);
+        project.create(path, custom);
         init(&project, &[], cli::FINDINGS);
         assert!(!project.path().join(other).exists());
         assert_eq!(project.read(path), custom);
@@ -144,12 +143,12 @@ fn runner_drift_and_target_overrides_are_visible_without_repairs() {
     let project = Fixture::from_project(CASE_STORE);
     init(&project, CHECK, cli::SUCCESS);
     let original = project.read(SCRIPT);
-    project.write(SCRIPT, format!("{original}# edited\n"));
+    project.revise(SCRIPT, format!("{original}# edited\n"));
     assert_eq!(project.check_json(CHECK, 1).len(), 1);
     init(&project, CHECK, cli::FINDINGS);
     assert!(project.read(SCRIPT).ends_with("# edited\n"));
-    project.write(SCRIPT, original);
-    project.write(
+    project.revise(SCRIPT, original);
+    project.revise(
         CONFIG,
         format!(
             "{}\n[target.x86_64-unknown-linux-gnu]\nrunner='custom'\n",
@@ -195,8 +194,8 @@ struct Override<'a> {
 fn run_workspace(project: &Fixture, extra: &Option<Override<'_>>, ok: bool) -> String {
     use std::process::Command;
     let root = project.path();
-    let log = root.join(PODMAN_LOG);
-    fs::write(&log, EMPTY).unwrap();
+    // Each run owns a fresh log, including repeated runs of the same workspace.
+    let log = tempfile::NamedTempFile::new_in(root).unwrap();
     let path = std::env::join_paths(std::iter::once(root.join(TOOLS)).chain(
         std::env::split_paths(&std::env::var_os(cli::PATH_ENV).unwrap()),
     ))
@@ -208,7 +207,7 @@ fn run_workspace(project: &Fixture, extra: &Option<Override<'_>>, ok: bool) -> S
             .args([TEST, cli::OFFLINE_FLAG, cli::WORKSPACE_FLAG])
             .current_dir(root)
             .env(cli::PATH_ENV, path)
-            .env(PODMAN_LOG_ENV, &log)
+            .env(PODMAN_LOG_ENV, log.path())
             .env_remove(BORING_TEST_DATABASE_URL)
             .env_remove(cli::CARGO_TARGET_ENV)
             .env(DATABASE_URL, UNCHANGED);
@@ -220,7 +219,7 @@ fn run_workspace(project: &Fixture, extra: &Option<Override<'_>>, ok: bool) -> S
         cargo.output().unwrap()
     }; // boring:reason[51] The last environment override must be applied before spawning Cargo. Only the captured output escapes.
     assert_eq!(output.status.success(), ok, "{output:?}");
-    fs::read_to_string(log).unwrap()
+    fs::read_to_string(log.path()).unwrap()
 }
 
 #[cfg(unix)]
@@ -285,8 +284,8 @@ fn failed_cleanup_never_replaces_the_test_exit_status() {
     init(&project, CHECK, cli::SUCCESS);
     let root = project.path();
     fs::create_dir(root.join(DEPS)).unwrap();
-    project.write(DEPS_JOB_D, DB_TESTS_MIGRATIONS_MAIN_RS);
-    project.write(DEPS_JOB, TEST_EXECUTABLE);
+    project.create(DEPS_JOB_D, DB_TESTS_MIGRATIONS_MAIN_RS);
+    project.create(DEPS_JOB, TEST_EXECUTABLE);
     fs::set_permissions(
         root.join(DEPS_JOB),
         fs::Permissions::from_mode(cli::EXECUTABLE_MODE),

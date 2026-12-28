@@ -136,7 +136,7 @@ fn cargo_discovers_each_test_and_the_ordinary_mirrors_remain_independent() {
     );
 
     // Hide only the cancellation test so the neighboring writer stays covered.
-    project.write(cli::GIT_IGNORE, format!("{CANCEL_TEST}\n"));
+    project.create(cli::GIT_IGNORE, format!("{CANCEL_TEST}\n"));
     let rows = project.check_json(&[cli::RULE_FLAG, RULES_61_92], cli::FINDINGS);
     assert_eq!(Fixture::sites(&rows), [cli::site(92, 1)], "{rows:#?}");
     assert_eq!(rows[0]["path"], CANCEL);
@@ -148,13 +148,13 @@ fn cargo_discovers_each_test_and_the_ordinary_mirrors_remain_independent() {
 #[test]
 fn distinct_operation_roots_cannot_share_a_mirror_but_companions_can() {
     let project = Fixture::from_project(CASE_ORDERS);
-    project.write(SRC_DATABASES_MUTATION_ORDERS_CANCEL_RS, INLINE_CANCEL);
+    project.revise(SRC_DATABASES_MUTATION_ORDERS_CANCEL_RS, INLINE_CANCEL);
     assert!(project.check_json(RULE, 0).is_empty());
 
     // A second operation root competes for the same test, unlike a Rust companion.
     let second = DATABASES_MUTATION_ORDERS_CANCEL_SQL;
     fs::create_dir_all(project.path().join(DATABASES_MUTATION_ORDERS)).unwrap();
-    project.write(second, project.read(CANCEL));
+    project.create(second, project.read(CANCEL));
     let rows = project.check_json(RULE, cli::FINDINGS);
     assert_eq!(
         Fixture::sites(&rows),
@@ -169,7 +169,7 @@ fn distinct_operation_roots_cannot_share_a_mirror_but_companions_can() {
     }));
 
     // A local explanation at the second root must leave the first writer visible.
-    project.write(
+    project.revise(
         second,
         format!(
             "-- boring:reason[92] The root operation runs in the service suite.\n{}",
@@ -183,7 +183,7 @@ fn distinct_operation_roots_cannot_share_a_mirror_but_companions_can() {
 fn disconnected_ignored_empty_and_conditional_tests_need_review() {
     let project = Fixture::from_project(CASE_ORDERS);
     let target = project.read(TARGET);
-    project.write(
+    project.revise(
         TARGET,
         target.replace(MOD_CONCURRENCY_TESTS_FOR_CANCEL, EMPTY),
     );
@@ -191,7 +191,7 @@ fn disconnected_ignored_empty_and_conditional_tests_need_review() {
     // Distinguish disabled declarations from conditional test wiring.
     for &TestBody { source, expected } in INACTIVE_BODIES {
         // Replace only the test source so module discovery stays constant.
-        project.write(CONFIRM_TEST, source);
+        project.revise(CONFIRM_TEST, source);
         let rows = project.check_json(RULE, cli::FINDINGS);
         assert_eq!(
             Fixture::sites(&rows),
@@ -217,7 +217,7 @@ fn cargo_features_and_disabled_harnesses_affect_the_whole_target() {
     // Cargo target options can disconnect otherwise valid test functions.
     for &CargoSetting { setting, expected } in TARGET_SETTINGS {
         // Use the original manifest for each setting to avoid duplicate target declarations.
-        project.write(
+        project.revise(
             cli::MANIFEST,
             format!("{manifest}\n[[test]]\nname = \"databases\"\npath = \"{TARGET}\"\n{setting}\n"),
         );
@@ -258,7 +258,7 @@ fn only_the_owning_package_can_connect_a_workspace_test() {
 
     // Re-enable automatic discovery only in the member owning the missing test.
     let manifest = STORE_CARGO_TOML;
-    project.write(
+    project.revise(
         manifest,
         project
             .read(manifest)
@@ -271,11 +271,11 @@ fn only_the_owning_package_can_connect_a_workspace_test() {
 fn local_sql_and_sqlx_reasons_preserve_the_other_operation_as_evidence() {
     let project = Fixture::from_project(CASE_WORKSPACE);
     let query = project.read(READ);
-    project.write(READ, query.replace(UPDATE, EXPLAINED_CONCURRENCY_TEST));
+    project.revise(READ, query.replace(UPDATE, EXPLAINED_CONCURRENCY_TEST));
     let rows = project.check_json(RULE, cli::FINDINGS);
     assert_eq!(Fixture::sites(&rows), [cli::site(92, 1)], "{rows:#?}");
     assert_eq!(rows[0]["path"], ACKNOWLEDGE);
-    project.write(
+    project.revise(
         ACKNOWLEDGE,
         format!(
             "-- boring:reason[92] Acknowledgements use the service suite.\n{}",
@@ -294,9 +294,9 @@ fn local_sql_and_sqlx_reasons_preserve_the_other_operation_as_evidence() {
 #[test]
 fn conflict_and_merge_updates_sharing_two_columns_need_one_test_per_operation() {
     let project = Fixture::from_project(CASE_ORDERS);
-    project.write(cli::GIT_IGNORE, format!("{CANCEL_TEST}\n{CONFIRM_TEST}\n"));
-    project.write(CANCEL, EXPLAINED_SHARED_WRITE);
-    project.write(CONFIRM, MERGE_WRITE);
+    project.create(cli::GIT_IGNORE, format!("{CANCEL_TEST}\n{CONFIRM_TEST}\n"));
+    project.revise(CANCEL, EXPLAINED_SHARED_WRITE);
+    project.revise(CONFIRM, MERGE_WRITE);
     let rows = project.check_json(&[cli::RULE_FLAG, RULES_60_91_92], cli::FINDINGS);
     assert_eq!(
         Fixture::sites(&rows),
@@ -347,13 +347,13 @@ fn file_and_directory_exemptions_apply_to_writes() {
 #[test]
 fn a_single_operation_and_a_repository_without_cargo_need_no_test() {
     let project = Fixture::from_project(CASE_ORDERS);
-    project.write(cli::GIT_IGNORE, format!("{CANCEL_TEST}\n{CONFIRM_TEST}\n"));
+    project.create(cli::GIT_IGNORE, format!("{CANCEL_TEST}\n{CONFIRM_TEST}\n"));
     let confirm = project.read(CONFIRM);
-    project.write(CONFIRM, UPDATE_ORDERS_SET_PAID_TRUE_WHERE_ID_1);
+    project.revise(CONFIRM, UPDATE_ORDERS_SET_PAID_TRUE_WHERE_ID_1);
     assert!(project.check_json(RULE, 0).is_empty());
 
     // Restore competing writers and remove the manifest to isolate Cargo discovery.
-    project.write(CONFIRM, confirm);
+    project.revise(CONFIRM, confirm);
     fs::remove_file(project.path().join(cli::MANIFEST)).unwrap();
     let rows = project.check_json(&[cli::RULE_FLAG, RULES_91_92], cli::FINDINGS);
     assert_eq!(
@@ -387,7 +387,7 @@ const RECORD_INVOCATION: &str = "from pathlib import Path\nPath('pytest-invoked'
 #[test]
 fn invalid_partial_request_must_not_execute_project_python() {
     let project = Fixture::from_project(CASE_ORDERS);
-    project.write(PYTEST_MODULE, RECORD_INVOCATION);
+    project.create(PYTEST_MODULE, RECORD_INVOCATION);
     let output = project.run(
         cli::CHECK,
         &[cli::RULE_FLAG, PYTEST_AND_CONCURRENCY, CANCEL],
@@ -401,8 +401,8 @@ const PARTIAL_CONFIG: &str = "selection.json";
 #[test]
 fn configuration_selectors_require_the_same_preflight_as_cli_paths() {
     let project = Fixture::from_project(CASE_ORDERS);
-    project.write(PYTEST_MODULE, RECORD_INVOCATION);
-    project.write(
+    project.create(PYTEST_MODULE, RECORD_INVOCATION);
+    project.create(
         PARTIAL_CONFIG,
         serde_json::json!({"files":[CANCEL]}).to_string(),
     );
@@ -425,9 +425,9 @@ fn earliest_shared_assignment_owns_test_even_when_sorted_last() {
     const WRITES: &str = "UPDATE orders SET z=1;\nUPDATE orders SET a=1;";
     const PEER: &str = "UPDATE orders SET a=2, z=2;";
     let project = Fixture::from_project(CASE_ORDERS);
-    project.write(CANCEL, WRITES);
-    project.write(CONFIRM, PEER);
-    project.write(CANCEL_TEST, EMPTY);
+    project.revise(CANCEL, WRITES);
+    project.revise(CONFIRM, PEER);
+    project.revise(CANCEL_TEST, EMPTY);
     let rows = project.check_json(RULE, cli::FINDINGS);
     assert_eq!(Fixture::sites(&rows), [cli::site(92, 1)], "{rows:#?}");
 }

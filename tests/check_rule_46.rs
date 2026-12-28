@@ -19,6 +19,6 @@ fn selected_owner_counts_unselected_consumers() {
     assert!(rows[0]["cause"].as_str().unwrap().contains("2 modules"));
 
     // Removing one use leaves the constant private to a single consumer.
-    project.write(CONSUMER, ONE_USER);
+    project.revise(CONSUMER, ONE_USER);
     assert!(project.check_json(SELECT, 0).is_empty());
 }

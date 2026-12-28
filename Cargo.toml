@@ -1,6 +1,6 @@
 [package]
 name = "boring-linter"
-version = "0.5.18"
+version = "0.5.19"
 edition = "2024"
 
 [dependencies]
@@ -32,3 +32,4 @@ needless_collect = "warn"
 
 [dev-dependencies]
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+rustix = { version = "1.1.6", features = ["fs"] }

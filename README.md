@@ -9,6 +9,58 @@ boring-linter check src/main.rs src/lib.rs
 boring-linter check --config boring-linter.json --format json
 ```
 
+## 文件操作安全
+
+保护已有资产优先于代码组织、文件长度和类型风格。一次运行失败时，损失应限制在本次运行创建的工件。知道一个路径、能读取它、发现它为空，都不足以证明有权替换或删除它。程序应把未初始化、持有和已释放区分开，并让写入失败传递到调用者。
+
+以下规则默认参与 Rust 和 Python 的 `boring check`，也可单独复核。
+
+```sh
+boring check --rule 98,99,100,102,104,105 --format json
+```
+
+| 序号 | 触发证据 | 如何消除 |
+| --- | --- | --- |
+| 98 | Python 的空 `Path()`、空字符串回退和 `or Path.cwd()`。Rust 已知空路径、默认构造或缺省值流入文件操作 | 缺失状态使用 `None` 或 `Option`，取得有效路径之前停止操作 |
+| 99 | `shutil.rmtree` 或 `std::fs::remove_dir_all`，包括显式导入别名 | 保留意外内容，交给独立环境回收隔离资源 |
+| 100 | 递归删除的 `ignore_errors=True`，可识别的静默异常处理，或 Rust 直接丢弃删除结果 | 让调用者收到失败并停止后续操作 |
+| 102 | 截断式打开、整文件写入、可能覆盖目标的复制或重命名，如 `Path.write_text`、`os.replace`、`File::create`、`fs::write`、`fs::rename` | 新工件使用排他创建。目标已存在时保留原件，包括零字节文件。需要新版本时分配新名称 |
+| 104 | Python 在 `except …: pass` 或 `contextlib.suppress` 中执行已识别的写入、刷新、同步，Rust 用裸语句、`let _ =`、`drop`、`.ok()` 等直接丢弃相关结果 | 显式处理或传播错误，失败后不能宣布发布成功 |
+| 105 | 在路径存在性、类型等判断的分支内，或提前退出的守卫之后，对同名路径执行非排他的危险操作 | 使用受信任的持续持有的句柄，或由一次文件系统操作完成前提验证和变更。确有外部约束时说明依据 |
+
+98、99、100、102、104 是硬错误，行内理由和锁文件都不能放行。105 是待复核项，默认阻断，可使用紧邻操作的 `boring:reason[105]` 或带理由的范围豁免。对 105 的说明无法消除同一次调用上的其他错误。
+
+完整工作树检查还会提示规则 106。请将禁止直接或间接递归删除的约束写入适用的 AGENTS.md，覆盖手动遍历、子进程和第三方库。保留并报告意外内容，交由独立的隔离环境所有者回收临时资源。核对后运行 `boring exempt 106 --repository --reason "AGENTS.md 已明确禁止直接和间接递归删除，并规定隔离环境的清理责任"`。这只记录仓库级确认，不能豁免 99。
+
+新建文件可以使用 Python 的 [`open(path, "xb")`](https://docs.python.org/3/library/functions.html#open) 或 Rust 的 [`File::create_new(path)?`](https://doc.rust-lang.org/std/fs/struct.File.html#method.create_new)。排他创建只约束此次创建的目标，父目录的可信性和后续访问仍需单独保证。
+
+### 检查边界
+
+两个语言分别通过 RustPython 和 syn 遍历语法树。检查直接调用、显式导入、部分局部绑定和可见的控制流。105 比较语法上的名称和字段投影，不判断 inode 是否相同。动态分派、完整类型、宏展开、跨函数数据流、子进程和运行时授权不在这组检查的证明范围内。同名方法可能误报，间接调用可能漏报。规则通过不代表所有写入均已持久化，或程序已获得操作系统隔离。
+
+[独立回归项目](tests/projects/check_file_operations/) 只作为源码交给检查器，不执行其中的危险调用。测试分别核对各规则的行号、错误等级、导入别名、提前返回、排他创建和跨规则豁免隔离。
+
+### 持续扩充对抗测试
+
+```sh
+cargo test --locked --test check_adversarial --test check_file_operations --test check_replacement
+```
+
+在 [对抗样例库](tests/projects/check_adversarial/) 新建一个按攻击目的命名的子目录，放入 Rust 或 Python 源码和 `expected.txt`。驱动自动发现目录，逐个复制到独立临时 Git 仓库，只运行上述六条规则。每行按顺序填写相对路径、行号、规则号和级别。同一位置触发多个规则时逐行列出。重复、漏报、误报、级别或退出码变化都会失败。安全对照目录以 `-controls` 结尾，预期文件留空。以下两行来自 [检查后替换](tests/projects/check_adversarial/guarded-replacement/expected.txt) 的 Python 部分。
+
+```text
+attack.py 5 102 error
+attack.py 5 105 review
+```
+
+[替换测试](tests/check_replacement.rs) 另行验证 Linux 临时仓库的写入助手。调用方显式给出修改意图、一次性许可和预期版本。编译反例通过离线 Cargo 检查缺参、类型错位和许可复用。文件测试在临时目录中验证目标身份、内容和链接变化，并复查受保护文件。助手使用 [openat2](https://man7.org/linux/man-pages/man2/openat2.2.html) 限制路径解析，移动使用 [RENAME_NOREPLACE](https://man7.org/linux/man-pages/man2/rename.2.html)。运行这些测试需要支持相应调用的 Linux 环境。
+
+测试调用者使用 `Fixture::create` 新建文件，遇到同名目标立即失败。使用 `Fixture::revise` 修改已有文件，目标缺失时立即失败。两个接口不会相互回退。检查器不追踪任意封装内部的回退逻辑。
+
+这套许可只用于可丢弃的测试数据。它不能授权通用生产写入，也不能阻止不遵守文件锁的进程并发修改内容。原地写入中途失败可能留下部分数据。
+
+## 检查范围
+
 ### 跳过目录
 
 `boring check` 自动读取 Git 仓库根目录的 `boring-linter.json`。本仓库使用以下配置。

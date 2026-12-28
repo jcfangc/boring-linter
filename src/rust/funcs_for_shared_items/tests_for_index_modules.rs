@@ -9,7 +9,11 @@ const SINGLE: usize = 1;
 fn parse_failures_are_visible() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join(FILE);
-    std::fs::write(&path, BROKEN).unwrap();
+    std::io::Write::write_all(
+        &mut std::fs::File::create_new(&path).unwrap(),
+        BROKEN.as_bytes(),
+    )
+    .unwrap();
     assert!(index_modules(std::iter::once(range(&path, SINGLE))).is_err());
 }
 

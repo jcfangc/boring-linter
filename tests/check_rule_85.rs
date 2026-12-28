@@ -118,8 +118,8 @@ fn unparsed_sql_goes_to_rule_60_and_the_next_statement_still_gets_reviewed() {
 fn staged_sql_rust_and_exemptions_use_the_same_snapshot() {
     let project = Fixture::from_project(PROJECT);
     project.stage(&[INLINE, APPLY]);
-    project.write(INLINE, FN_RECONCILE);
-    project.write(APPLY, ORIGINAL_QUERY);
+    project.revise(INLINE, FN_RECONCILE);
+    project.revise(APPLY, ORIGINAL_QUERY);
     assert!(
         project
             .check_json(&["--rule", "85", INLINE, APPLY], 0)

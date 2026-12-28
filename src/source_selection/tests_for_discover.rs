@@ -5,7 +5,11 @@ const INVALID: &str = r#"{"skip_directories":["/tmp"]}"#;
 #[test]
 fn invalid_config_fails_before_file_discovery() {
     let root = tempfile::tempdir().unwrap();
-    std::fs::write(root.path().join(CONFIG), INVALID).unwrap();
+    std::io::Write::write_all(
+        &mut std::fs::File::create_new(root.path().join(CONFIG)).unwrap(),
+        INVALID.as_bytes(),
+    )
+    .unwrap();
     assert!(
         matches!(discover(root.path().into(),&[]),Err(e) if e.to_string().contains("skip_directories"))
     );

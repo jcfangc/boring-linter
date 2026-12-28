@@ -8,7 +8,7 @@ const EXAMPLE: Artifact = Artifact {
 fn regular_parent_file_blocks_installation() {
     const PARENT: &str = ".cargo";
     let root = tempfile::tempdir().unwrap();
-    fs::write(root.path().join(PARENT), []).unwrap();
+    fs::File::create_new(root.path().join(PARENT)).unwrap();
     let mut plan = Plan::default();
     plan.file(root.path(), &EXAMPLE).unwrap();
     assert!(plan.missing.is_empty());

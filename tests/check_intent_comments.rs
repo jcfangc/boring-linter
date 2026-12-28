@@ -147,7 +147,7 @@ fn assert_locations(rows: &[Value], expected: &[cli::Location<'_>]) {
 fn checks_nested_block_candidates_and_ignores_comments_in_literals() {
     let fixture = Fixture::from_project(CASE_INTENT_BOUNDARIES);
     fixture.use_crlf(EXAMPLE_RS);
-    fixture.write(IGNORED_TXT, [cli::INVALID_UTF8]);
+    fixture.create(IGNORED_TXT, [cli::INVALID_UTF8]);
 
     // Use the default configuration to check the original missing-comment locations.
     let result = fixture.run(cli::CHECK_INTENT_COMMENTS, cli::JSON_OUTPUT);
@@ -183,7 +183,7 @@ fn accepts_intent_comments_at_brace_and_blank_line_boundaries() {
 #[test]
 fn invalid_rust_produces_an_execution_error_without_partial_results() {
     let fixture = Fixture::from_project(CASE_INTENT_SYNTAX_ERROR);
-    fixture.write(Z_RS, INVALID_RUST);
+    fixture.create(Z_RS, INVALID_RUST);
     let result = fixture.run(cli::CHECK_INTENT_COMMENTS, cli::JSON_OUTPUT);
     assert_eq!(result.status.code(), Some(2));
     assert!(result.stdout.is_empty());
@@ -432,7 +432,7 @@ fn rust_function_inner_attribute_preserves_comment_on_first_statement() {
 fn python_tool_directives_are_not_intent_comments() {
     let fixture = Fixture::from_project(CASE_INTENT_PYTHON_DIRECTIVE_COMMENT);
     let source = fixture.read(EXAMPLE_PY);
-    fixture.write(
+    fixture.revise(
         EXAMPLE_PY,
         source
             .replace(BARE_LINT_CODE, PADDED_LINT_CODE)

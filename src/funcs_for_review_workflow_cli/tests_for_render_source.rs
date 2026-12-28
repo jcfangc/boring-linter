@@ -6,7 +6,7 @@ const CHILD: &str = "src";
 fn bad_root_lock_blocks_even_without_source_hits() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
-    std::fs::File::create(root.join(LOCK)).unwrap();
+    std::fs::File::create_new(root.join(LOCK)).unwrap();
     assert!(
         render_source(
             Format::Json,

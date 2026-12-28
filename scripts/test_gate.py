@@ -13,6 +13,9 @@ from unittest.mock import patch
 
 import gate
 
+CREATE_TEXT: Final = "x"
+START: Final = 0
+CODE_WIDTH: Final = 1
 ROOT_ATTRIBUTE: Final = "ROOT"
 PATH: Final = "PATH"
 CARGO: Final = "cargo"
@@ -69,8 +72,14 @@ class GateTest(unittest.TestCase):
         self.addCleanup(patches.close)
         patches.enter_context(patch.object(gate, ROOT_ATTRIBUTE, self.root))
         gate.git(INIT, QUIET, BRANCH, MAIN)
+        # Hold the original handle throughout the test, even after the lock is staged.
+        self.lock = patches.enter_context(
+            (self.root / LOCK).open(CREATE_TEXT, encoding=UTF8)
+        )
         cargo: Path = self.root / CARGO
-        cargo.write_text(FAKE_CARGO, encoding=UTF8)
+        with cargo.open(CREATE_TEXT, encoding=UTF8) as output:
+            # Fail if the temporary workspace already contains this file.
+            output.write(FAKE_CARGO)
         cargo.chmod(EXECUTABLE)
         patches.enter_context(
             patch.dict(
@@ -80,9 +89,17 @@ class GateTest(unittest.TestCase):
             )
         )
 
+    def set_code(self, code: int) -> None:
+        # The fixture stores exactly one ASCII digit, so rewrites never need truncation.
+        value: str = str(code)
+        self.assertEqual(len(value), CODE_WIDTH)
+        self.lock.seek(START)
+        self.lock.write(value)
+        self.lock.flush()
+
     def stage(self, code: int) -> str:
         # The tracked lock supplies the exit code for this exact tree.
-        (self.root / LOCK).write_text(str(code), encoding=UTF8)
+        self.set_code(code)
         gate.git(ADD, LOCK)
         return gate.git(WRITE_TREE)
 
@@ -103,7 +120,7 @@ class GateTest(unittest.TestCase):
         for code in FAILURE_CODES:
             # A clean working copy cannot repair the staged snapshot.
             tree: str = self.stage(code)
-            (self.root / LOCK).write_text(str(CLEAN), encoding=UTF8)
+            self.set_code(CLEAN)
             with self.assertRaises(subprocess.CalledProcessError) as failure:
                 # Force the check to use the original object ID.
                 gate.check_tree(tree)
@@ -183,7 +200,7 @@ class GateTest(unittest.TestCase):
         with patch.dict(os.environ, GIT_INDEX_FILE=str(alternate)):
             # A later edit to the working copy cannot repair the alternate tree.
             staged: str = self.stage(WARNING)
-            (self.root / LOCK).write_text(str(CLEAN), encoding=UTF8)
+            self.set_code(CLEAN)
             with self.assertRaises(subprocess.CalledProcessError) as failure:
                 # Resolve write-tree through the hook dispatch, then isolate nested Git.
                 self.invoke(gate.INDEX)

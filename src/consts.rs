@@ -105,3 +105,42 @@ pub const DATABASE_RULES: &[u16] = &[
     SHARED_WRITES_TEST_RULE,
     UPSERT_TARGET_RULE,
 ];
+
+// Bind each finding to the public numeric rule used by the catalog.
+#[derive(Clone, Copy)]
+pub(crate) struct Risk {
+    pub(crate) number: u16,
+    pub(crate) code: &'static str,
+    pub(crate) cause: &'static str,
+}
+
+pub(crate) const DEFAULT: Risk = Risk {
+    number: 98,
+    code: "IMPLICIT_CURRENT_DIRECTORY",
+    cause: "Missing state can select an empty path or the working directory.",
+};
+pub(crate) const TREE: Risk = Risk {
+    number: 99,
+    code: "RECURSIVE_DELETION",
+    cause: "This call can recursively remove a directory tree.",
+};
+pub(crate) const DELETE_ERROR: Risk = Risk {
+    number: 100,
+    code: "IGNORED_DELETION_FAILURE",
+    cause: "This deletion can fail silently.",
+};
+pub(crate) const OVERWRITE: Risk = Risk {
+    number: 102,
+    code: "FILE_OVERWRITE",
+    cause: "This operation can truncate or replace an existing asset.",
+};
+pub(crate) const WRITE_ERROR: Risk = Risk {
+    number: 104,
+    code: "IGNORED_WRITE_FAILURE",
+    cause: "This operation discards a write or synchronization failure.",
+};
+pub(crate) const REOPEN: Risk = Risk {
+    number: 105,
+    code: "PATH_CHECK_THEN_USE",
+    cause: "A prior path check does not pin the object used by this mutation.",
+};

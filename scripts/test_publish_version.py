@@ -7,6 +7,8 @@ from unittest.mock import patch
 
 import publish_version as publication
 
+CREATE_TEXT: Final = "x"
+CREATE_BINARY: Final = "xb"
 REPO_KEY: Final = "GITHUB_REPOSITORY"
 SHA_KEY: Final = "GITHUB_SHA"
 REPO: Final = "jcfangc/boring-linter"
@@ -23,6 +25,7 @@ NAME: Final = "name"
 SUMS: Final = "SHA256SUMS"
 TWICE: Final = 2
 ONCE: Final = 1
+EMPTY_SIZE: Final = 0
 TAG_NAME: Final = "tag_name"
 TEMP_TAG: Final = "untagged-123"
 OTHER_ID: Final = 43
@@ -113,7 +116,30 @@ class PublicationTests(unittest.TestCase):
         verify.assert_called_once()
         run.assert_not_called()
 
+    def test_existing_empty_download_is_preserved(self) -> None:
+        # A collision must stop the download before the external command runs.
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(publication.subprocess, RUN) as run,
+        ):
+            # An empty marker is an existing asset too.
+            marker: Path = Path(directory) / ARCHIVE
+            marker.touch(exist_ok=False)
+            with self.assertRaises(FileExistsError):
+                # The target is already allocated by another owner.
+                # boring:reason[24] The download API requires one asset record with a single numeric ID.
+                publication.download_asset(REPO, {ID: RELEASE_ID}, marker)
+            run.assert_not_called()
+            self.assertEqual(marker.stat().st_size, EMPTY_SIZE)
+
     def test_retry_uploads_only_the_missing_release_asset(self) -> None:
+        # Simulate a draft download without contacting the release service.
+        def download(_repo: str, _asset: object, path: Path) -> None:
+            # Match the production downloader’s no-clobber contract.
+            with path.open(CREATE_BINARY) as output:
+                # A second download to the same path is a fixture error.
+                output.write(ARTIFACT)
+
         # The first listing lacks the checksum and the second includes both assets.
         with (
             patch.dict(ENVIRON, ENV),
@@ -126,7 +152,7 @@ class PublicationTests(unittest.TestCase):
             patch.object(
                 publication,
                 DOWNLOAD,
-                side_effect=lambda _repo, _asset, path: path.write_bytes(ARTIFACT),
+                side_effect=download,
             ),
             patch.object(publication, BUILD) as build,
             patch.object(
@@ -269,7 +295,9 @@ class PublicationTests(unittest.TestCase):
             # The binary source and extracted target must be separate files.
             root: Path = Path(directory)
             source: Path = root / SOURCE_NAME
-            source.write_bytes(PROBE)
+            with source.open(CREATE_BINARY) as output:
+                # Keep an existing probe intact even if its name collides.
+                output.write(PROBE)
             bundle: Path = root / ARCHIVE
             with (
                 patch.object(publication, SOURCE_ATTR, str(source)),
@@ -277,7 +305,9 @@ class PublicationTests(unittest.TestCase):
             ):
                 # Substitute only the build result, retaining the real archive writer.
                 publication.make_archive(bundle)
-            (root / SUMS).write_text(publication.checksum(bundle), encoding=ASCII)
+            with (root / SUMS).open(CREATE_TEXT, encoding=ASCII) as output:
+                # Fail if the temporary workspace already contains this file.
+                output.write(publication.checksum(bundle))
             with (
                 patch.dict(ENVIRON, GH_TOKEN=TOKEN, GITHUB_TOKEN=TOKEN),
                 patch.object(

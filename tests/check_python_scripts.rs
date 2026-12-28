@@ -93,7 +93,7 @@ fn overlapping_script_paths_keep_single_invocation_diagnostics() {
     // Force the alias selectors into separate argument batches.
     for file in &other {
         // Keep the padding files free of additional diagnostics.
-        fixture.write(file, EMPTY_PYTHON);
+        fixture.create(file, EMPTY_PYTHON);
     }
     let baseline = run_ruff(&fixture);
     assert_eq!(baseline.status.code(), Some(1), "{:?}", baseline.stderr);

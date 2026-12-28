@@ -34,13 +34,24 @@ pub(super) fn run(root: &Path, args: &[&str]) {
     assert!(result.status.success(), "{result:?}");
 }
 
+// Keep the original handle available for tests that change bytes after committing.
+pub(super) struct Baseline {
+    pub(super) temp: tempfile::TempDir,
+    pub(super) file: std::fs::File,
+}
+
 pub(super) fn repository() -> tempfile::TempDir {
+    baseline_with_file().temp
+}
+
+pub(super) fn baseline_with_file() -> Baseline {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     run(root, INIT);
     std::fs::create_dir(root.join(MIGRATIONS)).unwrap();
-    std::fs::write(root.join(INITIAL), QUERY).unwrap();
+    let file = std::fs::File::create_new(root.join(INITIAL)).unwrap();
+    std::io::Write::write_all(&mut &file, QUERY.as_bytes()).unwrap();
     run(root, ADD);
     run(root, COMMIT);
-    temp
+    Baseline { temp, file }
 }

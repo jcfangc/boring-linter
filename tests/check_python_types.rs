@@ -103,7 +103,7 @@ fn ruff_batches_long_path_lists_and_never_outputs_partial_findings() {
     // Populate every path so Git discovers enough arguments to require batching.
     for file in &files {
         // Empty inputs isolate the fake tool’s diagnostics from Python syntax.
-        fixture.write(file, EMPTY_PYTHON);
+        fixture.create(file, EMPTY_PYTHON);
     }
     let ruff = fixture.path().join(cli::RUFF);
     std::fs::set_permissions(&ruff, std::fs::Permissions::from_mode(cli::EXECUTABLE_MODE)).unwrap();
@@ -125,7 +125,7 @@ fn ruff_batches_long_path_lists_and_never_outputs_partial_findings() {
     );
 
     // A late tool failure must discard previously gathered diagnostics.
-    fixture.write(FAIL, EMPTY);
+    fixture.create(FAIL, EMPTY);
     let result = fixture.run(cli::CHECK_PYTHON_TYPES, &args);
     assert_eq!(result.status.code(), Some(2), "{:?}", result.stderr);
     assert!(result.stdout.is_empty());
@@ -145,11 +145,11 @@ fn real_ruff_preserves_diagnostics_across_batches() {
     // Fill the batch before introducing the three deliberate violations.
     files
         .iter()
-        .for_each(|file| fixture.write(file, EMPTY_PYTHON));
+        .for_each(|file| fixture.create(file, EMPTY_PYTHON));
     // Place one flagged source near each end and one in the middle.
     for index in FLAGGED {
         // Replace the empty placeholder at this exact position.
-        fixture.write(&files[index], EXPLICIT_ANY);
+        fixture.revise(&files[index], EXPLICIT_ANY);
     }
     // Use the same Ruff binary for the batched and individual runs.
     let ruff = std::env::var(cli::TEST_RUFF_ENV).unwrap_or_else(|_| cli::RUFF.into());
@@ -190,12 +190,12 @@ fn real_ruff_preserves_diagnostics_across_batches() {
 #[test]
 #[ignore = "requires Ruff in the selected tool environment"]
 fn unified_check_detects_disabled_and_suppressed_ann401() {
-    let fixture = Fixture::from_project(CASE_ANY_NATIVE_RUFF_POLICY);
     let ruff = std::env::var(cli::TEST_RUFF_ENV).unwrap_or_else(|_| cli::RUFF.into());
     // An ignored diagnostic must behave like a disabled one.
     for &RuffPolicy { config, status } in RUFF_POLICIES {
-        // Overwrite the configuration before probing so the previous selection cannot leak.
-        fixture.write(RUFF_TOML, config);
+        // Each mode gets a fresh configuration and cannot inherit prior settings.
+        let fixture = Fixture::from_project(CASE_ANY_NATIVE_RUFF_POLICY);
+        fixture.create(RUFF_TOML, config);
         let output = cli::command()
             .current_dir(fixture.path())
             .env(cli::CHECK_RUFF_ENV, &ruff)

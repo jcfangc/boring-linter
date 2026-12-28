@@ -5,7 +5,7 @@ const MANIFEST: &str = "Cargo.toml";
 #[test]
 fn rust_configuration_does_not_activate_a_python_probe() {
     let temp = tempfile::tempdir().unwrap();
-    std::fs::File::create(temp.path().join(MANIFEST)).unwrap();
+    std::fs::File::create_new(temp.path().join(MANIFEST)).unwrap();
     assert!(
         native_type_policy(temp.path(), &[Path::new(PYTHON)], &[])
             .unwrap()

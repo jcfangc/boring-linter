@@ -31,7 +31,7 @@ pub(super) fn repo() -> tempfile::TempDir {
 pub(super) fn write(root: &Path, name: &str) -> PathBuf {
     let path = root.join(name);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(&path, DATA).unwrap();
+    std::io::Write::write_all(&mut fs::File::create_new(&path).unwrap(), DATA.as_bytes()).unwrap();
     path
 }
 pub(super) fn stage(root: &Path) {

@@ -12,7 +12,11 @@ fn selectors_require_explicit_configuration() {
     let path = root.join(PUBLISHED_FILENAME);
     assert!(load(root, None, false).unwrap().files.is_none());
     assert!(load(root, Some(&path), false).is_err());
-    fs::write(&path, PARTIAL).unwrap();
+    std::io::Write::write_all(
+        &mut fs::File::create_new(&path).unwrap(),
+        PARTIAL.as_bytes(),
+    )
+    .unwrap();
     assert!(load(root, None, false).is_err());
     let explicit = load(root, Some(&path), false).unwrap();
     assert_eq!(explicit.files.unwrap(), [root.join(FILE)]);

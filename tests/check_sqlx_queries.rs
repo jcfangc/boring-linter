@@ -370,7 +370,7 @@ fn staged_sqlx_review_uses_the_original_calls_when_the_worktree_is_fixed() {
         // Stage a fresh copy to avoid carrying index edits between query families.
         let project = Fixture::from_project(name);
         project.stage(ALL);
-        project.write(QUERIES_RS, FN_LOAD);
+        project.revise(QUERIES_RS, FN_LOAD);
         assert_sites(&project, &[cli::RULE_FLAG, RULES_16_65_66], &[]);
         assert_sites(
             &project,

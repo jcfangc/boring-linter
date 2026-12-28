@@ -10,7 +10,11 @@ const INPUT: &str = "[workspace]\nmembers=[]";
 fn empty_workspace_has_no_members() {
     let dir = tempfile::tempdir().unwrap();
     let manifest = dir.path().join(MANIFEST);
-    fs::write(&manifest, INPUT).unwrap();
+    std::io::Write::write_all(
+        &mut fs::File::create_new(&manifest).unwrap(),
+        INPUT.as_bytes(),
+    )
+    .unwrap();
     assert!(workspace_packages(&manifest).unwrap().is_empty());
 }
 proptest::proptest! {

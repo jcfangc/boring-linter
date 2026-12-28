@@ -65,7 +65,7 @@ fn git(fixture: &Fixture, args: &[&str]) {
 fn reports_staged_python_nesting_hidden_by_shallow_worktree() {
     let fixture = Fixture::from_project(CASE_REPORT_STAGED_PYTHON_DESPITE_CLEAN_WORKING_COPY);
     git(&fixture, &[cli::GIT_ADD, EXAMPLE_PY]);
-    fixture.write(EXAMPLE_PY, PYTHON_ASSIGNMENT);
+    fixture.revise(EXAMPLE_PY, PYTHON_ASSIGNMENT);
 
     // A shallow worktree edit must not hide a nested staged implementation.
     let output = fixture.run_nesting_check(&[
@@ -86,8 +86,8 @@ fn reports_staged_python_nesting_hidden_by_shallow_worktree() {
 fn ignores_unstaged_edits_and_new_intent_only_files() {
     let fixture = Fixture::from_project(CASE_IGNORE_UNSTAGED_SOURCE_AND_INTENT_ONLY_INDEX_ENTRY);
     git(&fixture, &[cli::GIT_ADD, SHORT_RS]);
-    fixture.write(SHORT_RS, NESTED);
-    fixture.write(INTENT_RS, NESTED);
+    fixture.revise(SHORT_RS, NESTED);
+    fixture.create(INTENT_RS, NESTED);
     git(&fixture, &[cli::GIT_ADD, INTENT_TO_ADD, INTENT_RS]);
 
     // An intent-to-add path has no staged content to inspect.
@@ -164,9 +164,9 @@ fn reads_relative_alternate_index_without_touching_either_index() {
 #[test]
 fn invalid_utf8_in_staged_blob_fails_without_partial_output() {
     let fixture = Fixture::from_project(CASE_REJECT_INVALID_STAGED_SOURCE_WITH_NO_PARTIAL_REPORT);
-    fixture.write(Z_PY, [cli::INVALID_UTF8]);
+    fixture.create(Z_PY, [cli::INVALID_UTF8]);
     git(&fixture, &[cli::GIT_ADD, cli::ROOT]);
-    fixture.write(Z_PY, PYTHON_ASSIGNMENT);
+    fixture.revise(Z_PY, PYTHON_ASSIGNMENT);
 
     // A malformed staged blob must invalidate the entire JSON report.
     let output = fixture.run_nesting_check(&[cli::STAGED_FLAG, cli::FORMAT_FLAG, cli::JSON]);
@@ -179,7 +179,7 @@ fn invalid_utf8_in_staged_blob_fails_without_partial_output() {
 #[test]
 fn checks_index_mode_and_never_follows_the_worktree_link() {
     let fixture = Fixture::from_project(CASE_CHECK_STAGED_REGULAR_BLOB_AND_IGNORE_STAGED_LINK);
-    fixture.write(TARGET_RS, [cli::INVALID_UTF8]);
+    fixture.create(TARGET_RS, [cli::INVALID_UTF8]);
     std::os::unix::fs::symlink(TARGET_RS, fixture.path().join(LINK_RS)).unwrap();
     git(&fixture, &[cli::GIT_ADD, REGULAR_RS, LINK_RS]);
     fs::remove_file(fixture.path().join(REGULAR_RS)).unwrap();
@@ -206,9 +206,10 @@ fn replacement_refs_cannot_hide_an_invalid_lock_or_changed_source() {
     const RULE: &str = "23";
     let fixture = Fixture::from_project(CASE);
     const INVALID: &str = "invalid.txt";
-    std::fs::rename(
-        fixture.path().join(INVALID),
-        fixture.path().join(cli::LOCK_FILE),
+    // Install the invalid lock without replacing an existing fixture or modifying its source.
+    std::io::copy(
+        &mut std::fs::File::open(fixture.path().join(INVALID)).unwrap(),
+        &mut std::fs::File::create_new(fixture.path().join(cli::LOCK_FILE)).unwrap(),
     )
     .unwrap();
     git(&fixture, &[cli::GIT_ADD, cli::ROOT]);
@@ -261,9 +262,9 @@ fn unresolved_source_cannot_be_reported_as_clean() {
         );
     };
     commit();
-    fixture.write(EXAMPLE_PY, OURS);
+    fixture.revise(EXAMPLE_PY, OURS);
     commit();
-    fixture.write(EXAMPLE_PY, THEIRS);
+    fixture.revise(EXAMPLE_PY, THEIRS);
     commit();
     git(&fixture, CURRENT);
     git(&fixture, MERGE);

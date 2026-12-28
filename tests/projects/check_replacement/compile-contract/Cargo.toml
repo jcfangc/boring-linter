@@ -1,0 +1,11 @@
+[package]
+name = "replacement-contract"
+version = "0.0.0"
+edition = "2024"
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+rustix = { version = "1.1.6", features = ["fs"] }
+sha2 = "0.10"

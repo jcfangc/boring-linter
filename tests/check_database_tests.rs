@@ -414,7 +414,7 @@ fn cargo_target_must_be_enabled() {
     let project = Fixture::from_project(CASE_DISABLED_CARGO_DISCOVERY);
     sites(&project, RULES_62_63, EXPECTED_SITES);
     let manifest = project.read(cli::MANIFEST);
-    project.write(
+    project.revise(
         cli::MANIFEST,
         format!("{manifest}\n[[test]]\nname = \"upgrade\"\npath = \"tests/migrations/main.rs\"\n"),
     );
@@ -452,7 +452,7 @@ fn cargo_required_features_make_the_entire_migration_target_conditional() {
     assert!(rows.iter().all(|row| row["severity"] == "exempt"));
 
     // An ignored suite must invalidate the previously accepted connection.
-    project.write(SUITE, format!("#[ignore]\n{}", project.read(SUITE)));
+    project.revise(SUITE, format!("#[ignore]\n{}", project.read(SUITE)));
     let rows = project.check_json(&[cli::RULE_FLAG, RULE_63], cli::FINDINGS);
     assert!(
         rows[0]["cause"]
@@ -485,7 +485,7 @@ fn constant_cfg_and_lint_attributes_preserve_the_active_operation_test() {
         CFG_ATTR_TEST_ALLOW_DEAD_CODE_CFG,
     ] {
         // Replace the original attribute so guards do not accumulate across trials.
-        project.write(
+        project.revise(
             path,
             source.replace(TEST_ATTRIBUTE, &format!("{guard}\n#[test]")),
         );
@@ -509,7 +509,7 @@ fn custom_test_binaries_do_not_prove_builtin_test_discovery() {
 
     // Restore the built-in harness and require Cargo and the linter to agree.
     let manifest = project.read(cli::MANIFEST);
-    project.write(cli::MANIFEST, manifest.replace(HARNESS_FALSE, HARNESS_TRUE));
+    project.revise(cli::MANIFEST, manifest.replace(HARNESS_FALSE, HARNESS_TRUE));
     assert!(listed_tests(&project, &[]).contains(name));
     sites(&project, RULE_61, &[]);
 }
@@ -524,7 +524,7 @@ fn conditional_test_attributes_distinguish_an_unknown_guard_from_a_disabled_test
     let path = FIND_TEST;
     let source = project.read(path);
     let guard = CONDITIONAL_UPGRADE_TEST;
-    project.write(
+    project.revise(
         path,
         source.replace(TEST_ATTRIBUTE, &format!("{guard}\n#[test]")),
     );
@@ -538,7 +538,7 @@ fn conditional_test_attributes_distinguish_an_unknown_guard_from_a_disabled_test
 
     // A feature-dependent ignore remains conditional until it becomes unconditional.
     let guard = CFG_ATTR_NOT_FEATURE_UPGRADES_IGNORE;
-    project.write(
+    project.revise(
         path,
         source.replace(TEST_ATTRIBUTE, &format!("{guard}\n#[test]")),
     );
@@ -546,7 +546,7 @@ fn conditional_test_attributes_distinguish_an_unknown_guard_from_a_disabled_test
         project.check_json(&["--rule", "61"], 0)[0]["severity"],
         "exempt"
     );
-    project.write(
+    project.revise(
         path,
         source.replace(TEST_ATTRIBUTE, CONDITIONALLY_IGNORED_TEST),
     );
@@ -575,10 +575,10 @@ fn sql_only_and_rust_only_operations_each_need_a_cargo_test() {
     sites(&project, RULES_61_62_63, &[]);
 
     // Hide test evidence and add non-operation siblings to check the exact missing set.
-    project.write(cli::GIT_IGNORE, TESTS_DATABASES);
-    project.write(SRC_DATABASES_QUERY_APPLES_MOD_SQL, SELECT_1);
-    project.write(SRC_DATABASES_QUERY_APPLES_MOD_RS, EMPTY);
-    project.write(SRC_DATABASES_QUERY_APPLES_HELPER_PY, EMPTY);
+    project.create(cli::GIT_IGNORE, TESTS_DATABASES);
+    project.create(SRC_DATABASES_QUERY_APPLES_MOD_SQL, SELECT_1);
+    project.create(SRC_DATABASES_QUERY_APPLES_MOD_RS, EMPTY);
+    project.create(SRC_DATABASES_QUERY_APPLES_HELPER_PY, EMPTY);
     sites(&project, RULES_61_62_63, EXPECTED_SITES);
     let selected = project.check_json(&[cli::RULE_FLAG, RULE_61, FIND_SQL], cli::FINDINGS);
     assert_eq!(selected.len(), 1);
@@ -591,7 +591,7 @@ fn sql_only_and_rust_only_operations_each_need_a_cargo_test() {
 #[test]
 fn a_companion_preserves_the_mirror_until_the_last_source_disappears() {
     let project = Fixture::from_project(OPERATIONS);
-    project.write(OPERATION, PUB_CONST_FIND_STR_INCLUDE_STR_FIND_SQL);
+    project.create(OPERATION, PUB_CONST_FIND_STR_INCLUDE_STR_FIND_SQL);
     sites(&project, RULE_61, &[]);
     fs::remove_file(project.path().join(OPERATION)).unwrap();
     assert!(
@@ -613,7 +613,7 @@ fn file_exemptions_follow_the_current_operation_owner() {
         path: FIND_SQL,
     }];
     let project = Fixture::from_project(OPERATIONS);
-    project.write(
+    project.revise(
         FIND_TEST,
         format!(
             "#[cfg(feature = \"upgrades\")]\n{}",
@@ -628,7 +628,7 @@ fn file_exemptions_follow_the_current_operation_owner() {
     );
 
     // The Rust companion becomes the owner when it includes the SQL file.
-    project.write(OPERATION, PUB_CONST_FIND_STR_INCLUDE_STR_FIND_SQL);
+    project.create(OPERATION, PUB_CONST_FIND_STR_INCLUDE_STR_FIND_SQL);
     let rows = project.check_json(
         &[cli::RULE_FLAG, RULE_61, FIND_SQL, OPERATION, FIND_TEST],
         cli::FINDINGS,
@@ -650,8 +650,8 @@ fn two_operation_roots_cannot_share_the_same_test() {
     let rust = SRC_DATABASES_MUTATION_APPLES_RESTOCK_RS;
     let companion = SRC_DATABASES_MUTATION_APPLES_RESTOCK_SQL;
     let test = TESTS_DATABASES_MUTATION_APPLES_TESTS_FOR_RESTOCK_RS;
-    project.write(rust, PUB_CONST_RESTOCK_STR_INCLUDE_STR_RESTOCK_SQL);
-    project.write(companion, project.read(RESTOCK_SQL));
+    project.create(rust, PUB_CONST_RESTOCK_STR_INCLUDE_STR_RESTOCK_SQL);
+    project.create(companion, project.read(RESTOCK_SQL));
     let rows = project.check_json(&[cli::RULE_FLAG, RULE_61], cli::FINDINGS);
     assert_eq!(rows.len(), 2, "{rows:#?}");
     assert_eq!(rows[0]["path"], RESTOCK_SQL);
@@ -675,8 +675,8 @@ fn two_operation_roots_cannot_share_the_same_test() {
 #[test]
 fn a_member_named_src_owns_its_own_sql_operations() {
     let project = Fixture::from_project(OPERATIONS);
-    project.write(cli::MANIFEST, WORKSPACE_MEMBERS_SRC_RESOLVER_3);
-    project.write(SRC_CARGO_TOML, PACKAGE_MANIFEST);
+    project.revise(cli::MANIFEST, WORKSPACE_MEMBERS_SRC_RESOLVER_3);
+    project.create(SRC_CARGO_TOML, PACKAGE_MANIFEST);
     let rows = project.check_json(&[cli::RULE_FLAG, RULE_61, FIND_SQL], cli::FINDINGS);
     assert_eq!(rows.len(), 1, "{rows:#?}");
     assert_eq!(rows[0]["path"], FIND_SQL);
@@ -747,14 +747,10 @@ fn a_member_migration_directory_requires_a_suite_before_the_first_sql_file() {
     sites(&project, RULES_61_62, &[]);
 
     // Removing the migration directory removes the workspace member’s suite obligation.
-    fs::rename(
-        project.path().join(ORCHARD_MIGRATIONS),
-        project.path().join(ORCHARD_DOCS),
-    )
-    .unwrap();
+    project.move_new(ORCHARD_MIGRATIONS, ORCHARD_DOCS).unwrap();
     sites(&project, RULE_63, &[]);
     // A checkout without database evidence should still work when a member is unavailable.
-    project.write(cli::MANIFEST, WORKSPACE_MEMBERS_MISSING);
+    project.revise(cli::MANIFEST, WORKSPACE_MEMBERS_MISSING);
     sites(&project, RULE_63, &[]);
 }
 
@@ -777,7 +773,7 @@ fn untracked_ignored_test_does_not_cover_an_operation() {
     }];
     let project = Fixture::from_project(CASE_WIRED_QUERY_MUTATION_AND_MIGRATIONS);
     let name = TESTS_DATABASES_QUERY_APPLES_TESTS_FOR_FIND_BY_ID_RS;
-    project.write(cli::GIT_IGNORE, format!("{name}\n"));
+    project.create(cli::GIT_IGNORE, format!("{name}\n"));
     sites(&project, RULE_61, EXPECTED_SITES);
     assert!(
         Command::new("git")
@@ -816,12 +812,12 @@ fn existing_exemptions_cannot_cover_missing_ignored_or_disconnected_tests() {
         exempt(&project, rule, file);
     }
     fs::remove_file(project.path().join(FIND_TEST)).unwrap();
-    project.write(
+    project.revise(
         TESTS_MIGRATIONS_TESTS_FOR_0001_INIT_RS,
         TEST_IGNORE_FN_IGNORED,
     );
-    project.write(TESTS_MIGRATIONS_TESTS_FOR_0002_WEIGHT_RS, COMMENTED_TEST);
-    project.write(
+    project.revise(TESTS_MIGRATIONS_TESTS_FOR_0002_WEIGHT_RS, COMMENTED_TEST);
+    project.revise(
         TESTS_MIGRATIONS_MAIN_RS,
         project
             .read(TESTS_MIGRATIONS_MAIN_RS)
@@ -863,7 +859,7 @@ fn database_test_rules_require_file_scope_and_reject_old_locks() {
         reject(&project, &[number, cli::DIRECTORY_FLAG, MIGRATIONS]);
     }
     // Use fingerprints emitted by the previous source-scoped implementation.
-    project.write(cli::LOCK_FILE, project.read(PREVIOUS_LOCK_JSON));
+    project.create(cli::LOCK_FILE, project.read(PREVIOUS_LOCK_JSON));
     let rows = project.check_json(&[cli::RULE_FLAG, RULE_62], cli::FINDINGS);
     assert_eq!(rows.len(), 5);
     assert!(rows[..2].iter().all(|row| row["severity"] == "review"));
@@ -948,7 +944,7 @@ const CUSTOM_BOUNDARY: &str = "custom.json";
 #[test]
 fn skipped_test_subtree_cannot_satisfy_a_selected_operation() {
     let project = Fixture::from_project(CASE_WIRED_QUERY_MUTATION_AND_MIGRATIONS);
-    project.write(DIRECTORY_POLICY, SKIP_QUERY_TESTS);
+    project.create(DIRECTORY_POLICY, SKIP_QUERY_TESTS);
     let full = project.check_json(&[cli::RULE_FLAG, RULE_61], cli::FINDINGS);
     assert_eq!(full.len(), 1);
     assert_eq!(full[0]["path"], SRC_DATABASES_QUERY_APPLES_FIND_BY_ID_RS);
@@ -962,8 +958,8 @@ fn skipped_test_subtree_cannot_satisfy_a_selected_operation() {
     );
     assert_eq!(selected, full);
     // The custom configuration must supply the same boundary during counterpart discovery.
-    project.write(DIRECTORY_POLICY, EMPTY_POLICY);
-    project.write(CUSTOM_BOUNDARY, SKIP_QUERY_TESTS);
+    project.revise(DIRECTORY_POLICY, EMPTY_POLICY);
+    project.create(CUSTOM_BOUNDARY, SKIP_QUERY_TESTS);
     let explicit = project.check_json(
         &[
             cli::RULE_FLAG,
@@ -980,6 +976,6 @@ fn skipped_test_subtree_cannot_satisfy_a_selected_operation() {
 #[test]
 fn skipped_migration_tree_does_not_require_a_suite_in_the_parent() {
     let project = Fixture::from_project(CASE_WIRED_QUERY_MUTATION_AND_MIGRATIONS);
-    project.write(DIRECTORY_POLICY, SKIP_MIGRATIONS);
+    project.create(DIRECTORY_POLICY, SKIP_MIGRATIONS);
     sites(&project, RULES_62_63, &[]);
 }

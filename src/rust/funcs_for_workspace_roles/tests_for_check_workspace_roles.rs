@@ -16,11 +16,23 @@ fn relative_root_keeps_members() {
     let dir = tempfile::tempdir_in(CURRENT).unwrap();
     let cwd = std::env::current_dir().unwrap();
     let root = dir.path().strip_prefix(&cwd).unwrap();
-    fs::write(root.join(MANIFEST), WORKSPACE).unwrap();
+    std::io::Write::write_all(
+        &mut fs::File::create_new(root.join(MANIFEST)).unwrap(),
+        WORKSPACE.as_bytes(),
+    )
+    .unwrap();
     let member = root.join(PACKAGE);
     fs::create_dir_all(&member).unwrap();
-    fs::write(member.join(MANIFEST), MEMBER).unwrap();
-    fs::write(member.join(SOURCE), EMPTY).unwrap();
+    std::io::Write::write_all(
+        &mut fs::File::create_new(member.join(MANIFEST)).unwrap(),
+        MEMBER.as_bytes(),
+    )
+    .unwrap();
+    std::io::Write::write_all(
+        &mut fs::File::create_new(member.join(SOURCE)).unwrap(),
+        EMPTY.as_bytes(),
+    )
+    .unwrap();
     let reports = check_workspace_roles(root).unwrap();
     assert_eq!(reports.len(), 1);
     assert_eq!(reports[0].path, Path::new(PACKAGE).join(MANIFEST));

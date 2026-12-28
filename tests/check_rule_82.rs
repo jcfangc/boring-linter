@@ -103,8 +103,8 @@ fn stage(project: &Fixture, paths: &[&str]) {
 fn staged_sql_and_rust_use_only_staged_file_and_directory_exemptions() {
     let project = Fixture::from_project(PROJECT);
     stage(&project, &[SAVE, QUERIES_RS]);
-    project.write(SAVE, ORIGINAL_QUERY);
-    project.write(QUERIES_RS, FN_SAVE);
+    project.revise(SAVE, ORIGINAL_QUERY);
+    project.revise(QUERIES_RS, FN_SAVE);
     assert!(
         project
             .check_json(&["--rule", "82", SAVE, "queries.rs"], 0)

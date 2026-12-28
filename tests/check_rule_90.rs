@@ -193,8 +193,8 @@ fn unsupported_lock_strengths_and_lists_are_parse_gaps_without_hiding_later_lock
 fn staged_reviews_use_the_index_for_both_locks_and_scoped_exemptions() {
     let project = Fixture::from_project(PROJECT);
     project.stage(&[TARGETS, INLINE]);
-    project.write(TARGETS, SELECT_ID_FROM_JOBS_WHERE_ID_1);
-    project.write(INLINE, FN_RESERVE);
+    project.revise(TARGETS, SELECT_ID_FROM_JOBS_WHERE_ID_1);
+    project.revise(INLINE, FN_RESERVE);
     assert!(
         project
             .check_json(&["--rule", "90", TARGETS, INLINE], 0)

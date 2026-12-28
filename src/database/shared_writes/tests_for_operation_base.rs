@@ -9,7 +9,11 @@ fn manifest_preserves_a_package_named_src() {
     let base = Path::new(SOURCE);
     let package = dir.path().join(base);
     std::fs::create_dir_all(&package).unwrap();
-    std::fs::write(package.join(MANIFEST), CONTENT).unwrap();
+    std::io::Write::write_all(
+        &mut std::fs::File::create_new(package.join(MANIFEST)).unwrap(),
+        CONTENT.as_bytes(),
+    )
+    .unwrap();
     assert_eq!(operation_base(Some(dir.path()), base), base);
 }
 proptest::proptest! {

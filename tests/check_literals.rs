@@ -55,7 +55,7 @@ fn python_checks_nested_expressions_without_counting_named_values_or_docstrings(
 fn selected_files_and_numeric_rule_exemptions_keep_languages_independent() {
     let fixture =
         Fixture::from_project(CASE_LITERAL_RULES_SELECT_FILES_AND_MATCH_LANGUAGE_EXEMPTIONS);
-    fixture.write(UNSELECTED_RS, NOT_VALID_RUST);
+    fixture.create(UNSELECTED_RS, NOT_VALID_RUST);
     let exemption = fixture.run(
         cli::EXEMPT,
         &[

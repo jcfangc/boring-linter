@@ -269,7 +269,7 @@ fn rust_reasons_survive_bom_and_crlf_without_suppressing_neighbors() {
                 .read(file)
                 .replace(cli::CRLF, cli::LF)
                 .replace(cli::LF, eol);
-            project.write(file, format!("{prefix}{text}"));
+            project.revise(file, format!("{prefix}{text}"));
         }
         assert!(
             Command::new("git")

@@ -6,7 +6,11 @@ const FILE: &str = "broken.py";
 fn invalid_utf8_has_a_source_location_before_ruff_starts() {
     const INVALID: &[u8] = &[0xff];
     let root = tempfile::tempdir().unwrap();
-    std::fs::write(root.path().join(FILE), INVALID).unwrap();
+    std::io::Write::write_all(
+        &mut std::fs::File::create_new(root.path().join(FILE)).unwrap(),
+        INVALID,
+    )
+    .unwrap();
     let tree = Worktree {
         root: root.path().into(),
         sources: [FILE.into()].into(),

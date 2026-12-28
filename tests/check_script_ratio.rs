@@ -19,7 +19,7 @@ const UNTRACKED_LINES: usize = 100;
 #[test]
 fn only_tracked_script_code_contributes_to_the_configurable_ratio() {
     let fixture = Fixture::from_project(CASE_TRACKED_SCRIPT_SHARE);
-    fixture.write(UNTRACKED_PY, EMPTY_PYTHON.repeat(UNTRACKED_LINES));
+    fixture.create(UNTRACKED_PY, EMPTY_PYTHON.repeat(UNTRACKED_LINES));
     assert!(
         Command::new("git")
             .current_dir(fixture.path())
@@ -44,7 +44,7 @@ fn only_tracked_script_code_contributes_to_the_configurable_ratio() {
     assert!(cause.contains("Python has 2"));
 
     // A project threshold can explicitly permit this observed shell share.
-    fixture.write(BORING_JSON, MAX_SHELL_PERCENT_60);
+    fixture.create(BORING_JSON, MAX_SHELL_PERCENT_60);
     let accepted = fixture.run(
         cli::CHECK,
         &[cli::CONFIG_FLAG, BORING_JSON, cli::RULE_FLAG, RULE_30],

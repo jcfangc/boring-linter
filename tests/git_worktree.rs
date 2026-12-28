@@ -63,9 +63,9 @@ fn git_worktree_scope_filters_before_decoding() {
             .unwrap();
         assert!(result.status.success(), "{:?}", result.stderr);
     };
-    fixture.write(cli::GIT_IGNORE, IGNORED_RS_TRACKED_PY);
+    fixture.create(cli::GIT_IGNORE, IGNORED_RS_TRACKED_PY);
     git(&[cli::GIT_ADD, FORCE_FLAG, TRACKED_PY]);
-    fixture.write(IGNORED_RS, [cli::INVALID_UTF8]);
+    fixture.create(IGNORED_RS, [cli::INVALID_UTF8]);
     const BOM: u16 = 0xfeff;
     let payload = COMMENT.repeat(cli::UTF16_COMMENT_REPETITIONS);
     // boring:reason[24] Write one complete non-source file with a real UTF-16 BOM and repeated comment bytes.
@@ -73,10 +73,10 @@ fn git_worktree_scope_filters_before_decoding() {
         .chain(payload.encode_utf16())
         .flat_map(u16::to_le_bytes)
         .collect();
-    fixture.write(SCRIPT_PS1, script);
+    fixture.create(SCRIPT_PS1, script);
 
     // Git metadata must never be decoded as project source.
-    fixture.write(GIT_PRIVATE_PY, [cli::INVALID_UTF8]);
+    fixture.create(GIT_PRIVATE_PY, [cli::INVALID_UTF8]);
 
     // Neither discovery nor explicit selection may decode excluded files.
     let result = fixture.run_nesting_check(cli::JSON_OUTPUT);
@@ -93,8 +93,8 @@ fn git_worktree_scope_filters_before_decoding() {
     assert_eq!(excluded.stdout, b"[]\n");
 
     // Tracked files override ignore patterns and fresh untracked sources remain visible.
-    fixture.write(TRACKED_PY, NESTED_PYTHON);
-    fixture.write(FRESH_RS, DEEP_RUST);
+    fixture.revise(TRACKED_PY, NESTED_PYTHON);
+    fixture.revise(FRESH_RS, DEEP_RUST);
     let result = fixture.run_nesting_check(cli::JSON_OUTPUT);
     assert_eq!(result.status.code(), Some(1));
     let data: Vec<Value> = serde_json::from_slice(&result.stdout).unwrap();
@@ -107,7 +107,7 @@ fn git_worktree_scope_filters_before_decoding() {
     assert!(data.iter().all(|item| item["rule"] == "NESTING_DEPTH"));
 
     // A later invalid source must invalidate the whole report, including prior findings.
-    fixture.write(ZZ_INVALID_PY, [cli::INVALID_UTF8]);
+    fixture.create(ZZ_INVALID_PY, [cli::INVALID_UTF8]);
     let result = fixture.run_nesting_check(cli::JSON_OUTPUT);
     assert_eq!(result.status.code(), Some(2));
     assert!(result.stdout.is_empty());
@@ -128,7 +128,7 @@ fn absent_tracked_source_below_a_replaced_directory_is_out_of_scope() {
     );
     std::fs::remove_file(fixture.path().join(SRC_GONE_RS)).unwrap();
     std::fs::remove_dir(fixture.path().join(cli::SOURCE_DIR)).unwrap();
-    fixture.write(cli::SOURCE_DIR, ORDINARY_REPLACEMENT);
+    fixture.create(cli::SOURCE_DIR, ORDINARY_REPLACEMENT);
     let result = fixture.run_nesting_check(cli::JSON_OUTPUT);
     assert_eq!(result.status.code(), Some(0));
     assert_eq!(result.stdout, b"[]\n");
@@ -198,7 +198,7 @@ fn replaced_tracked_directory_does_not_follow_symlink() {
 
     // An explicitly selected file should not require access to a sibling subtree.
     std::fs::create_dir(fixture.path().join(PRIVATE)).unwrap();
-    fixture.write(PRIVATE_GONE_RS, [cli::INVALID_UTF8]);
+    fixture.create(PRIVATE_GONE_RS, [cli::INVALID_UTF8]);
     symlink(PRIVATE, fixture.path().join(cli::SOURCE_DIR)).unwrap();
     std::fs::set_permissions(
         fixture.path().join(PRIVATE),
@@ -225,12 +225,12 @@ fn long_config_unions_batches_and_ignores_internal_git_tracing() {
     // Ensure every long selector refers to a real source before crossing argument batch limits.
     for path in &files {
         // Start below the threshold so only the edited endpoints can produce findings.
-        fixture.write(path, SHORT);
+        fixture.create(path, SHORT);
     }
-    fixture.write(files.first().unwrap(), DEEP_RUST);
-    fixture.write(files.last().unwrap(), DEEP_RUST);
-    fixture.write(OUTSIDE_RS, [cli::INVALID_UTF8]);
-    fixture.write(
+    fixture.revise(files.first().unwrap(), DEEP_RUST);
+    fixture.revise(files.last().unwrap(), DEEP_RUST);
+    fixture.create(OUTSIDE_RS, [cli::INVALID_UTF8]);
+    fixture.create(
         CHECK_JSON,
         serde_json::to_vec(&serde_json::json!({"files": files})).unwrap(),
     );
@@ -282,7 +282,7 @@ fn explicit_file_link_does_not_substitute_its_target() {
 fn configured_link_ancestor_does_not_read_invalid_utf8_target() {
     let fixture = Fixture::from_project(CASE_IGNORE_CONFIGURED_SOURCE_BENEATH_LINK_ANCESTOR);
     std::fs::create_dir(fixture.path().join(REAL)).unwrap();
-    fixture.write(REAL_INVALID_RS, [cli::INVALID_UTF8]);
+    fixture.create(REAL_INVALID_RS, [cli::INVALID_UTF8]);
     std::os::unix::fs::symlink(REAL, fixture.path().join(LINKED)).unwrap();
 
     // Configuration must respect the same ancestor link boundary as CLI selection.
@@ -304,8 +304,8 @@ fn inherited_pathspec_modes_cannot_change_literal_selection() {
     const OTHER: &str = "x.rs";
     const BOTH: &[&str] = &[LITERAL, OTHER];
     let fixture = Fixture::from_project(CASE_FILTER_GIT_SCOPE_BEFORE_DECODING);
-    fixture.write(LITERAL, DEEP_RUST);
-    fixture.write(OTHER, SHORT);
+    fixture.create(LITERAL, DEEP_RUST);
+    fixture.create(OTHER, SHORT);
     fixture.stage(BOTH);
     // Exercise both discovery and the staged configuration lookup.
     for mode in MODES {

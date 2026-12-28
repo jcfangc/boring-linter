@@ -61,13 +61,25 @@ pub(super) fn exercise(operation: Operation, count: usize) {
     };
     let temp = repository();
     let root = temp.path();
-    std::fs::write(root.join(CONFIG), BEFORE.repeat(count)).unwrap();
-    std::fs::write(root.join(SIBLING), AFTER).unwrap();
     let child = root.join(BEFORE);
-    std::fs::create_dir(&child).unwrap();
-    std::fs::write(child.join(SOURCE), BEFORE).unwrap();
-    git(root, ADD);
-    std::fs::write(root.join(CONFIG), AFTER).unwrap();
+    {
+        // Hold the original config handle so the working copy can diverge after staging.
+        let mut config = std::fs::File::create_new(root.join(CONFIG)).unwrap();
+        std::io::Write::write_all(&mut config, BEFORE.repeat(count).as_bytes()).unwrap();
+        std::io::Write::write_all(
+            &mut std::fs::File::create_new(root.join(SIBLING)).unwrap(),
+            AFTER.as_bytes(),
+        )
+        .unwrap();
+        std::fs::create_dir(&child).unwrap();
+        std::io::Write::write_all(
+            &mut std::fs::File::create_new(child.join(SOURCE)).unwrap(),
+            BEFORE.as_bytes(),
+        )
+        .unwrap();
+        git(root, ADD);
+        std::io::Write::write_all(&mut config, AFTER.as_bytes()).unwrap();
+    } // boring:reason[51] The same config handle spans the staged write and the unstaged append only.
     std::fs::remove_file(child.join(SOURCE)).unwrap();
     let result = Command::new(std::env::current_exe().unwrap())
         .current_dir(root)

@@ -12,6 +12,7 @@ const SQLX_TEST: u16 = 72;
 const SHARED_MODULES: u16 = 74;
 const OFFLINE_WORKFLOW: u16 = 76;
 const MIGRATION_VALIDATION: u16 = 79;
+const RECURSIVE_DELETION_POLICY: u16 = 106;
 const PYPROJECT: &str = "pyproject.toml";
 const PYTHON: &str = "py";
 const ROOT: &str = ".";
@@ -44,7 +45,7 @@ pub(crate) fn enabled(
         // Avoid imposing a database lifecycle on an unrelated workspace.
         (evidence && (defaults || rules.contains(&number))).then_some(number)
     };
-    // boring:reason[24] The CLI merges this ordered subset of nine reminders with project checks.
+    // boring:reason[24] The CLI merges this ordered subset of repository reminders with project checks.
     [
         convention(PYTHON_PROPERTIES, python_project),
         convention(TEST_PLACEMENT, rust_project),
@@ -55,6 +56,7 @@ pub(crate) fn enabled(
         convention(SHARED_MODULES, !restrict),
         workflow(OFFLINE_WORKFLOW, database_tests.sqlx_dependency),
         workflow(MIGRATION_VALIDATION, database_tests.sqlx_migrations),
+        convention(RECURSIVE_DELETION_POLICY, !restrict),
     ]
     .into_iter()
     .flatten()

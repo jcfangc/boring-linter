@@ -131,8 +131,8 @@ fn parse_failures_belong_to_rule_60_and_leave_later_statements_visible() {
 fn staged_checks_read_both_source_and_exemptions_from_the_index() {
     let project = Fixture::from_project(PROJECT);
     project.stage(&[INLINE_RS, PICK]);
-    project.write(INLINE_RS, FN_REPORT);
-    project.write(PICK, SELECT_ID_FROM_SHIPMENTS);
+    project.revise(INLINE_RS, FN_REPORT);
+    project.revise(PICK, SELECT_ID_FROM_SHIPMENTS);
     assert!(
         project
             .check_json(&["--rule", "86", "inline.rs", PICK], 0)

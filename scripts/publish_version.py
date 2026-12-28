@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Final, IO
 
 # GitHub Actions environment and workflow dispatch.
+CREATE_TEXT: Final = "x"
+CREATE_BINARY: Final = "xb"
 ENTRY: Final = "__main__"
 REPOSITORY: Final = "GITHUB_REPOSITORY"
 SHA: Final = "GITHUB_SHA"
@@ -190,7 +192,7 @@ def make_archive(output: Path) -> None:
     run(CARGO, TOOLCHAIN, BUILD, LOCKED, RELEASE_BUILD)
     source: Path = Path(BINARY_SOURCE)
     with (
-        output.open(BINARY_WRITE) as raw,
+        output.open(CREATE_BINARY) as raw,
         gzip.GzipFile(
             fileobj=raw, mode=BINARY_WRITE, filename=EMPTY, mtime=REPRODUCIBLE_EPOCH
         ) as compressed,
@@ -210,8 +212,14 @@ def checksum(archive: Path) -> str:
         return f"{hashlib.file_digest(data, SHA256).hexdigest()}  {archive.name}\n"
 
 
+def create_checksum(sums: Path, bundle: Path) -> None:
+    with sums.open(CREATE_TEXT, encoding=ASCII) as output:
+        # Refuse an existing file even if a previous attempt left it empty.
+        output.write(checksum(bundle))
+
+
 def download_asset(repo: str, asset: dict[str, object], location: Path) -> None:
-    with location.open(BINARY_WRITE) as output:
+    with location.open(CREATE_BINARY) as output:
         # Stream the asset by ID so private drafts can be verified before publication.
         subprocess.run(
             # boring:reason[24] Pass the repository-specific asset URL and buffering options in one subprocess argv.
@@ -292,7 +300,7 @@ def verify_download(directory: Path, bundle: Path, tag: str) -> Path:
         if extracted is None:
             # An empty extraction handle must never reach the version check.
             raise RuntimeError(NO_BINARY)
-        with extracted, binary_path.open(BINARY_WRITE) as binary:
+        with extracted, binary_path.open(CREATE_BINARY) as binary:
             # Write to the predetermined destination without extracting archive paths.
             shutil.copyfileobj(extracted, binary)
     binary_path.chmod(EXECUTABLE)
@@ -425,7 +433,7 @@ def publish_release(tag: str) -> None:
             download_asset(repo, existing[CHECKSUM_FILE], sums)
         else:
             # Create a missing checksum from the selected bundle.
-            sums.write_text(checksum(bundle), encoding=ASCII)
+            create_checksum(sums, bundle)
         verify_download(folder, bundle, tag)
         # Upload only after the pair has passed verification, including on retries.
         if filename not in existing:

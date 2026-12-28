@@ -81,8 +81,8 @@ fn updates_in_ctes_and_executed_plans_use_their_own_where_and_reason() {
 fn staged_sql_and_rust_keep_their_own_reasons() {
     let project = Fixture::from_project(PROJECT);
     project.stage(&[RESERVE_RS, REASONS_SQL]);
-    project.write(RESERVE_RS, FN_RESERVE);
-    project.write(REASONS_SQL, ORIGINAL_QUERY);
+    project.revise(RESERVE_RS, FN_RESERVE);
+    project.revise(REASONS_SQL, ORIGINAL_QUERY);
     assert!(
         project
             .check_json(&["--rule", "89", "reserve.rs", "reasons.sql"], 0)
