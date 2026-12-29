@@ -1,7 +1,7 @@
 use super::*;
 use boring_linter::git_worktree::Worktree;
-const REQUEST: &[u16] = &[28, 44, 49, 52, 67, 72, 74, 76, 79, 106];
-const CONVENTIONS: &[u16] = &[28, 44, 49, 52, 67, 74, 106];
+const REQUEST: &[u16] = &[28, 44, 49, 52, 67, 72, 74, 76, 79, 106, 107];
+const CONVENTIONS: &[u16] = &[28, 44, 49, 52, 67, 74, 106, 107];
 const MANIFEST: &str = "pyproject.toml";
 const PY: &str = "script.py";
 const CONTENT: &str = "[project]";
@@ -26,7 +26,7 @@ fn explicit_sqlx_workflows_still_need_evidence() {
     .unwrap();
     assert_eq!(
         enabled(&tree, &[Path::new(PY)], &[], false, true, &database, &tests),
-        [28, 44, 49, 52, 74, 106]
+        [28, 44, 49, 52, 74, 106, 107]
     );
 }
 proptest::proptest! {

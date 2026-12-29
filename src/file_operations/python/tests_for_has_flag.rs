@@ -13,3 +13,13 @@ proptest::proptest! {
         verify(&source, &OVERWRITE, &[1]);
     }
 }
+proptest::proptest! {
+    #[test]
+    fn append_only_creates_with_the_creation_flag(create in proptest::bool::ANY, exclusive in proptest::bool::ANY) {
+        let c = if create { "|os.O_CREAT" } else { "" };
+        let x = if exclusive { "|os.O_EXCL" } else { "" };
+        let source=format!("os.open(p, os.O_APPEND|os.O_WRONLY{c}{x})");
+        let expected:&[usize]=if create && !exclusive { &[1] } else { &[] };
+        verify(&source,&crate::consts::MIXED_CREATE,expected);
+    }
+}

@@ -159,7 +159,9 @@ def summary(message: str) -> None:
     # Local runs have no Actions summary file.
     if location := os.environ.get(STEP_SUMMARY):
         # Append to preserve earlier verification results from this step.
-        with Path(location).open(APPEND, encoding=UTF8) as output:
+        with os.fdopen(
+            os.open(location, os.O_WRONLY | os.O_APPEND), APPEND, encoding=UTF8
+        ) as output:
             # Separate the message from the next Markdown paragraph.
             output.write(message + PARAGRAPH)
 
@@ -508,7 +510,9 @@ def pin_version(tag: str) -> None:
         summary(
             f"{tag} remains pinned to {pinned}. Reuse that source for any unfinished publication."
         )
-    with Path(os.environ[OUTPUT]).open(APPEND, encoding=UTF8) as output:
+    with os.fdopen(
+        os.open(os.environ[OUTPUT], os.O_WRONLY | os.O_APPEND), APPEND, encoding=UTF8
+    ) as output:
         # Pass the resolved source and tag to downstream jobs together.
         output.write(f"source_sha={pinned}\nrelease_tag={tag}\n")
 

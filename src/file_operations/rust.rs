@@ -1,5 +1,5 @@
 //! Match standard filesystem calls and direct Result sinks without executing project code.
-use super::{DEFAULT, DELETE_ERROR, OVERWRITE, REOPEN, Report, TREE, WRITE_ERROR};
+use super::{DEFAULT, DELETE_ERROR, MIXED_CREATE, OVERWRITE, REOPEN, Report, TREE, WRITE_ERROR};
 use crate::{Diagnostic, general::LineReasons};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -100,6 +100,15 @@ pub fn scan<'a>(path: &'a Path, source: &str) -> io::Result<Vec<Diagnostic<'a>>>
 struct Bindings {
     imports: BTreeMap<String, String>,
     empty: BTreeSet<String>,
+    // Only direct setters on named builders are retained within a lexical block.
+    creation: BTreeMap<String, Creation>,
+}
+
+// Preserve the final setting of each independent creation flag.
+#[derive(Default, Clone)]
+struct Creation {
+    create: bool,
+    exclusive: bool,
 }
 
 // Keep scoped bindings independent of the file-wide report.
@@ -152,16 +161,28 @@ fn flag(call: &syn::ExprMethodCall) -> bool {
     matches!(call.args.first(),Some(Expr::Lit(value)) if matches!(&value.lit,Lit::Bool(lit) if lit.value))
 }
 
-fn option(expr: &Expr, name: &str) -> bool {
+fn option(expr: &Expr, name: &str, bindings: &Bindings) -> bool {
     // The final setter wins when an OpenOptions chain repeats the same option.
     match plain(expr) {
         // The nearest setter overrides earlier settings.
         // Inspect the requested flag only.
         Expr::MethodCall(call) if call.method == name => flag(call),
         // Unrelated builder steps retain the option.
-        Expr::MethodCall(call) => option(&call.receiver, name),
-        // No explicit setter means the flag is off.
-        _ => false,
+        Expr::MethodCall(call) => option(&call.receiver, name, bindings),
+        // A preceding statement can have set the flag on this builder.
+        _ => key(expr)
+            .and_then(|id| bindings.creation.get(&id))
+            .is_some_and(|state| {
+                // Only creation settings are tracked across statements.
+                match name {
+                    // Opening with create does not imply exclusive access.
+                    CREATE => state.create,
+                    // The exclusive setter takes precedence over ordinary creation.
+                    CREATE_NEW => state.exclusive,
+                    // Other flags require direct evidence on the chain.
+                    _ => false,
+                }
+            }),
     }
 }
 
@@ -345,6 +366,7 @@ impl Rust<'_> {
         let overwrite;
         let write;
         let mut exclusive = false;
+        let mut mixed_create = false;
         // Only known standard calls and I/O methods create obligations.
         match plain(expr) {
             // Free functions name the resource in their arguments.
@@ -353,6 +375,7 @@ impl Rust<'_> {
                 let name = self.bindings.name(&call.func);
                 let name = name.trim_start_matches(STD);
                 tree = name == FS_REMOVE_DIR_ALL;
+                mixed_create = matches!(name, FS_WRITE | FS_FILE_CREATE | FILE_CREATE);
                 deletion = tree || matches!(name, FS_REMOVE_FILE | FS_REMOVE_DIR);
                 overwrite = matches!(
                     name,
@@ -379,13 +402,14 @@ impl Rust<'_> {
                 // OpenOptions can combine multiple setters.
                 if method == OPEN {
                     // Exclusive creation prevents a pre-existing target from being truncated.
-                    exclusive = option(&call.receiver, CREATE_NEW);
-                    overwrite = !exclusive && option(&call.receiver, TRUNCATE);
+                    exclusive = option(&call.receiver, CREATE_NEW, &self.bindings);
+                    mixed_create = !exclusive && option(&call.receiver, CREATE, &self.bindings);
+                    overwrite = !exclusive && option(&call.receiver, TRUNCATE, &self.bindings);
                     write = overwrite
                         || exclusive
-                        || option(&call.receiver, WRITE)
-                        || option(&call.receiver, APPEND)
-                        || option(&call.receiver, CREATE);
+                        || option(&call.receiver, WRITE, &self.bindings)
+                        || option(&call.receiver, APPEND, &self.bindings)
+                        || mixed_create;
                     // Read-only opens do not mutate the path.
                     if !write {
                         // No failure of a write can occur here.
@@ -432,6 +456,11 @@ impl Rust<'_> {
         if tree {
             // Identify the traversal independently of path provenance.
             self.report.record(line, TREE);
+        }
+        // Nonexclusive creation can mutate an existing file even without truncation.
+        if mixed_create {
+            // Classify the final open once, after all builder setters.
+            self.report.record(line, MIXED_CREATE);
         }
         // Replacement is destructive even when atomic.
         if overwrite {
@@ -537,6 +566,9 @@ impl<'ast> Visit<'ast> for Rust<'_> {
                 Pat::Ident(name) => {
                     // Use the local identifier as the key until shadowed.
                     let id = name.ident.to_string();
+                    // Shadowing must not inherit authority from the previous builder.
+                    let bindings = &mut self.bindings;
+                    bindings.creation.remove(&id);
                     // Track only potential missing paths.
                     if self.bindings.missing(&init.expr) {
                         // Store the binding until a subsequent assignment.
@@ -564,6 +596,9 @@ impl<'ast> Visit<'ast> for Rust<'_> {
         }
         // Only comparable targets can update a tracked binding.
         if let Some(id) = key(&node.left) {
+            // A replacement builder has independent flags.
+            let bindings = &mut self.bindings;
+            bindings.creation.remove(&id);
             // An assignment replaces the previous path provenance.
             if self.bindings.missing(&node.right) {
                 // Remember a newly installed sentinel.
@@ -623,6 +658,32 @@ impl<'ast> Visit<'ast> for Rust<'_> {
 
         // Continue into method receivers and arguments.
         visit::visit_expr_method_call(self, call);
+        // Visit receivers first so later setters take precedence over earlier ones.
+        if call.method == CREATE || call.method == CREATE_NEW {
+            // Find the builder at the base of this setter chain.
+            let mut base = plain(&call.receiver);
+            // Each method consumes one layer of the receiver expression.
+            while let Expr::MethodCall(step) = base {
+                // Stop at the original builder or an unnamed constructor.
+                base = plain(&step.receiver);
+            }
+            // Only named builders can be observed by subsequent statements.
+            if let Some(id) = key(base) {
+                // Update the selected flag without resetting its sibling.
+                let bindings = &mut self.bindings;
+                let state = bindings.creation.entry(id).or_default();
+                // The two settings have independent last-setter semantics.
+                if call.method == CREATE {
+                    // Ordinary creation can reuse an existing path.
+                    state.create = flag(call);
+                // Exclusive creation rejects collisions.
+                } else {
+                    // Explicit false cancels an earlier exclusive request.
+                    state.exclusive = flag(call);
+                }
+            }
+            // boring:reason[51] The receiver cursor is needed until its builder identity is resolved.
+        }
     }
 }
 #[cfg(test)]

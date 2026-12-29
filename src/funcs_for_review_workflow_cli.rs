@@ -2,7 +2,7 @@
 //! Keep scope validation, lock updates and review output consistent across commands.
 
 use std::collections::BTreeSet;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, BufReader, Write};
 use std::path::{Path, PathBuf};
 
@@ -568,11 +568,17 @@ fn record_exemption(
         }
     }
     // Keep the writer guard through atomic replacement, including the fresh read.
-    let guard = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(Worktree::git_dir(root)?.join(WRITER_LOCK))?;
+    let lock_path = Worktree::git_dir(root)?.join(WRITER_LOCK);
+    // A competing creator owns the lock file contents. We need only a handle to lock.
+    let guard = match File::create_new(&lock_path) {
+        // Retain the newly created file through the guarded merge.
+        Ok(file) => file,
+        // Only an existing lock permits reopening.
+        // Acquire no write access to the existing file.
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => File::open(&lock_path)?,
+        // Preserve creation failures unrelated to contention.
+        Err(error) => return Err(error),
+    };
     guard.lock()?;
     let records = {
         // Another writer may have updated the decision while this process waited.

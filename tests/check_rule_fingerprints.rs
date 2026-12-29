@@ -507,7 +507,7 @@ fn presentation_and_installation_cannot_revoke_reviews() {
     );
     assert_eq!(
         changed(&before, &change_file("src/check_reminders.rs")),
-        [28, 44, 49, 52, 67, 72, 74, 76, 79, 106]
+        [28, 44, 49, 52, 67, 72, 74, 76, 79, 106, 107]
     );
     assert_eq!(
         changed(&before, &change_file("src/rules/scope.rs")).len(),

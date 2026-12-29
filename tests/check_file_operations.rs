@@ -6,7 +6,7 @@ use serde_json::Value;
 const DANGER: &str = "dangerous-defaults";
 const SAFE: &str = "safe-controls";
 const GUARD: &str = "guard-and-alias";
-const RULES: &str = "98,99,100,102,104,105";
+const RULES: &str = "98,99,100,101,102,104,105";
 const PY: &str = "cleanup.py";
 const RS: &str = "cleanup.rs";
 const GUARD_PY: &str = "guard.py";
@@ -49,6 +49,11 @@ const CASES: &[Case] = &[
         rule: "100",
         python: &[11, 13],
         rust: &[6, 8],
+    },
+    Case {
+        rule: "101",
+        python: &[14, 17],
+        rust: &[9, 10],
     },
     Case {
         rule: "102",
@@ -95,7 +100,7 @@ fn each_selector_reports_only_its_own_operations() {
 fn one_scan_retains_independent_errors_and_reviews() {
     let project = Fixture::from_project(DANGER);
     let rows = check(&project, RULES);
-    assert_eq!(rows.len(), 24);
+    assert_eq!(rows.len(), 28);
     assert!(
         rows.iter()
             .all(|row| row[SEVERITY] == if row[NUMBER] == 105 { REVIEW } else { ERROR })
