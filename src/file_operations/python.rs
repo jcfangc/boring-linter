@@ -1,5 +1,5 @@
 //! Recognize Python filesystem calls, including imported aliases and explicit error suppression.
-use super::{DEFAULT, DELETE_ERROR, OVERWRITE, REOPEN, Report, TREE, WRITE_ERROR};
+use super::{DEFAULT, DELETE_ERROR, MIXED_CREATE, OVERWRITE, REOPEN, Report, TREE, WRITE_ERROR};
 use crate::{
     Diagnostic,
     general::LineReasons,
@@ -376,7 +376,9 @@ impl Python<'_> {
         let replace = name == OS_REPLACE
             || method == REPLACE && call.args.len() == ONE_ARGUMENT && receiver(call).is_some();
         let direct_open = matches!(name.as_str(), OPEN | BUILTINS_OPEN | IO_OPEN);
-        let mode = arg(call, usize::from(direct_open), MODE).and_then(|value| self.literal(value));
+        let mode = arg(call, usize::from(direct_open), MODE)
+            .filter(|_| name != OS_OPEN)
+            .and_then(|value| self.literal(value));
         // A tar writer given an existing file object has no path to reopen.
         let supplied_handle = name == TAR_OPEN
             && call
@@ -385,17 +387,19 @@ impl Python<'_> {
                 .any(|item| item.arg.as_ref().is_some_and(|key| key == FILE_OBJECT));
         let flags = arg(call, SECOND, FLAGS).filter(|_| name == OS_OPEN);
         let truncates = flags.is_some_and(|expr| self.has_flag(expr, OS_O_TRUNC));
-        let open = truncates
+        let creates = flags.is_some_and(|expr| self.has_flag(expr, OS_O_CREAT));
+        let open = creates
+            || truncates
             || method == OPEN
                 && !supplied_handle
                 && mode.is_some_and(|m| {
                     // A read-only mode cannot mutate a pre-existing file.
                     m.contains([TRUNCATING_MODE, APPEND_MODE, EXCLUSIVE_MODE, UPDATE_MODE])
                 });
-        let exclusive = open && mode.is_some_and(|m| m.contains(EXCLUSIVE_MODE))
+        let exclusive = flags.is_none() && open && mode.is_some_and(|m| m.contains(EXCLUSIVE_MODE))
             || flags.is_some_and(|expr| {
                 // Exclusive creation requires both flags on the same call.
-                self.has_flag(expr, OS_O_EXCL) && self.has_flag(expr, OS_O_CREAT)
+                creates && self.has_flag(expr, OS_O_EXCL)
             });
         let copy = matches!(name.as_str(), COPY | COPY_FILE | COPY_META);
         let overwrite = copy
@@ -407,6 +411,16 @@ impl Python<'_> {
             || open && mode.is_some_and(|m| m.contains(TRUNCATING_MODE));
         let write =
             overwrite || open || matches!(method, WRITE | WRITELINES | FLUSH | FSYNC | FDATASYNC);
+        // Append modes also create absent paths. Existing-only descriptors omit O_CREAT.
+        if creates && !exclusive
+            || matches!(method, WRITE_TEXT | WRITE_BYTES)
+            || open
+                && flags.is_none()
+                && mode.is_some_and(|m| m.contains([TRUNCATING_MODE, APPEND_MODE]))
+        {
+            // A prior path check cannot replace exclusive creation.
+            self.report.record(line, MIXED_CREATE);
+        }
         // Recursive traversal has its own independent prohibition.
         if tree {
             // Error handling cannot confer ownership of a directory.

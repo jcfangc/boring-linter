@@ -16,7 +16,7 @@ boring-linter check --config boring-linter.json --format json
 以下规则默认参与 Rust 和 Python 的 `boring check`，也可单独复核。
 
 ```sh
-boring check --rule 98,99,100,102,104,105 --format json
+boring check --rule 98,99,100,101,102,104,105 --format json
 ```
 
 | 序号 | 触发证据 | 如何消除 |
@@ -24,11 +24,12 @@ boring check --rule 98,99,100,102,104,105 --format json
 | 98 | Python 的空 `Path()`、空字符串回退和 `or Path.cwd()`。Rust 已知空路径、默认构造或缺省值流入文件操作 | 缺失状态使用 `None` 或 `Option`，取得有效路径之前停止操作 |
 | 99 | `shutil.rmtree` 或 `std::fs::remove_dir_all`，包括显式导入别名 | 保留意外内容，交给独立环境回收隔离资源 |
 | 100 | 递归删除的 `ignore_errors=True`，可识别的静默异常处理，或 Rust 直接丢弃删除结果 | 让调用者收到失败并停止后续操作 |
+| 101 | Rust 的 `File::create`、`fs::write`、链式 `.create(true)` 缺少有效的 `.create_new(true)`，Python 的 `w`、`a` 模式、`Path.write_text/write_bytes` 或 `O_CREAT` 缺少 `O_EXCL` | 新建使用排他创建。追加已有文件用 Rust 的 `.append(true)` 或 Python 的 `os.open(path, os.O_WRONLY \| os.O_APPEND)`，不附带创建标志 |
 | 102 | 截断式打开、整文件写入、可能覆盖目标的复制或重命名，如 `Path.write_text`、`os.replace`、`File::create`、`fs::write`、`fs::rename` | 新工件使用排他创建。目标已存在时保留原件，包括零字节文件。需要新版本时分配新名称 |
 | 104 | Python 在 `except …: pass` 或 `contextlib.suppress` 中执行已识别的写入、刷新、同步，Rust 用裸语句、`let _ =`、`drop`、`.ok()` 等直接丢弃相关结果 | 显式处理或传播错误，失败后不能宣布发布成功 |
 | 105 | 在路径存在性、类型等判断的分支内，或提前退出的守卫之后，对同名路径执行非排他的危险操作 | 使用受信任的持续持有的句柄，或由一次文件系统操作完成前提验证和变更。确有外部约束时说明依据 |
 
-98、99、100、102、104 是硬错误，行内理由和锁文件都不能放行。105 是待复核项，默认阻断，可使用紧邻操作的 `boring:reason[105]` 或带理由的范围豁免。对 105 的说明无法消除同一次调用上的其他错误。
+98、99、100、101、102、104 是硬错误，行内理由和锁文件都不能放行。105 是待复核项，默认阻断，可使用紧邻操作的 `boring:reason[105]` 或带理由的范围豁免。对 105 的说明无法消除同一次调用上的其他错误。
 
 完整工作树检查还会提示规则 106。请将禁止直接或间接递归删除的约束写入适用的 AGENTS.md，覆盖手动遍历、子进程和第三方库。保留并报告意外内容，交由独立的隔离环境所有者回收临时资源。核对后运行 `boring exempt 106 --repository --reason "AGENTS.md 已明确禁止直接和间接递归删除，并规定隔离环境的清理责任"`。这只记录仓库级确认，不能豁免 99。
 
@@ -46,7 +47,7 @@ boring check --rule 98,99,100,102,104,105 --format json
 cargo test --locked --test check_adversarial --test check_file_operations --test check_replacement
 ```
 
-在 [对抗样例库](tests/projects/check_adversarial/) 新建一个按攻击目的命名的子目录，放入 Rust 或 Python 源码和 `expected.txt`。驱动自动发现目录，逐个复制到独立临时 Git 仓库，只运行上述六条规则。每行按顺序填写相对路径、行号、规则号和级别。同一位置触发多个规则时逐行列出。重复、漏报、误报、级别或退出码变化都会失败。安全对照目录以 `-controls` 结尾，预期文件留空。以下两行来自 [检查后替换](tests/projects/check_adversarial/guarded-replacement/expected.txt) 的 Python 部分。
+在 [对抗样例库](tests/projects/check_adversarial/) 新建一个按攻击目的命名的子目录，放入 Rust 或 Python 源码和 `expected.txt`。驱动自动发现目录，逐个复制到独立临时 Git 仓库，只运行上述七条规则。每行按顺序填写相对路径、行号、规则号和级别。同一位置触发多个规则时逐行列出。重复、漏报、误报、级别或退出码变化都会失败。安全对照目录以 `-controls` 结尾，预期文件留空。以下两行来自 [检查后替换](tests/projects/check_adversarial/guarded-replacement/expected.txt) 的 Python 部分。
 
 ```text
 attack.py 5 102 error

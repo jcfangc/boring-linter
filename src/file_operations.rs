@@ -7,9 +7,11 @@ pub mod rust;
 use crate::{Diagnostic, Severity, general::LineReasons};
 use std::path::Path;
 
-use crate::consts::{DEFAULT, DELETE_ERROR, OVERWRITE, REOPEN, Risk, TREE, WRITE_ERROR};
+use crate::consts::{
+    DEFAULT, DELETE_ERROR, MIXED_CREATE, OVERWRITE, REOPEN, Risk, TREE, WRITE_ERROR,
+};
 
-// One file shares a line index and an ordered report across all six checks.
+// One file shares a line index and an ordered report across all file checks.
 struct Report<'a> {
     path: &'a Path,
     reasons: LineReasons,

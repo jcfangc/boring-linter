@@ -13,7 +13,8 @@ proptest::proptest! {
     fn race_reason_cannot_cover_overwrite(name in "input_[a-z]{1,9}") {
         let source = format!("if {name}.exists():\n # boring:reason[105] A separate owner serializes access.\n {name}.write_text(data)");
         let rows = scan(Path::new(FILE), &source).unwrap();
-        assert_eq!(rows.len(),1);
-        assert_eq!(rows[0].rule,crate::consts::OVERWRITE.code);
+        assert_eq!(rows.len(),2);
+        assert_eq!(rows[0].rule,crate::consts::MIXED_CREATE.code);
+        assert_eq!(rows[1].rule,crate::consts::OVERWRITE.code);
     }
 }

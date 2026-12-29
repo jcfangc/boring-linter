@@ -13,3 +13,11 @@ proptest::proptest! {
         verify(&source, &OVERWRITE, &[]);
     }
 }
+proptest::proptest! {
+    #[test]
+    fn last_creation_setters_determine_collision_policy(create in proptest::bool::ANY, exclusive in proptest::bool::ANY) {
+        let source=format!("fn log(){{let mut opts = std::fs::OpenOptions::new(); opts.append(true).create({create}); opts.create_new({exclusive}); opts.open(p)?;}}");
+        let expected:&[usize]=if create && !exclusive { &[1] } else { &[] };
+        verify(&source,&crate::consts::MIXED_CREATE,expected);
+    }
+}

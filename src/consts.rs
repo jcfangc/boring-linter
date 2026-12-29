@@ -129,6 +129,11 @@ pub(crate) const DELETE_ERROR: Risk = Risk {
     code: "IGNORED_DELETION_FAILURE",
     cause: "This deletion can fail silently.",
 };
+pub(crate) const MIXED_CREATE: Risk = Risk {
+    number: 101,
+    code: "NONEXCLUSIVE_CREATION",
+    cause: "This operation can both create a file and open an existing one.",
+};
 pub(crate) const OVERWRITE: Risk = Risk {
     number: 102,
     code: "FILE_OVERWRITE",

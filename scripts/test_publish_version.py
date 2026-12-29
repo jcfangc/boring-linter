@@ -246,11 +246,32 @@ class PublicationTests(unittest.TestCase):
             LIST_COMMAND,
         )
 
+    def test_summary_requires_an_existing_file_and_preserves_prior_data(self) -> None:
+        # Only the runner creates the summary file.
+        directory: str = self.enterContext(tempfile.TemporaryDirectory())
+        # A missing runner output must stay absent.
+        target: Path = Path(directory) / OUTPUT_FILE
+        with patch.dict(ENVIRON, GITHUB_STEP_SUMMARY=str(target)):
+            # Fail before this step can accidentally create a replacement.
+            with self.assertRaises(FileNotFoundError):
+                # Simulate an unavailable runner-owned file.
+                publication.summary(TAG)
+            self.assertFalse(target.exists())
+            with target.open(CREATE_TEXT, encoding=publication.UTF8) as initial:
+                # Represent output written earlier in the job.
+                initial.write(EARLIER_TAG)
+            publication.summary(TAG)
+            self.assertEqual(
+                target.read_text(encoding=publication.UTF8),
+                EARLIER_TAG + TAG + publication.PARAGRAPH,
+            )
+
     def test_existing_pin_reuses_the_original_commit(self) -> None:
         # Give this workflow run an isolated GitHub output file.
         with tempfile.TemporaryDirectory() as directory:
             # Use a full-length original commit distinct from the triggering commit.
             output: Path = Path(directory) / OUTPUT_FILE
+            output.touch(exist_ok=False)
             pinned: str = DIGIT * SHA_LENGTH
             with (
                 patch.dict(ENVIRON, ENV, GITHUB_OUTPUT=str(output)),

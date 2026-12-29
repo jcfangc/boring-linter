@@ -4,7 +4,7 @@ use serde_json::Value;
 use std::path::Path;
 const CONTROL: &str = "-controls";
 const EXPECT: &str = "expected.txt";
-const RULES: &str = "98,99,100,102,104,105";
+const RULES: &str = "98,99,100,101,102,104,105";
 const KEY_PATH: &str = "path";
 const KEY_LINE: &str = "line";
 const KEY_RULE: &str = "rule_number";
