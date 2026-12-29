@@ -10,7 +10,7 @@ fn repository_reminder_points_to_root() {
 }
 proptest::proptest! {
     #[test]
-    fn guidance_matches_selected_catalog_entry(number in proptest::sample::select(vec![28u16,44,49,52,67,72,74,76,79,106])) {
+    fn guidance_matches_selected_catalog_entry(number in proptest::sample::select(vec![28u16,44,49,52,67,72,74,76,79,106,107])) {
         let row = finding(number);
         let entry = crate::rules::by_number(number).unwrap();
         assert_eq!(row.rule,entry.code);

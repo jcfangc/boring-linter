@@ -87,10 +87,11 @@ fn materializations_require_a_final_condition_or_a_complete_refresh_contract() {
     let sql = project.read(LEDGER_SQL);
     // Even a clean schema still needs the independent repository decision.
     let initial = project.check_json(&[], cli::FINDINGS);
-    assert_eq!(initial.len(), 5);
-    assert!(initial[3..].iter().all(|row| row["rule_number"] == 77));
-    assert_eq!(initial[2]["rule_number"], 74);
+    assert_eq!(initial.len(), 6);
+    assert!(initial[4..].iter().all(|row| row["rule_number"] == 77));
+    assert_eq!(initial[3]["rule_number"], 74);
     assert_eq!(initial[1]["rule_number"], 106);
+    assert_eq!(initial[2]["rule_number"], 107);
     assert_eq!(initial[0]["rule_number"], 67);
     assert!(project.check_json(&["--rule", "59"], 0).is_empty());
     // Each edit breaks a different part of the derivation contract.
@@ -105,14 +106,14 @@ fn materializations_require_a_final_condition_or_a_complete_refresh_contract() {
         project.revise(LEDGER_SQL, broken);
         let rows = project.check_json(&[], cli::FINDINGS);
         assert_eq!(rows[0]["rule_number"], 67);
-        assert_eq!(rows[2]["rule_number"], 74);
+        assert_eq!(rows[3]["rule_number"], 74);
         assert_eq!(
             rows.iter().filter(|row| row["rule_number"] == 77).count(),
             2
         );
-        assert!(rows[3..].iter().any(|row| row["rule_number"] == 59));
+        assert!(rows[4..].iter().any(|row| row["rule_number"] == 59));
         assert!(
-            rows[3..]
+            rows[4..]
                 .iter()
                 .all(|row| matches!(row["rule_number"].as_u64(), Some(59 | 77)))
         );
@@ -170,19 +171,19 @@ fn inline_sqlx_checks_use_the_rust_literal_site_and_real_line_comments() {
 fn distinct_reasons_can_share_one_column_and_never_leak_to_the_next() {
     let project = Fixture::from_project(CASE_EXPLAIN_STATE_AND_NULLABILITY_INDEPENDENTLY);
     let rows = project.check_json(&[], cli::FINDINGS);
-    assert_eq!(rows.len(), 5, "{rows:?}");
+    assert_eq!(rows.len(), 6, "{rows:?}");
     assert_eq!(rows[0]["rule_number"], 67);
-    assert_eq!(rows[2]["rule_number"], 74);
-    assert_eq!(rows[3]["rule_number"], 77);
-    assert_eq!(rows[4]["line"], 8);
-    assert_eq!(rows[4]["rule_number"], 54);
+    assert_eq!(rows[3]["rule_number"], 74);
+    assert_eq!(rows[4]["rule_number"], 77);
+    assert_eq!(rows[5]["line"], 8);
+    assert_eq!(rows[5]["rule_number"], 54);
 }
 
 #[test]
 fn one_unsupported_statement_does_not_hide_other_reviews() {
     let project = Fixture::from_project(CASE_RESUME_POSTGRES_REVIEW_AFTER_UNPARSED_STATEMENT);
     let rows = project.check_json(&[], cli::FINDINGS);
-    const EXPECTED_RULES: &[u64] = &[67, 106, 74, 58, 60, 59, 77];
+    const EXPECTED_RULES: &[u64] = &[67, 106, 107, 74, 58, 60, 59, 77];
     assert!(
         rows.iter()
             .map(|row| row[cli::RULE_NUMBER_KEY].as_u64().unwrap())

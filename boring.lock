@@ -24,12 +24,12 @@
     "scope": {
       "kind": "repository"
     },
-    "fingerprint": "9afe336e0c9ca7c06d55558bdb8a9fed5af362866216f1347c7f284400d94065",
+    "fingerprint": "b8a8343f99df09ecb774705236ebcaeefbb03b42a44cb907b92ad1ab7127bdfa",
     "inputs": {
       "Cargo.toml + Cargo.lock": "22483ebc9d54e8d04c3b5d4ff672f72d20241ef23b28c44d11d34a269778643b",
       "definition": "1a124769a94a725f16550c97a9b1e25341f0c473da2f0c0babd0b446cb670c95",
       "src/check_config.rs": "6de5ef364e1d46daec97bc4acc0093272e17149c98a252ed919895fa00bd9199",
-      "src/check_reminders.rs": "eea1d668c3364da0bf2adb91773d9dbfba6a335b71400f6ddcef7a20f3115371",
+      "src/check_reminders.rs": "e3c868189905741bcc2b9fbcc7c87648891e0a845c011899c87ac2b8b7e9c083",
       "src/config.rs": "116ceac38f66b849a82ecd1c6c7051063aacc8e19f3749b9cd0f5152efdc9b2f",
       "src/funcs_for_review_workflow_cli/exemption_policy.rs": "49371282063af06129f559208abd1189ff178373ba77abca6b3983e8680a7f8b",
       "src/git_worktree.rs": "e4a7d18b118788f088c3530fce1122c190ba54deb29f86bced699e322a95a449",
@@ -37,19 +37,19 @@
       "src/rust.rs": "a63cc175bf412f804d6c86dc6510d45326d994e2ce982e62df82d1c6ead1dc21",
       "src/rust/funcs_for_cargo_project.rs": "d0450e260c4c6ee3af6779ffca2a03e5f8c79787ee903957327b1b7f6f350589"
     },
-    "reason": "AGENTS.md assigns CLI regressions to tests/ and private checks to tests_for_ modules. tests/check_rule_106.rs exercises repository confirmation while src/check_reminders/tests_for_enabled.rs verifies reminder selection."
+    "reason": "AGENTS.md assigns CLI scenarios to tests/ and private checks to tests_for_ modules. Rule 107 follows this in tests/check_rule_107.rs and src/check_reminders/tests_for_enabled.rs."
   },
   {
     "number": 49,
     "scope": {
       "kind": "repository"
     },
-    "fingerprint": "84a62019a3392ca09e89bd78f611d58f54ca5ec6d94202f87e62c423221ffc34",
+    "fingerprint": "cf9100b1ca4a6069b90f70ef754cdd8c856c2fbc4184e039a429aaa1b7aec09b",
     "inputs": {
       "Cargo.toml + Cargo.lock": "22483ebc9d54e8d04c3b5d4ff672f72d20241ef23b28c44d11d34a269778643b",
       "definition": "4fbf24ff2561b2804b92f301ab5e62ca0bb296bc990f5c91b10cdb018b85aeec",
       "src/check_config.rs": "6de5ef364e1d46daec97bc4acc0093272e17149c98a252ed919895fa00bd9199",
-      "src/check_reminders.rs": "eea1d668c3364da0bf2adb91773d9dbfba6a335b71400f6ddcef7a20f3115371",
+      "src/check_reminders.rs": "e3c868189905741bcc2b9fbcc7c87648891e0a845c011899c87ac2b8b7e9c083",
       "src/config.rs": "116ceac38f66b849a82ecd1c6c7051063aacc8e19f3749b9cd0f5152efdc9b2f",
       "src/funcs_for_review_workflow_cli/exemption_policy.rs": "49371282063af06129f559208abd1189ff178373ba77abca6b3983e8680a7f8b",
       "src/git_worktree.rs": "e4a7d18b118788f088c3530fce1122c190ba54deb29f86bced699e322a95a449",
@@ -57,19 +57,19 @@
       "src/rust.rs": "a63cc175bf412f804d6c86dc6510d45326d994e2ce982e62df82d1c6ead1dc21",
       "src/rust/funcs_for_cargo_project.rs": "d0450e260c4c6ee3af6779ffca2a03e5f8c79787ee903957327b1b7f6f350589"
     },
-    "reason": "AGENTS.md requires proptest boundary and combination checks alongside examples. src/check_reminders/tests_for_finding.rs now includes 106 among generated reminder selections."
+    "reason": "AGENTS.md requires proptest for boundary values and combinations. The guidance selection property in src/check_reminders/tests_for_finding.rs now includes 107 alongside the concrete CLI regression."
   },
   {
     "number": 52,
     "scope": {
       "kind": "repository"
     },
-    "fingerprint": "f7eb03f38d89695fa512c215e31392863b4419e0e2d9968035c533fdb5f91d1a",
+    "fingerprint": "dec2b415841fb989b8e0c73875a7f76ddff90b217e576522ca680d6917e04117",
     "inputs": {
       "Cargo.toml + Cargo.lock": "22483ebc9d54e8d04c3b5d4ff672f72d20241ef23b28c44d11d34a269778643b",
       "definition": "4223a6c49da449e435390e0cf148a9f6c5148626496c25e736759c3f7af49d76",
       "src/check_config.rs": "6de5ef364e1d46daec97bc4acc0093272e17149c98a252ed919895fa00bd9199",
-      "src/check_reminders.rs": "eea1d668c3364da0bf2adb91773d9dbfba6a335b71400f6ddcef7a20f3115371",
+      "src/check_reminders.rs": "e3c868189905741bcc2b9fbcc7c87648891e0a845c011899c87ac2b8b7e9c083",
       "src/config.rs": "116ceac38f66b849a82ecd1c6c7051063aacc8e19f3749b9cd0f5152efdc9b2f",
       "src/funcs_for_review_workflow_cli/exemption_policy.rs": "49371282063af06129f559208abd1189ff178373ba77abca6b3983e8680a7f8b",
       "src/git_worktree.rs": "e4a7d18b118788f088c3530fce1122c190ba54deb29f86bced699e322a95a449",
@@ -77,42 +77,60 @@
       "src/rust.rs": "a63cc175bf412f804d6c86dc6510d45326d994e2ce982e62df82d1c6ead1dc21",
       "src/rust/funcs_for_cargo_project.rs": "d0450e260c4c6ee3af6779ffca2a03e5f8c79787ee903957327b1b7f6f350589"
     },
-    "reason": "AGENTS.md prioritizes lazy iteration, bounded materialization and reuse. check_reminders::enabled filters a fixed array of ten possible reminders and retains only selected numbers."
+    "reason": "AGENTS.md prioritizes lazy iteration, bounded materialization and reuse. check_reminders::enabled filters a fixed array of eleven candidates and collects only selected numbers."
   },
   {
     "number": 74,
     "scope": {
       "kind": "repository"
     },
-    "fingerprint": "672fb9b47ec2e15e7188f9823744fdb66be42558bf6cfbc10db36d76d70ed71d",
+    "fingerprint": "44ef9a07a1fd64d28aa6f2af9970a7ac160da902237af9abcc53c52245b80618",
     "inputs": {
       "Cargo.toml + Cargo.lock": "22483ebc9d54e8d04c3b5d4ff672f72d20241ef23b28c44d11d34a269778643b",
       "definition": "2a019aad445f122a48433a0ced2032182227460e391fcb7a6b7aa05148aa38dd",
       "src/check_config.rs": "6de5ef364e1d46daec97bc4acc0093272e17149c98a252ed919895fa00bd9199",
-      "src/check_reminders.rs": "eea1d668c3364da0bf2adb91773d9dbfba6a335b71400f6ddcef7a20f3115371",
+      "src/check_reminders.rs": "e3c868189905741bcc2b9fbcc7c87648891e0a845c011899c87ac2b8b7e9c083",
       "src/config.rs": "116ceac38f66b849a82ecd1c6c7051063aacc8e19f3749b9cd0f5152efdc9b2f",
       "src/funcs_for_review_workflow_cli/exemption_policy.rs": "49371282063af06129f559208abd1189ff178373ba77abca6b3983e8680a7f8b",
       "src/git_worktree.rs": "e4a7d18b118788f088c3530fce1122c190ba54deb29f86bced699e322a95a449",
       "src/rules/scope.rs": "7a81ef85a9ffa123cd84e12f8923917701a3ab6cb1c1c9d79776dfa1dca9801b"
     },
-    "reason": "AGENTS.md places shared behavior at the nearest common ancestor. src/check_reminders.rs owns repository reminder selection while src/file_operations.rs owns the diagnostics shared by both language visitors."
+    "reason": "AGENTS.md places shared behavior at the nearest common ancestor. src/check_reminders.rs owns common reminder selection and src/rules/rule_107.rs owns the BLOCK policy text."
   },
   {
     "number": 106,
     "scope": {
       "kind": "repository"
     },
-    "fingerprint": "cfa27c992af513ad5bb2e78a6660c3f2b509ec52cb507649da80685c6657c63a",
+    "fingerprint": "b2dabb2b1f57c3ff3b2d9d03fb2a65d111efa5800a286781c5818ea1663079c0",
     "inputs": {
       "Cargo.toml + Cargo.lock": "22483ebc9d54e8d04c3b5d4ff672f72d20241ef23b28c44d11d34a269778643b",
       "definition": "d82f18f97b36668a4ccf7a91b5880d1c13cc9c68cf02c36072d7eb1ab5f1517a",
       "src/check_config.rs": "6de5ef364e1d46daec97bc4acc0093272e17149c98a252ed919895fa00bd9199",
-      "src/check_reminders.rs": "eea1d668c3364da0bf2adb91773d9dbfba6a335b71400f6ddcef7a20f3115371",
+      "src/check_reminders.rs": "e3c868189905741bcc2b9fbcc7c87648891e0a845c011899c87ac2b8b7e9c083",
       "src/config.rs": "116ceac38f66b849a82ecd1c6c7051063aacc8e19f3749b9cd0f5152efdc9b2f",
       "src/funcs_for_review_workflow_cli/exemption_policy.rs": "49371282063af06129f559208abd1189ff178373ba77abca6b3983e8680a7f8b",
       "src/git_worktree.rs": "e4a7d18b118788f088c3530fce1122c190ba54deb29f86bced699e322a95a449",
       "src/rules/scope.rs": "7a81ef85a9ffa123cd84e12f8923917701a3ab6cb1c1c9d79776dfa1dca9801b"
     },
-    "reason": "AGENTS.md 文件操作安全章节明确禁止直接删除目录树、手动遍历、子进程和第三方库代删。意外内容保留并报告，临时资源由独立环境所有者回收。"
+    "reason": "AGENTS.md 文件操作安全章节禁止直接或间接递归删除，要求保留意外内容并报告。独立环境所有者负责回收。107 的回归验证其确认不能消除 106。"
+  },
+  {
+    "number": 107,
+    "scope": {
+      "kind": "repository"
+    },
+    "fingerprint": "575d3049074e6ca70d7e5b10cf0e6f93fe70d4c41394709e57e68894bb2dd547",
+    "inputs": {
+      "Cargo.toml + Cargo.lock": "22483ebc9d54e8d04c3b5d4ff672f72d20241ef23b28c44d11d34a269778643b",
+      "definition": "51239dd33638656c5bef2ac102e8dca3a54393720ed3d7997c7c9e8bccc20baa",
+      "src/check_config.rs": "6de5ef364e1d46daec97bc4acc0093272e17149c98a252ed919895fa00bd9199",
+      "src/check_reminders.rs": "e3c868189905741bcc2b9fbcc7c87648891e0a845c011899c87ac2b8b7e9c083",
+      "src/config.rs": "116ceac38f66b849a82ecd1c6c7051063aacc8e19f3749b9cd0f5152efdc9b2f",
+      "src/funcs_for_review_workflow_cli/exemption_policy.rs": "49371282063af06129f559208abd1189ff178373ba77abca6b3983e8680a7f8b",
+      "src/git_worktree.rs": "e4a7d18b118788f088c3530fce1122c190ba54deb29f86bced699e322a95a449",
+      "src/rules/scope.rs": "7a81ef85a9ffa123cd84e12f8923917701a3ab6cb1c1c9d79776dfa1dca9801b"
+    },
+    "reason": "AGENTS.md 的 BLOCK 回归与复审章节要求逐项保留或引用用例，确认修复前因原缺陷失败、修复后通过。无法自动化时记录原因和人工验证步骤及结果。复审核对原缺陷和同类变体。"
   }
 ]

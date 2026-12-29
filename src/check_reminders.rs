@@ -13,6 +13,7 @@ const SHARED_MODULES: u16 = 74;
 const OFFLINE_WORKFLOW: u16 = 76;
 const MIGRATION_VALIDATION: u16 = 79;
 const RECURSIVE_DELETION_POLICY: u16 = 106;
+const REVIEW_BLOCK_REGRESSION: u16 = 107;
 const PYPROJECT: &str = "pyproject.toml";
 const PYTHON: &str = "py";
 const ROOT: &str = ".";
@@ -57,6 +58,7 @@ pub(crate) fn enabled(
         workflow(OFFLINE_WORKFLOW, database_tests.sqlx_dependency),
         workflow(MIGRATION_VALIDATION, database_tests.sqlx_migrations),
         convention(RECURSIVE_DELETION_POLICY, !restrict),
+        convention(REVIEW_BLOCK_REGRESSION, !restrict),
     ]
     .into_iter()
     .flatten()

@@ -1,0 +1,1 @@
+For every BLOCK, reproduce the defect with a retained regression, verify failure before the fix and success afterwards. Reference existing coverage or explain why automation is infeasible. Re-review the original defect and nearby variants.

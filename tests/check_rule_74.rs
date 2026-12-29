@@ -13,16 +13,16 @@ const RULE_74: &str = "74";
 fn shared_responsibility_reminder_requires_a_repository_reason() {
     let project = Fixture::from_project(CASE_SHARED_MODULE_RESPONSIBILITIES);
     let rows = project.check_json(&[], cli::FINDINGS);
-    assert_eq!(rows.len(), 2, "{rows:?}");
-    assert_eq!(rows[1]["rule_number"], 74);
-    assert_eq!(rows[1]["path"], ".");
-    assert_eq!(rows[1]["severity"], "review");
-    assert!(rows[1]["remedy"].as_str().unwrap().contains("AGENTS.md"));
-    assert_eq!(project.check_json(&["--rule", "74"], 1), rows[1..]);
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    assert_eq!(rows[2]["rule_number"], 74);
+    assert_eq!(rows[2]["path"], ".");
+    assert_eq!(rows[2]["severity"], "review");
+    assert!(rows[2]["remedy"].as_str().unwrap().contains("AGENTS.md"));
+    assert_eq!(project.check_json(&["--rule", "74"], 1), rows[2..]);
     assert!(project.check_json(&["common/lib.rs"], 0).is_empty());
     assert_eq!(
         project.check_json(&["--rule", "74", "common/lib.rs"], 1),
-        rows[1..]
+        rows[2..]
     );
     let reason = RESPONSIBILITY_POLICY;
     project.create(AGENTS_MD, reason);
