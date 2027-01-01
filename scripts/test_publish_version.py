@@ -102,7 +102,57 @@ SOURCE_NAME: Final = "fixture-binary"
 
 
 # Replace remote operations with deterministic command responses.
+VERIFY_PAIR: Final = "verify_pair"
+ARCHIVE_BYTES: Final = b"native payload"
+
+
+# Cover publication across fresh, resumed and already public releases.
 class PublicationTests(unittest.TestCase):
+    def test_native_digest_and_download_have_distinct_destinations(self) -> None:
+        # The release job downloads into a fresh draft directory.
+        with tempfile.TemporaryDirectory() as name:
+            # Reproduce the release layout with a separate inputs directory.
+            folder: Path = Path(name)
+            source: Path = folder / publication.NATIVE_FOLDER
+            source.mkdir()
+            draft: Path = folder / publication.DRAFT_FOLDER
+            draft.mkdir()
+            self.create_bundles(source)
+            # Mock remote transfer while keeping real checksum generation.
+            with (
+                patch.dict(ENVIRON, NATIVE_ASSETS=str(source)),
+                patch.object(publication, VERIFY_PAIR) as verify,
+            ):
+                # Verification must be able to create the remote copy exclusively.
+                verify.side_effect = self.verify_destination
+                publication.publish_native(REPO, PRIVATE_RECORD, TAG, draft)
+            self.assertEqual(verify.call_count, TWICE)
+
+    def create_bundles(self, source: Path) -> None:
+        # Create both required archives before exercising draft publication.
+        # boring:reason[24] Both platform names are fixed by the release matrix.
+        # boring:reason[26] Both platform names are fixed by the release matrix.
+        for host in (publication.MAC_TARGET, publication.WIN_TARGET):
+            # Supply only the original archives from the native jobs.
+            path: Path = (
+                source / f"{publication.BINARY}-{TAG}-{host}{publication.TAR_SUFFIX}"
+            )
+            with path.open(CREATE_BINARY) as binary:
+                # The digest needs a nonempty payload to distinguish the two locations.
+                binary.write(ARCHIVE_BYTES)
+
+    def verify_destination(
+        self, repo: str, record: dict, folder: Path, bundle: Path, sums: Path
+    ) -> None:
+        # Verify the generated digest before simulating the remote copy.
+        self.assertEqual(repo, REPO)
+        self.assertEqual(record, PRIVATE_RECORD)
+        self.assertEqual(sums.read_text(), publication.checksum(bundle))
+        # Simulate a remote download with the same exclusive creation mode as GitHub CLI.
+        with (folder / sums.name).open(CREATE_BINARY) as output:
+            # The remote checksum must be created without touching the local one.
+            output.write(sums.read_bytes())
+
     def test_existing_release_leaves_assets_untouched(self) -> None:
         # Simulate a release that was already public when the retry began.
         with (

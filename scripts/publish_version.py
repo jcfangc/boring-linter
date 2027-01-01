@@ -457,7 +457,7 @@ def publish_native(repo: str, record: dict, tag: str, folder: Path) -> None:
     for target in (MAC_TARGET, WIN_TARGET):
         # Each archive has its own checksum so the Linux installer stays compatible.
         bundle: Path = Path(location) / f"{BINARY}-{tag}-{target}{TAR_SUFFIX}"
-        sums: Path = folder / (bundle.name + DIGEST_SUFFIX)
+        sums: Path = bundle.with_name(bundle.name + DIGEST_SUFFIX)
         create_checksum(sums, bundle)
         verify_pair(repo, record, folder, bundle, sums)
 
