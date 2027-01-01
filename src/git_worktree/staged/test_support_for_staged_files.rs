@@ -63,7 +63,7 @@ pub(super) fn exercise(operation: Operation, count: usize) {
     let root = temp.path();
     let child = root.join(BEFORE);
     {
-        // Hold the original config handle so the working copy can diverge after staging.
+        // Create the staged config before mutating the working copy.
         let mut config = std::fs::File::create_new(root.join(CONFIG)).unwrap();
         std::io::Write::write_all(&mut config, BEFORE.repeat(count).as_bytes()).unwrap();
         std::io::Write::write_all(
@@ -77,9 +77,16 @@ pub(super) fn exercise(operation: Operation, count: usize) {
             BEFORE.as_bytes(),
         )
         .unwrap();
+        // Windows updates directory entry sizes when the last writer closes.
+        drop(config);
         git(root, ADD);
+        // Append only to the pre-existing working copy after Git recorded the index.
+        let mut config = std::fs::OpenOptions::new()
+            .append(true)
+            .open(root.join(CONFIG))
+            .unwrap();
         std::io::Write::write_all(&mut config, AFTER.as_bytes()).unwrap();
-    } // boring:reason[51] The same config handle spans the staged write and the unstaged append only.
+    } // boring:reason[51] Each config writer is scoped to one side of the Git staging boundary.
     std::fs::remove_file(child.join(SOURCE)).unwrap();
     let result = Command::new(std::env::current_exe().unwrap())
         .current_dir(root)
