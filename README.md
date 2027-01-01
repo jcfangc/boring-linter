@@ -970,3 +970,7 @@ BORING_LINTER_CHECK_PYTHON="$PWD/.venv/bin/python" git push
 ```
 
 发布任务分别调用 `scripts/main.py pin` 固定版本来源和 `scripts/main.py release --prepare` 发布并验收两个命令。旧入口 `scripts/check.py --installed-linter PATH` 仍可单独复验安装结果。
+
+### 增量接入
+
+运行 `boring check --patch-only` 比较 HEAD 和工作树，或用 `boring check --staged --patch-only` 比较 HEAD 与暂存区。新增文件先用 git add 登记。只解析 Git 差异中的源文件，按修改后行号保留每段改动及前后各一行。纯删除保留断点两侧各一行。邻行已有问题也会报告。依赖全仓的规则请单独执行完整检查。

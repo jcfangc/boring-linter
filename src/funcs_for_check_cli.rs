@@ -124,6 +124,10 @@ fn validate_rule(number: u16, staged: bool, restrict: bool) -> io::Result<()> {
     Ok(())
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Keep the CLI snapshot flags together with the existing check arguments"
+)]
 pub(crate) fn run_check(
     // boring:reason[50] Reuse the caller's owned file list when merging configured selectors.
     files: Vec<PathBuf>,
@@ -132,6 +136,7 @@ pub(crate) fn run_check(
     // boring:reason[50] Format is Copy and goes to exactly one renderer.
     format: Format,
     staged: bool,
+    patch_only: bool,
     rules: &[u16],
     // boring:reason[50] The optional percentage is Copy and overrides the configured value.
     max_shell_percent: Option<u8>,
@@ -145,7 +150,7 @@ pub(crate) fn run_check(
     let root = Worktree::root()?;
     let loaded = load(&root, config.as_deref(), staged)?;
     let files_from_config_only = files.is_empty() && loaded.files.is_some();
-    let restrict = !files.is_empty() || loaded.files.is_some();
+    let restrict = patch_only || !files.is_empty() || loaded.files.is_some();
     let configured_files = loaded.files;
     let config = boring_linter::Config {
         files: None,
@@ -165,7 +170,17 @@ pub(crate) fn run_check(
         // Reject malformed configuration before invoking any tools.
         return Err(io::Error::other(INVALID_PERCENT));
     }
-    let selectors = restrict.then_some(files.as_slice());
+    let patch = patch_only
+        .then(|| crate::funcs_for_patch::discover(&root, staged))
+        .transpose()?;
+    // Explicit selectors and configuration can only narrow the Git delta.
+    let selected = (!files.is_empty() || files_from_config_only).then_some(files.as_slice());
+    let changed = patch
+        .as_ref()
+        .filter(|_| selected.is_none())
+        // boring:reason[24] Discovery needs a contiguous slice containing at most one selector per changed file.
+        .map(|delta| delta.keys().map(|path| root.join(path)).collect::<Vec<_>>());
+    let selectors = selected.or(changed.as_deref());
     let migration_history_enabled = !restrict && (rules.is_empty() || rules.contains(&HISTORY));
     // An explicit configuration may turn a whole-project request into a partial one.
     if files_from_config_only {
@@ -214,6 +229,16 @@ pub(crate) fn run_check(
             diagnostics.extend(history.diagnostics());
         }
         numbers.sort_unstable();
+        // Drop findings outside the selected hunks before resolving exemptions.
+        if let Some(delta) = &patch {
+            // Diagnostics use repository-relative paths in both snapshots.
+            diagnostics.retain(|item| {
+                // The index owns the post-image line numbers.
+                delta
+                    .get(item.path)
+                    .is_some_and(|ranges| ranges.iter().any(|range| range.contains(&item.line)))
+            });
+        }
         diagnostics.sort_by(|a, b| {
             // Keep source and project findings in the same path, line and rule order.
             a.path
@@ -231,7 +256,12 @@ pub(crate) fn run_check(
         // boring:reason[51] Index diagnostics and numbers require history evidence until the staged report is emitted.
     } else {
         // Worktree checks can consult project tools and files outside the source list.
-        let worktree = Worktree::discover_outside(root, selectors, &config.skip_directories)?;
+        let mut worktree = Worktree::discover_outside(root, selectors, &config.skip_directories)?;
+        // Narrow explicit file lists before parsing.
+        if let Some(delta) = &patch {
+            // A clean file cannot contribute a patch finding.
+            worktree.sources.retain(|path| delta.contains_key(path));
+        }
         // boring:reason[24] Share one borrowed path slice across all workers without copying path data.
         let paths: Vec<_> = worktree.sources.iter().map(PathBuf::as_path).collect();
         // Executing user tests requires an explicit selection and a valid request.
@@ -435,6 +465,16 @@ pub(crate) fn run_check(
             &mut diagnostics,
         )?;
         numbers.sort_unstable();
+        // Drop findings outside the selected hunks before resolving exemptions.
+        if let Some(delta) = &patch {
+            // Diagnostics use repository-relative paths in both snapshots.
+            diagnostics.retain(|item| {
+                // Use worktree coordinates for the final report.
+                delta
+                    .get(item.path)
+                    .is_some_and(|ranges| ranges.iter().any(|range| range.contains(&item.line)))
+            });
+        }
         diagnostics.sort_by(|a, b| {
             // Keep source and project findings in the same path, line and rule order.
             a.path

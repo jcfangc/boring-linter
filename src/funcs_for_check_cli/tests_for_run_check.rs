@@ -11,6 +11,7 @@ fn reject_concurrency_with_file_selectors_even_if_pytest_was_first() {
         None,
         Format::Json,
         WORKTREE,
+        false,
         PYTEST_WITH_CONCURRENCY,
         None,
         None,
@@ -23,7 +24,7 @@ proptest::proptest! {
     #[test]
     fn staged_test_obligations_fail_before_project_commands(number in 94u16..=95, first in proptest::bool::ANY){
         let requested=if first{[number,6]}else{[6,number]};
-        let error=run_check(Vec::new(),None,Format::Json,true,&requested,None,None).unwrap_err();
+        let error=run_check(Vec::new(),None,Format::Json,true,false,&requested,None,None).unwrap_err();
         assert!(error.to_string().contains(&format!("Rule {number} needs the complete Cargo worktree")));
     }
 }

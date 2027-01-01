@@ -34,6 +34,7 @@ mod database_selection;
 mod funcs_for_check_cli;
 mod funcs_for_init;
 mod funcs_for_native_type_policy;
+mod funcs_for_patch;
 mod funcs_for_pytest;
 mod funcs_for_review_workflow_cli;
 mod funcs_for_script_ratio;
@@ -219,6 +220,9 @@ enum Command {
         /// Read changed source blobs from the Git index.
         #[arg(long)]
         staged: bool,
+        /// Limit source findings to Git hunks plus one neighboring line.
+        #[arg(long)]
+        patch_only: bool,
         /// Run only the selected built-in source rule numbers.
         #[arg(long = "rule", value_delimiter = ',')]
         rules: Vec<u16>,
@@ -492,7 +496,7 @@ fn run(command: Command) -> io::Result<bool> {
         // Keep the original Rust types command aligned with the built-in rule.
         Command::CheckRustTypes { files, format } => {
             // Run the same native probe as the unified check.
-            run_check(files, None, format, false, RUST_TYPES, None, None)
+            run_check(files, None, format, false, false, RUST_TYPES, None, None)
         }
         // Loop checks share source discovery with other AST reviews.
         Command::CheckLoopUsage { files, format } => {
@@ -600,6 +604,7 @@ fn run(command: Command) -> io::Result<bool> {
         Command::Check {
             files,
             staged,
+            patch_only,
             rules,
             config,
             format,
@@ -610,6 +615,7 @@ fn run(command: Command) -> io::Result<bool> {
             config,
             format,
             staged,
+            patch_only,
             &rules,
             max_shell_percent,
             migration_base.as_deref(),
