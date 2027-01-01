@@ -43,6 +43,7 @@ const WORKTREE_ONLY: &[u16] = &[
     74,
     106,
     107,
+    boring_linter::consts::SINGLE_ENTRY,
 ];
 const PROJECT_RULES: std::ops::RangeInclusive<u16> = 31..=49;
 const INVALID_HISTORY: &str =

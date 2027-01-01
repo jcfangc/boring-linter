@@ -150,7 +150,7 @@ const TRANSITIVE_INPUTS: &[Impact] = &[
     },
     Impact {
         file: "src/funcs_for_script_reuse.rs",
-        consumers: &[31, 32, 33, 34, 43],
+        consumers: &[31, 32, 33, 34, 43, 108],
     },
     Impact {
         file: "src/funcs_for_ruff.rs",
@@ -503,7 +503,7 @@ fn presentation_and_installation_cannot_revoke_reviews() {
     }
     assert_eq!(
         changed(&before, &change_file("src/check_scripts.rs")),
-        (31..=43).collect::<Vec<_>>()
+        (31..=43).chain([108]).collect::<Vec<_>>()
     );
     assert_eq!(
         changed(&before, &change_file("src/check_reminders.rs")),

@@ -1,25 +1,5 @@
 [
   {
-    "number": 32,
-    "scope": {
-      "kind": "file",
-      "path": "scripts/publish_version.py"
-    },
-    "fingerprint": "892bbb3891431aabce5bcc3f672456de9544985bbfbe47ee0eff7b7d790dbaea",
-    "inputs": {
-      "Cargo.toml + Cargo.lock": "22483ebc9d54e8d04c3b5d4ff672f72d20241ef23b28c44d11d34a269778643b",
-      "definition": "4b563741bf6b5e6719e2e72584c8eaf209b2ffdf6b2c5a8b48c1f65b6002ef3a",
-      "src/check_config.rs": "6de5ef364e1d46daec97bc4acc0093272e17149c98a252ed919895fa00bd9199",
-      "src/check_scripts.rs": "c96a1b6a90cd1cd81ee41a0c9c40875177ba946bf7b02c1df75c5184aec947bf",
-      "src/config.rs": "116ceac38f66b849a82ecd1c6c7051063aacc8e19f3749b9cd0f5152efdc9b2f",
-      "src/funcs_for_review_workflow_cli/exemption_policy.rs": "49371282063af06129f559208abd1189ff178373ba77abca6b3983e8680a7f8b",
-      "src/funcs_for_script_reuse.rs": "8f33d8ea8addcb9d901a37b0f1fa1f81d93678dce143134a4189eb279da15538",
-      "src/git_worktree.rs": "e4a7d18b118788f088c3530fce1122c190ba54deb29f86bced699e322a95a449",
-      "src/rules/scope.rs": "7a81ef85a9ffa123cd84e12f8923917701a3ab6cb1c1c9d79776dfa1dca9801b"
-    },
-    "reason": "The release workflow invokes pin and release with GH_TOKEN. The pre-commit hook runs gate.py and check.py only. Keeping publish_version.py CI-only prevents release writes while preparing commits."
-  },
-  {
     "number": 44,
     "scope": {
       "kind": "repository"

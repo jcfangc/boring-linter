@@ -1,0 +1,19 @@
+jobs:
+  duplicate:
+    steps:
+      - run: python3 main.py lint
+      - run: python3 main.py test
+  composed:
+    steps:
+      - run: |
+          python main.py
+          python test.py
+  alone:
+    steps:
+      - run: python main.py
+  chained:
+    steps:
+      - run: python main.py && python test.py
+  sequential:
+    steps:
+      - run: python main.py;python main.py

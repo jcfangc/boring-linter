@@ -135,11 +135,15 @@ def main() -> None:
     parser: argparse.ArgumentParser = argparse.ArgumentParser()
     parser.add_argument(MODE, choices=MODES)
     mode: str = parser.parse_args().mode
+    check_snapshot(mode, sys.stdin)
+
+
+def check_snapshot(mode: str, lines: Iterable[str]) -> None:
     # A push can deliver several independent snapshots or just deletions.
     if mode == PUSH:
         # Check every distinct tip before Git updates any remote refs.
         # boring:reason[24] Sort the distinct tree IDs so the first reported failure is reproducible.
-        for tree in sorted(push_trees(sys.stdin)):
+        for tree in sorted(push_trees(lines)):
             # Propagate the first failure to block the entire push.
             check_tree(tree)
     # A commit must use staged bytes even if the working copy is already fixed.
