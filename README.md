@@ -707,6 +707,14 @@ PascalCase 类型定义，转成 snake_case 后与文件名后缀一致。例如
 
 `check-python-types [FILES]...` 复用 Ruff 的 `ANN401` 检查显式 `Any` 类型标注。可用 `--ruff` 指定程序路径。类型别名与运行时验证需要项目证据。
 
+### 声明层重复调用
+
+`boring check --rule 108` 按每个 Git Hook 和每个 GitHub Actions job 分别计数。完整工作树检查默认启用。一个 job 的多个 `run` 步骤合并计数，同一个脚本调用两次也会报告。不同 job、不同 Hook 可以复用同一入口。平台的 `uses` 步骤不计数。规则 32 和 33 仍负责比较两侧的脚本路径集合。
+
+例如，同一个 job 先运行 `python3 scripts/main.py lint` 再运行 `python3 scripts/main.py test` 会触发 108。可以改成一次 `python3 scripts/main.py ci`，在 Python 工作流中组合两项检查。参见[正反例](tests/projects/check_rule_108)。
+
+只统计可静态解析到 Git 跟踪文件的 Python、sh、bash 和直接路径调用，支持同一行用分号、管道或 && 串联。动态路径、含 cd 等目录切换的命令块及显式指定的其他 shell 不在保证范围内。零次可解析调用不会触发 108。本仓另有[结构回归](tests/check_rule_108.rs)核对每个入口。
+
 ### Python 工程脚本
 
 `check-python-scripts FILE.py [FILES.py]...` 复用 Ruff 检查明确选定的工程脚本。在 Git 仓库内运行时，显式传入的路径也遵守仓库的 `skip_directories`。如果所有路径都被排除，就不会启动 Ruff。检查缺少的函数标注、缺少 `check` 参数的 `subprocess.run`，以及部分未使用上下文管理器的文件打开调用。可用 `--ruff` 指定 Ruff。格式和类型分别由项目直接运行 `ruff format --check` 和 Pyright。真实失败传播和清理仍需运行证据。
@@ -951,14 +959,18 @@ cargo test --locked --test check_database_adversarial composite_keys_cover_exact
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r scripts/check-requirements.txt
-.venv/bin/python scripts/check.py
+.venv/bin/python scripts/main.py check
 ```
 
-本仓库的提交、推送和 CI 通过 [scripts/gate.py](scripts/gate.py) 运行相同的全量 `cargo run --locked --quiet -- check`，任何非零退出码都会阻断。提交检查完整索引树，推送检查每个不同的待推送目标树（忽略删除），CI 检查检出的 HEAD。门禁使用独立临时工作区，按目标树构建，未暂存的本地修改不能替代待提交内容。提交再通过 `scripts/check.py --pre-commit` 运行 Ruff 和 Clippy，推送通过 `scripts/check.py` 运行仓库回归。合并前的强制拦截还取决于远端分支保护是否要求 CI 通过。请把 Ruff 放在 PATH 中，或设置 BORING_LINTER_CHECK_RUFF。启用两个钩子可运行以下命令。
+本仓库的提交、推送和 CI 通过 [scripts/gate.py](scripts/gate.py) 运行相同的全量 `cargo run --locked --quiet -- check`，任何非零退出码都会阻断。提交检查完整索引树，推送检查每个不同的待推送目标树（忽略删除），CI 检查检出的 HEAD。门禁使用独立临时工作区，按目标树构建，未暂存的本地修改不能替代待提交内容。两个 Hook 分别调用 `scripts/main.py pre-commit` 和 `scripts/main.py pre-push`。提交继续运行 Ruff 和 Clippy，推送再跑完整仓库回归。CI 用 `scripts/main.py ci --prepare` 安装工具、执行同一套回归并追加 rust-analyzer 用例。本地复用已有环境时省略 `--prepare`。合并前的强制拦截还取决于远端分支保护是否要求 CI 通过。请把 Ruff 放在 PATH 中，或设置 BORING_LINTER_CHECK_RUFF。启用两个钩子可运行以下命令。
 
 ```sh
 git config --local core.hooksPath .githooks
 BORING_LINTER_CHECK_PYTHON="$PWD/.venv/bin/python" git push
 ```
 
-发布验收沿用同一入口，用 `--installed-linter` 指定重新安装的二进制来跑原生 Python 工具回归。
+发布任务分别调用 `scripts/main.py pin` 固定版本来源和 `scripts/main.py release --prepare` 发布并验收两个命令。旧入口 `scripts/check.py --installed-linter PATH` 仍可单独复验安装结果。
+
+### 增量接入
+
+运行 `boring check --patch-only` 比较 HEAD 和工作树，或用 `boring check --staged --patch-only` 比较 HEAD 与暂存区。新增文件先用 git add 登记。只解析 Git 差异中的源文件，按修改后行号保留每段改动及前后各一行。纯删除保留断点两侧各一行。邻行已有问题也会报告。依赖全仓的规则请单独执行完整检查。

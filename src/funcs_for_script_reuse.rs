@@ -52,9 +52,18 @@ struct Step {
     shell: Option<String>,
 }
 
+// A declaration owns its call count before path deduplication.
+pub(crate) struct Task {
+    pub(crate) path: PathBuf,
+    pub(crate) name: String,
+    pub(crate) count: usize,
+}
+
 // Keep each execution context distinct for directional reporting.
 #[derive(Default)]
 pub(crate) struct Calls {
+    // boring:reason[24] Keep one summary per active task for diagnostics borrowing declaration paths.
+    pub(crate) tasks: Vec<Task>,
     // boring:reason[24] Compare the distinct tracked CI paths against hook paths in both directions.
     pub(crate) ci: BTreeSet<PathBuf>,
     // boring:reason[24] Retain distinct hook calls for the reverse difference, bounded by tracked paths.
@@ -73,8 +82,40 @@ const PATH_OPTION: &str = "--path";
 const GET: &str = "--get";
 const HOOKS_PATH: &str = "core.hooksPath";
 const PRE_COMMIT: &str = "pre-commit";
-const TRACKED_HOOK: &str = ".githooks/pre-commit";
-const INSTALLED_HOOK: &str = "hooks/pre-commit";
+const TRACKED_HOOKS: &str = ".githooks";
+const NO_CALLS: usize = 0;
+const ONE_CALL: usize = 1;
+const HOOK_NAMES: &[&str] = &[
+    PRE_COMMIT,
+    "pre-push",
+    "commit-msg",
+    "prepare-commit-msg",
+    "post-commit",
+    "pre-merge-commit",
+    "pre-rebase",
+    "post-checkout",
+    "post-merge",
+    "post-rewrite",
+    "applypatch-msg",
+    "pre-applypatch",
+    "post-applypatch",
+    "pre-receive",
+    "update",
+    "post-receive",
+    "post-update",
+    "push-to-checkout",
+    "pre-auto-gc",
+    "sendemail-validate",
+    "fsmonitor-watchman",
+    "reference-transaction",
+    "proc-receive",
+    "post-index-change",
+    "p4-changelist",
+    "p4-prepare-changelist",
+    "p4-post-changelist",
+    "p4-pre-submit",
+];
+const INSTALLED_HOOKS: &str = "hooks";
 const CHANGE_DIR: &str = "cd";
 const PUSH_DIR: &str = "pushd";
 const POP_DIR: &str = "popd";
@@ -112,8 +153,14 @@ const ASSIGN: char = '=';
 const SLASH: char = '/';
 const DASH: char = '-';
 
-pub(crate) fn script_calls(root: &Path, config: &boring_linter::Config) -> io::Result<Calls> {
+pub(crate) fn script_calls(
+    root: &Path,
+    config: &boring_linter::Config,
+    inspect_tasks: bool,
+) -> io::Result<Calls> {
     let files = tracked_outside(root, &config.skip_directories)?;
+    // boring:reason[24] The report owns at most one entry per hook or job with a resolved call.
+    let mut tasks = Vec::new();
     let ci = {
         // boring:reason[24] Store each tracked script once regardless of the job matrix.
         let mut seen = BTreeSet::new();
@@ -132,7 +179,11 @@ pub(crate) fn script_calls(root: &Path, config: &boring_linter::Config) -> io::R
                 .map_err(|error| io::Error::other(format!("{path:?}: {error}")))?;
             let Defaults { run: workflow_run } = &workflow.defaults;
             // Each job supplies its own defaults to its steps.
-            for job in workflow.jobs.values() {
+            for job_name in workflow.jobs.keys() {
+                // Look up the job by its declaration key for actionable diagnostics.
+                let job = &workflow.jobs[job_name];
+                // Steps in the same job share one task regardless of their working directories.
+                let mut count = NO_CALLS;
                 // Keep job overrides local to this job.
                 let Defaults { run: job_run } = &job.defaults;
                 // Inspect run steps independently because each has a fresh shell.
@@ -159,8 +210,21 @@ pub(crate) fn script_calls(root: &Path, config: &boring_linter::Config) -> io::R
                         .or(job_run.working_directory.as_deref())
                         .or(workflow_run.working_directory.as_deref())
                         .unwrap_or(Path::new(ROOT));
-                    collect_calls(source, directory, &files, &mut seen);
+                    count += collect_calls(source, directory, &files, &mut |path| {
+                        // Reuse still compares normalized paths once per context.
+                        seen.insert(path);
+                    });
                 }
+                // boring:reason[25] A setup-only job has no project call to count.
+                if inspect_tasks && count > NO_CALLS {
+                    // Keep declaration identity separate from resolved project paths.
+                    tasks.push(Task {
+                        path: path.clone(),
+                        name: format!("Job {job_name}"),
+                        count,
+                    });
+                }
+                // boring:reason[51] The job total is complete only after the last step.
             }
         }
 
@@ -174,69 +238,151 @@ pub(crate) fn script_calls(root: &Path, config: &boring_linter::Config) -> io::R
         .current_dir(root)
         .args([CONFIG, PATH_OPTION, GET, HOOKS_PATH])
         .output()?;
-    // Git selects a single hook. An excluded hook must not activate a fallback.
-    let path = if configured.status.success() {
-        // Only strip Git's line ending so spaces in hook directories survive.
-        let path = String::from_utf8(configured.stdout).map_err(io::Error::other)?;
-        root.join(path.trim_end_matches(LINE_ENDINGS))
-            .join(PRE_COMMIT)
-    // No configured override leaves Git's conventional hook location.
-    } else {
-        // The tracked template covers fresh clones without installed hooks.
-        let tracked = root.join(TRACKED_HOOK);
-        let installed = boring_linter::git_worktree::Worktree::git_dir(root)?.join(INSTALLED_HOOK);
-        // Prefer the installed hook over the repository template.
-        if installed.is_file() {
-            // Inspect the active local hook.
-            installed
-        // Fall back only when the installed file is absent.
-        } else {
-            // Use the project's checked-in convention.
-            tracked
-        }
-    };
-    // boring:reason[24] Build a unique set for both differences even when the hook repeats commands.
+    // A configured hooks directory applies to all events without a fallback.
+    let override_dir = configured
+        .status
+        .success()
+        .then(|| String::from_utf8(configured.stdout))
+        .transpose()
+        .map_err(io::Error::other)?
+        .map(|path| root.join(path.trim_end_matches(LINE_ENDINGS)));
+    let installed = boring_linter::git_worktree::Worktree::git_dir(root)?.join(INSTALLED_HOOKS);
+    // boring:reason[24] Only pre-commit contributes to the existing directional reuse checks.
     let mut hook = BTreeSet::new();
-    // Hook discovery bypasses the Git file list, so prune before decoding.
-    if !config
-        .skip_directories
+    // Separate hooks are separate tasks even when they share one entry point.
+    for &event in HOOK_NAMES
         .iter()
-        .any(|dir| path.starts_with(root.join(dir)))
+        .filter(|event| inspect_tasks || **event == PRE_COMMIT)
     {
-        // A missing hook supplies no evidence. Surface other read failures.
-        match fs::read_to_string(path) {
-            // Git starts pre-commit at the worktree root.
-            Ok(source) => collect_calls(&source, Path::new(ROOT), &files, &mut hook),
-            // An absent file leaves the hook set empty.
-            // Only NotFound is optional.
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            // Unreadable content must not masquerade as an empty hook.
-            Err(error) => return Err(error),
+        // Resolve each event independently in fresh clones with only some hooks installed.
+        let path = override_dir
+            .as_ref()
+            .map(|dir| dir.join(event))
+            .unwrap_or_else(|| {
+                // Prefer the installed event over its tracked template.
+                let local = installed.join(event);
+                // boring:reason[25] Resolve only a real installed event.
+                if local.is_file() {
+                    // This hook replaces the checked-in template.
+                    local
+                // Fresh clones can still check the tracked template.
+                } else {
+                    // Fall back independently for this event.
+                    root.join(TRACKED_HOOKS).join(event)
+                }
+            });
+        // boring:reason[25] Prune excluded directories before opening any hook.
+        if config
+            .skip_directories
+            .iter()
+            .any(|dir| path.starts_with(root.join(dir)))
+        {
+            // Skipping a configured hook must not activate another one.
+            continue;
         }
+        // boring:reason[25] A missing hook supplies no calls. Surface other read failures.
+        let source = match fs::read_to_string(&path) {
+            // Inspect plain commands without executing any hook.
+            Ok(source) => source,
+            // An absent hook is optional.
+            // Only NotFound is ignorable.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            // All other failures would hide part of a declared task.
+            Err(error) => return Err(error),
+        };
+        // Count non-commit events without mixing them into the pre-commit set.
+        let mut record = |resolved: PathBuf| {
+            // boring:reason[25] Only pre-commit participates in cross-context reuse.
+            if event == PRE_COMMIT {
+                // The set owns the normalized script path.
+                hook.insert(resolved);
+            }
+        };
+        let count = collect_calls(&source, Path::new(ROOT), &files, &mut record);
+        // boring:reason[25] Only tasks with a resolved call participate.
+        if inspect_tasks && count > NO_CALLS {
+            // Prefer repository-relative paths for scoped exemptions.
+            tasks.push(Task {
+                path: path.strip_prefix(root).unwrap_or(&path).to_owned(),
+                name: format!("Hook {event}"),
+                count,
+            });
+        }
+        // boring:reason[51] The callback mutates only the pre-commit set during this hook scan.
     }
-    Ok(Calls { ci, hook })
+    Ok(Calls { ci, hook, tasks })
     // boring:reason[51] The optional hook fills the set immediately before ownership transfers.
+}
+
+const QUOTE: char = '\'';
+const DOUBLE: char = '"';
+const ESCAPE: char = '\\';
+const COMMENT: char = '#';
+const SEPARATORS: [char; 3] = [';', '&', '|'];
+
+fn commands(line: &str) -> impl Iterator<Item = &str> {
+    let mut quoted = None;
+    let mut escaped = false;
+    let mut comment = false;
+    let mut boundary = true;
+    // Split only top-level separators. shell_words still parses each command's arguments.
+    line.split(move |ch: char| {
+        // A comment owns all remaining characters including apparent separators.
+        if comment {
+            // Leave the trailing comment for shell_words to discard.
+            return false;
+        }
+        // An escaped character cannot change quoting or start a command.
+        if escaped {
+            // Consume the escape before looking at the following character.
+            escaped = false;
+            return false;
+        }
+        // Backslashes have no escape meaning inside single quotes.
+        if ch == ESCAPE && quoted != Some(QUOTE) {
+            // The escaped character belongs to this word.
+            escaped = true;
+            boundary = false;
+            return false;
+        }
+        // Quoted command examples are ordinary data.
+        if let Some(delimiter) = quoted {
+            // Only a matching delimiter can end a quote.
+            if delimiter == ch {
+                // Resume separator recognition after this closing quote.
+                quoted = None;
+            }
+            return false;
+        }
+        comment = boundary && ch == COMMENT;
+        let separator = SEPARATORS.contains(&ch);
+        boundary = ch.is_whitespace() || separator;
+        quoted = matches!(ch, QUOTE | DOUBLE).then_some(ch);
+        separator
+    })
+    // boring:reason[51] The lazy splitter carries its lexical state until the end of this line.
 }
 
 fn collect_calls(
     source: &str,
     directory: &Path,
     files: &BTreeSet<PathBuf>,
-    found: &mut BTreeSet<PathBuf>,
-) {
+    found: &mut impl FnMut(PathBuf),
+) -> usize {
     // Only compare standalone commands. Stateful shell constructs and expansion
     // cannot establish a path from a line of text.
-    if source.lines().any(|line| {
+    if source.lines().flat_map(commands).any(|line| {
         // Whitespace includes tabs separating a builtin from its argument.
         line.split_whitespace()
             .next()
             .is_some_and(|word| matches!(word, CHANGE_DIR | PUSH_DIR | POP_DIR))
     }) {
         // Later relative paths could refer to unrelated files.
-        return;
+        return NO_CALLS;
     }
+    let mut count = NO_CALLS;
     // Parse each standalone command without executing the supplied text.
-    for line in source.lines() {
+    for line in source.lines().flat_map(commands) {
         // boring:reason[25] Malformed quoting leaves this command unresolved.
         let Ok(words) = shell_words::split(line) else {
             // Keep scanning independently parseable lines.
@@ -249,9 +395,12 @@ fn collect_calls(
             && files.contains(&path)
         {
             // Collapse repeat calls to the same repository path.
-            found.insert(path);
+            found(path);
+            count += ONE_CALL;
         }
     }
+    count
+    // boring:reason[51] Return the total after every line in this command block.
 }
 
 fn script_path(words: &[String]) -> Option<&str> {
@@ -401,6 +550,9 @@ fn normalize(path: &Path) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests_for_script_calls;
+
+#[cfg(test)]
+mod tests_for_commands;
 
 #[cfg(test)]
 mod tests_for_collect_calls;

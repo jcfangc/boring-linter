@@ -1,5 +1,7 @@
 //! Stable rule selectors shared by the source visitors and their dispatchers.
 
+/// Rule for repeated project calls within a single declaration task.
+pub const SINGLE_ENTRY: u16 = 108;
 pub(crate) const MATERIALIZATION: &str = "MATERIALIZATION_REVIEW";
 pub(crate) const LOOP_BRANCH: &str = "LOOP_BRANCH_REVIEW";
 pub(crate) const BORROW_PARAMETER: &str = "RUST_BORROW_PARAMETER";

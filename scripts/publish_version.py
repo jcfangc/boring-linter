@@ -18,6 +18,8 @@ import urllib.request
 from pathlib import Path
 from typing import Final, IO
 
+import checks
+
 # GitHub Actions environment and workflow dispatch.
 CREATE_TEXT: Final = "x"
 CREATE_BINARY: Final = "xb"
@@ -49,8 +51,6 @@ TESTS: Final = "--tests"
 TOOLCHAIN_ENV: Final = "RUSTUP_TOOLCHAIN"
 TOOLCHAIN_VERSION: Final = "1.92"
 TEST_RUNNER: Final = "BORING_LINTER_TEST_RUNNER"
-CHECK_SCRIPT: Final = "scripts/check.py"
-INSTALLED: Final = "--installed-linter"
 VERSION_FLAG: Final = "--version"
 MANIFEST: Final = "Cargo.toml"
 VERSION: Final = "version"
@@ -191,8 +191,15 @@ def release_record(repo: str, tag: str) -> dict[str, object] | None:
 
 
 def make_archive(output: Path) -> None:
-    run(CARGO, TOOLCHAIN, BUILD, LOCKED, RELEASE_BUILD)
-    source: Path = Path(BINARY_SOURCE)
+    write_archive(build_binary(verification_env()), output)
+
+
+def build_binary(env: dict[str, str]) -> Path:
+    run(CARGO, TOOLCHAIN, BUILD, LOCKED, RELEASE_BUILD, env=env)
+    return Path(BINARY_SOURCE)
+
+
+def write_archive(source: Path, output: Path) -> None:
     with (
         output.open(CREATE_BINARY) as raw,
         gzip.GzipFile(
@@ -279,7 +286,7 @@ def verification_env() -> dict[str, str]:
     return env
 
 
-def verify_download(directory: Path, bundle: Path, tag: str) -> Path:
+def extract_verified(directory: Path, bundle: Path) -> Path:
     sums: Path = directory / CHECKSUM_FILE
     # Check the exact downloaded bytes before opening the archive.
     if sums.read_text(encoding=ASCII) != checksum(bundle):
@@ -306,6 +313,11 @@ def verify_download(directory: Path, bundle: Path, tag: str) -> Path:
             # Write to the predetermined destination without extracting archive paths.
             shutil.copyfileobj(extracted, binary)
     binary_path.chmod(EXECUTABLE)
+    return binary_path
+
+
+def verify_download(directory: Path, bundle: Path, tag: str) -> Path:
+    binary_path: Path = extract_verified(directory, bundle)
     env: dict[str, str] = verification_env()
     env[TEST_RUNNER] = str(binary_path)
     # Verify the executable version before using it in any regression.
@@ -331,13 +343,7 @@ def verify_download(directory: Path, bundle: Path, tag: str) -> Path:
 def verify_native_tools(binary: Path) -> None:
     env: dict[str, str] = verification_env()
     env[TOOLCHAIN_ENV] = TOOLCHAIN_VERSION
-    run(
-        sys.executable,
-        CHECK_SCRIPT,
-        INSTALLED,
-        str(binary),
-        env=env,
-    )
+    checks.test_native_python(Path.cwd(), env, binary)
 
 
 def published_assets(repo: str, tag: str, folder: Path, filename: str) -> None:
@@ -522,13 +528,17 @@ def main() -> None:
     # boring:reason[24] argparse validates and displays the two supported delivery stages.
     parser.add_argument(CHANNEL, choices=[PIN, RELEASE])
     args: argparse.Namespace = parser.parse_args()
+    deliver(args.channel)
+
+
+def deliver(channel: str) -> None:
     # Only main can create tags or publish releases.
     if os.environ.get(GITHUB_REF) != MAIN_REF:
         # Fail closed when the branch context is missing or unexpected.
         raise RuntimeError(MAIN_ONLY)
     tag: str = version()
     # Pinning happens before the separate release job checks out its source.
-    if args.channel == PIN:
+    if channel == PIN:
         # Reserve the version without building or uploading assets.
         pin_version(tag)
     else:

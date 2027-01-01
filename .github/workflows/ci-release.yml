@@ -17,24 +17,13 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - run: rustup toolchain install 1.92 --profile minimal --component rustfmt --component clippy --component rust-analyzer --component rust-src
-      - name: Prepare verification environment
-        run: |
-          python3 -m venv "$RUNNER_TEMP/linter-python-tests"
-          "$RUNNER_TEMP/linter-python-tests/bin/python" -m pip install -r scripts/check-requirements.txt
-      - name: Verify the complete checkout with boring
-        env:
-          BORING_LINTER_CHECK_RUFF: ${{ runner.temp }}/linter-python-tests/bin/ruff
-          RUSTUP_TOOLCHAIN: '1.92'
-        run: '"$RUNNER_TEMP/linter-python-tests/bin/python" scripts/gate.py ci'
-      - id: repository-checks
-        name: Run repository checks
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Verify checkout and run regressions
         env:
           RUSTUP_TOOLCHAIN: '1.92'
-        run: '"$RUNNER_TEMP/linter-python-tests/bin/python" scripts/check.py'
-
-      - name: Verify Rust module ownership against rust-analyzer
-        run: cargo +1.92 test --locked --test check_rust_owner_modules --test check_rust_crate_structure --test check_source_adversarial --test check_database_tests --test check_rule_46 --test check_rule_94 -- --ignored
+        run: python3 scripts/main.py ci --prepare
 
   pin-version:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -54,7 +43,7 @@ jobs:
         id: pin
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 scripts/publish_version.py pin
+        run: python3 scripts/main.py pin
 
   github-release:
     if: needs.pin-version.outputs.source_sha != ''
@@ -71,31 +60,13 @@ jobs:
         with:
           ref: ${{ needs.pin-version.outputs.source_sha }}
           path: release-source
-      - run: rustup toolchain install 1.92 --profile minimal --component clippy
-      - name: Prepare release verification environment
-        working-directory: release-source
-        run: |
-          python3 -m venv "$RUNNER_TEMP/linter-python-tests"
-          "$RUNNER_TEMP/linter-python-tests/bin/python" -m pip install -r scripts/check-requirements.txt
-      - name: Publish and verify Release assets if this version is new
-        working-directory: release-source
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PUBLISHED_SOURCE_SHA: ${{ needs.pin-version.outputs.source_sha }}
-        run: '"$RUNNER_TEMP/linter-python-tests/bin/python" "$GITHUB_WORKSPACE/scripts/publish_version.py" release'
-      - name: Verify authenticated curl installation from GitHub
-        env:
-          BORING_LINTER_VERSION: ${{ needs.pin-version.outputs.release_tag }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          : "${BORING_LINTER_VERSION:?Missing pinned release tag}"
-          export BORING_LINTER_INSTALL_DIR="$RUNNER_TEMP/linter-install"
-          installer=$(printf 'Authorization: Bearer %s\n' "$(gh auth token)" | curl -fsSL -H @- -H 'Accept: application/vnd.github.raw+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/contents/scripts/install.sh?ref=$GITHUB_SHA")
-          bash -c "$installer"
-          "$BORING_LINTER_INSTALL_DIR/boring-linter" --version
-          "$BORING_LINTER_INSTALL_DIR/boring" --version
-      - name: Verify native Python tools against the installed linter
-        working-directory: release-source
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Publish and verify the pinned release
         env:
           RUSTUP_TOOLCHAIN: '1.92'
-        run: '"$RUNNER_TEMP/linter-python-tests/bin/python" scripts/check.py --installed-linter "$RUNNER_TEMP/linter-install/boring-linter"'
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLISHED_SOURCE_SHA: ${{ needs.pin-version.outputs.source_sha }}
+          BORING_LINTER_VERSION: ${{ needs.pin-version.outputs.release_tag }}
+        run: python3 scripts/main.py release --prepare

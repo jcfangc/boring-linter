@@ -2,7 +2,7 @@
 //! Select tracked Python entry points and compare CI and pre-commit coverage.
 use crate::funcs_for_script_probes::probe_script_policy;
 use crate::funcs_for_script_reuse::{Calls, script_calls};
-use boring_linter::consts::RUFF_PROBES;
+use boring_linter::consts::{RUFF_PROBES, SINGLE_ENTRY};
 use boring_linter::{Diagnostic, Severity, python};
 use std::{fs, io, path::Path};
 
@@ -13,6 +13,7 @@ const FIRST_PROBE: u16 = 34;
 const LAST_PROBE: u16 = 43;
 const PYTHON: &str = "py";
 const SCRIPTS: &str = "scripts";
+const ONE_CALL: usize = 1;
 const FILE_START: usize = 1;
 const CI_REASON: &str = "Found a call in CI. No resolvable call found in pre-commit.";
 const HOOK_REASON: &str = "Found a call in pre-commit. No resolvable call found in CI.";
@@ -38,9 +39,18 @@ pub(crate) fn discover(
                 .iter()
                 .any(|rule| matches!(*rule, ANNOTATIONS | FIRST_PROBE..=LAST_PROBE)));
     // Either reuse rule needs both sets even when run alone.
-    if discover_scripts || rules.contains(&CI_ONLY) || rules.contains(&HOOK_ONLY) {
+    if discover_scripts
+        || rules.contains(&CI_ONLY)
+        || rules.contains(&HOOK_ONLY)
+        || rules.contains(&SINGLE_ENTRY)
+    {
         // Propagate malformed workflows to the caller.
-        return script_calls(root, config).map(Some);
+        return script_calls(
+            root,
+            config,
+            rules.is_empty() || rules.contains(&SINGLE_ENTRY),
+        )
+        .map(Some);
     }
     Ok(None)
 }
@@ -55,7 +65,30 @@ pub(crate) fn check<'a>(
     diagnostics: &mut Vec<Diagnostic<'a>>,
 ) -> io::Result<()> {
     // Restrict directional reporting to runs that requested discovery.
-    if let Some(Calls { ci, hook }) = reuse {
+    if let Some(Calls { ci, hook, tasks }) = reuse {
+        // Count occurrences independently of the sets used for rules 32 and 33.
+        if rules.contains(&SINGLE_ENTRY) || rules.is_empty() && !tasks.is_empty() {
+            // A single task can span many steps and repeated calls to the same path.
+            numbers.push(SINGLE_ENTRY);
+            let rule = crate::rules::by_number(SINGLE_ENTRY).unwrap();
+            diagnostics.extend(
+                tasks
+                    .iter()
+                    .filter(|task| task.count > ONE_CALL)
+                    .map(|task| Diagnostic {
+                        rule: rule.code,
+                        path: &task.path,
+                        line: FILE_START,
+                        severity: Severity::Review,
+                        cause: format!(
+                            "{} invokes tracked project scripts {} times.",
+                            task.name, task.count
+                        ),
+                        remedy: rule.requirements,
+                        exemption_reason: None,
+                    }),
+            );
+        }
         // Each side owns a distinct rule and can be reviewed independently.
         for Direction {
             number,
@@ -106,7 +139,7 @@ pub(crate) fn check<'a>(
             path.extension().is_some_and(|ext| ext == PYTHON)
                 && (explicitly_selected_scripts
                     || path.starts_with(SCRIPTS)
-                    || reuse.as_ref().is_some_and(|Calls { ci, hook }| {
+                    || reuse.as_ref().is_some_and(|Calls { ci, hook, .. }| {
                         // Either caller establishes an engineering entry point.
                         ci.contains(*path) || hook.contains(*path)
                     }))
