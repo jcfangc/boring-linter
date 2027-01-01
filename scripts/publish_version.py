@@ -426,19 +426,23 @@ def native_package() -> None:
         root: Path = Path(scratch)
         create_checksum(root / CHECKSUM_FILE, bundle)
         payload: Path = extract_verified(root, bundle)
-        # Windows requires the executable suffix on both entry points.
-        # boring:reason[24] Two executable names share the same verified payload.
-        # boring:reason[26] Two executable names share the same verified payload.
-        for name in (BINARY, SHORT):
-            # Use a fresh executable path for each name.
-            command: Path = root / (name + binary.suffix)
-            # macOS already extracted the long command name in place.
-            # boring:reason[25] The extracted long name already exists on macOS.
-            if command != payload:
-                # A new link cannot overwrite an existing executable.
-                command.hardlink_to(payload)
-            installation.verify_version(command, tag, verification_env())
-            run(str(command), CHECK_CMD, PATCH_ONLY, RULE_FLAG, LITERAL_RULE)
+        verify_entry_points(payload, binary.suffix, tag)
+
+
+def verify_entry_points(payload: Path, suffix: str, tag: str) -> None:
+    # Windows requires the executable suffix on both entry points.
+    # boring:reason[24] Two executable names share the same verified payload.
+    # boring:reason[26] Two executable names share the same verified payload.
+    for name in (BINARY, SHORT):
+        # Use a fresh executable path for each name.
+        command: Path = payload.with_name(name + suffix)
+        # macOS already extracted the long command name in place.
+        # boring:reason[25] The extracted long name already exists on macOS.
+        if command != payload:
+            # A new link cannot overwrite an existing executable.
+            command.hardlink_to(payload)
+        installation.verify_version(command, tag, verification_env())
+        run(str(command), CHECK_CMD, PATCH_ONLY, RULE_FLAG, LITERAL_RULE)
 
 
 def publish_native(repo: str, record: dict, tag: str, folder: Path) -> None:
@@ -447,7 +451,6 @@ def publish_native(repo: str, record: dict, tag: str, folder: Path) -> None:
     if location is None:
         # Platform artifacts are supplied by the matrix workflow.
         return
-    assets: dict[str, dict] = release_assets(repo, record[ID])
     # Both targets must be present and byte-identical on retry.
     # boring:reason[24] The release has two additional native targets.
     # boring:reason[26] The release has two additional native targets.
@@ -456,23 +459,30 @@ def publish_native(repo: str, record: dict, tag: str, folder: Path) -> None:
         bundle: Path = Path(location) / f"{BINARY}-{tag}-{target}{TAR_SUFFIX}"
         sums: Path = folder / (bundle.name + DIGEST_SUFFIX)
         create_checksum(sums, bundle)
-        # Verify remote assets by ID even if an earlier attempt uploaded them.
-        # boring:reason[24] Each platform requires an archive and its matching digest.
-        # boring:reason[26] Each platform requires an archive and its matching digest.
-        for asset in (bundle, sums):
-            # Never replace an existing asset during a retry.
-            # boring:reason[25] Retries must skip uploaded files.
-            if asset.name not in assets:
-                # Capture the ID assigned to this upload.
-                upload_asset(record, asset)
-                assets = release_assets(repo, record[ID])
-            downloaded: Path = folder / asset.name
-            download_asset(repo, assets[asset.name], downloaded)
-            # Compare complete content before publishing the draft.
-            # boring:reason[25] Any byte mismatch must block publication.
-            if not filecmp.cmp(asset, downloaded, shallow=False):
-                # Preserve the conflicting draft for investigation.
-                raise RuntimeError(CHECKSUM_MISMATCH)
+        verify_pair(repo, record, folder, bundle, sums)
+
+
+def verify_pair(
+    repo: str, record: dict, folder: Path, bundle: Path, sums: Path
+) -> None:
+    assets: dict[str, dict] = release_assets(repo, record[ID])
+    # Verify remote assets by ID even if an earlier attempt uploaded them.
+    # boring:reason[24] Each platform requires an archive and its matching digest.
+    # boring:reason[26] Each platform requires an archive and its matching digest.
+    for asset in (bundle, sums):
+        # Never replace an existing asset during a retry.
+        # boring:reason[25] Retries must skip uploaded files.
+        if asset.name not in assets:
+            # Capture the ID assigned to this upload.
+            upload_asset(record, asset)
+            assets = release_assets(repo, record[ID])
+        downloaded: Path = folder / asset.name
+        download_asset(repo, assets[asset.name], downloaded)
+        # Compare complete content before publishing the draft.
+        # boring:reason[25] Any byte mismatch must block publication.
+        if not filecmp.cmp(asset, downloaded, shallow=False):
+            # Preserve the conflicting draft for investigation.
+            raise RuntimeError(CHECKSUM_MISMATCH)
 
 
 def publish_release(tag: str) -> None:
