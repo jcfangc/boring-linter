@@ -103,3 +103,7 @@ def release(bootstrap: bool) -> None:
         binary.with_name(installation.ALIAS), tag, clean_environment()
     )
     verify_installed(source, binary)
+
+
+def native() -> None:
+    publish_version.native_package()

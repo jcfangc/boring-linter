@@ -8,6 +8,7 @@ from typing import Final
 import publish_version
 import workflows
 
+NATIVE: Final = "native"
 TASK: Final = "task"
 STORE_TRUE: Final = "store_true"
 SETUP_HELP: Final = "Install tools on a fresh runner"
@@ -20,6 +21,7 @@ INVALID: Final = "--prepare is only supported for ci and release"
 ENTRY: Final = "__main__"
 # boring:reason[24] argparse needs the fixed names of available workflows to validate user input.
 TASKS: Final = [
+    NATIVE,
     PRE_COMMIT,
     PRE_PUSH,
     CHECK,
@@ -54,6 +56,10 @@ def main() -> None:
     elif args.task == CI:
         # The runner can opt into fresh tool installation.
         workflows.ci(args.prepare)
+    # Exercise the native executable on its target operating system.
+    elif args.task == NATIVE:
+        # Package only after platform checks succeed.
+        workflows.native()
     # Pinning deliberately stops before any build.
     elif args.task == publish_version.PIN:
         # This job exposes the selected source to the next job.

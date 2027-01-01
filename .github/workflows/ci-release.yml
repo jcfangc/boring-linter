@@ -45,9 +45,33 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 scripts/main.py pin
 
+  native:
+    needs: pin-version
+    if: always() && needs.pin-version.result == 'success' && needs.pin-version.outputs.source_sha != '' || github.event_name == 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.pin-version.outputs.source_sha || github.sha }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python scripts/main.py native
+        env:
+          RUSTUP_TOOLCHAIN: '1.92'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.os }}
+          path: native-assets/*
+          if-no-files-found: error
+
   github-release:
     if: needs.pin-version.outputs.source_sha != ''
-    needs: pin-version
+    needs: [pin-version, native]
     concurrency:
       group: boring-linter-github-release
       cancel-in-progress: false
@@ -63,10 +87,16 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-*
+          path: native-assets
+          merge-multiple: true
       - name: Publish and verify the pinned release
         env:
           RUSTUP_TOOLCHAIN: '1.92'
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NATIVE_ASSETS: ${{ github.workspace }}/native-assets
           PUBLISHED_SOURCE_SHA: ${{ needs.pin-version.outputs.source_sha }}
           BORING_LINTER_VERSION: ${{ needs.pin-version.outputs.release_tag }}
         run: python3 scripts/main.py release --prepare

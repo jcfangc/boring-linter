@@ -1,6 +1,7 @@
 """Publish a GitHub Release once without overwriting published assets."""
 
 import argparse
+import filecmp
 import gzip
 import hashlib
 import itertools
@@ -19,6 +20,7 @@ from pathlib import Path
 from typing import Final, IO
 
 import checks
+import installation
 
 # GitHub Actions environment and workflow dispatch.
 CREATE_TEXT: Final = "x"
@@ -378,6 +380,101 @@ def release_assets(repo: str, release_id: object) -> dict[str, dict]:
     return assets
 
 
+NATIVE_DIR: Final = "NATIVE_ASSETS"
+MAC_TARGET: Final = "aarch64-apple-darwin"
+WIN_TARGET: Final = "x86_64-pc-windows-msvc"
+EXT: Final = ".exe"
+TAR_SUFFIX: Final = ".tar.gz"
+DIGEST_SUFFIX: Final = ".sha256"
+NATIVE_FOLDER: Final = "native-assets"
+HOST_LINE: Final = "host: "
+RUSTC: Final = "rustc"
+VERBOSE: Final = "-vV"
+LIBRARY: Final = "--lib"
+PLATFORM_ERROR: Final = "Unsupported native runner"
+SHORT: Final = "boring"
+CHECK_CMD: Final = "check"
+PATCH_ONLY: Final = "--patch-only"
+RULE_FLAG: Final = "--rule"
+LITERAL_RULE: Final = "23"
+
+
+def native_package() -> None:
+    host: str = next(
+        line.removeprefix(HOST_LINE)
+        # Read each rustc metadata field once.
+        for line in capture(RUSTC, VERBOSE).splitlines()
+        # Only the host triple determines the native package.
+        if line.startswith(HOST_LINE)
+    )
+    # Reject accidental changes to runner architecture before selecting an asset name.
+    if host != MAC_TARGET and host != WIN_TARGET:
+        # Publication requires one artifact per declared target.
+        raise RuntimeError(PLATFORM_ERROR)
+    run(CARGO, TOOLCHAIN, TEST, LOCKED, LIBRARY)
+    tag: str = version()
+    binary: Path = build_binary(verification_env()).with_suffix(
+        # Windows resolves executables by suffix.
+        EXT if host == WIN_TARGET else EMPTY
+    )
+    folder: Path = Path(NATIVE_FOLDER)
+    folder.mkdir()
+    bundle: Path = folder / f"{BINARY}-{tag}-{host}{TAR_SUFFIX}"
+    write_archive(binary, bundle)
+    with tempfile.TemporaryDirectory() as scratch:
+        # Exercise the exact archived bytes through both supported command names.
+        root: Path = Path(scratch)
+        create_checksum(root / CHECKSUM_FILE, bundle)
+        payload: Path = extract_verified(root, bundle)
+        # Windows requires the executable suffix on both entry points.
+        # boring:reason[24] Two executable names share the same verified payload.
+        # boring:reason[26] Two executable names share the same verified payload.
+        for name in (BINARY, SHORT):
+            # Use a fresh executable path for each name.
+            command: Path = root / (name + binary.suffix)
+            # macOS already extracted the long command name in place.
+            # boring:reason[25] The extracted long name already exists on macOS.
+            if command != payload:
+                # A new link cannot overwrite an existing executable.
+                command.hardlink_to(payload)
+            installation.verify_version(command, tag, verification_env())
+            run(str(command), CHECK_CMD, PATCH_ONLY, RULE_FLAG, LITERAL_RULE)
+
+
+def publish_native(repo: str, record: dict, tag: str, folder: Path) -> None:
+    location: str | None = os.environ.get(NATIVE_DIR)
+    # Standalone Linux releases can still verify older single-asset drafts.
+    if location is None:
+        # Platform artifacts are supplied by the matrix workflow.
+        return
+    assets: dict[str, dict] = release_assets(repo, record[ID])
+    # Both targets must be present and byte-identical on retry.
+    # boring:reason[24] The release has two additional native targets.
+    # boring:reason[26] The release has two additional native targets.
+    for target in (MAC_TARGET, WIN_TARGET):
+        # Each archive has its own checksum so the Linux installer stays compatible.
+        bundle: Path = Path(location) / f"{BINARY}-{tag}-{target}{TAR_SUFFIX}"
+        sums: Path = folder / (bundle.name + DIGEST_SUFFIX)
+        create_checksum(sums, bundle)
+        # Verify remote assets by ID even if an earlier attempt uploaded them.
+        # boring:reason[24] Each platform requires an archive and its matching digest.
+        # boring:reason[26] Each platform requires an archive and its matching digest.
+        for asset in (bundle, sums):
+            # Never replace an existing asset during a retry.
+            # boring:reason[25] Retries must skip uploaded files.
+            if asset.name not in assets:
+                # Capture the ID assigned to this upload.
+                upload_asset(record, asset)
+                assets = release_assets(repo, record[ID])
+            downloaded: Path = folder / asset.name
+            download_asset(repo, assets[asset.name], downloaded)
+            # Compare complete content before publishing the draft.
+            # boring:reason[25] Any byte mismatch must block publication.
+            if not filecmp.cmp(asset, downloaded, shallow=False):
+                # Preserve the conflicting draft for investigation.
+                raise RuntimeError(CHECKSUM_MISMATCH)
+
+
 def publish_release(tag: str) -> None:
     repo: str = os.environ[REPOSITORY]
     sha: str = source_sha()
@@ -459,6 +556,7 @@ def publish_release(tag: str) -> None:
         download_asset(repo, assets[CHECKSUM_FILE], draft / CHECKSUM_FILE)
         binary: Path = verify_download(draft, draft / filename, tag)
         verify_native_tools(binary)
+        publish_native(repo, record, tag, draft)
         summary(f"Native tool regressions passed for downloaded draft {tag}.")
         run(
             GH,

@@ -41,7 +41,9 @@ const RUN: &str = "run";
 const VALIDATE: &str = "validate";
 const PIN: &str = "pin-version";
 const RELEASE: &str = "github-release";
-const JOB_COUNT: usize = 3;
+const JOB_COUNT: usize = 4;
+const NATIVE: &str = "native";
+const EXPECT_NATIVE: &str = "python scripts/main.py native";
 const EXPECT_CI: &str = "python3 scripts/main.py ci --prepare";
 const EXPECT_PIN: &str = "python3 scripts/main.py pin";
 const EXPECT_RELEASE: &str = "python3 scripts/main.py release --prepare";
@@ -64,6 +66,7 @@ fn repository_declarations_delegate_each_task_once() {
             "{key}"
         );
     };
+    check(NATIVE, EXPECT_NATIVE);
     check(VALIDATE, EXPECT_CI);
     check(PIN, EXPECT_PIN);
     check(RELEASE, EXPECT_RELEASE);
