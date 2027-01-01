@@ -8,6 +8,7 @@ fn rejects_aliases_and_unrepresentable_names() {
     assert!(!is_repo_path(Path::new("src/../tests")));
     assert!(!is_repo_path(Path::new("src/./tests")));
     assert!(!is_repo_path(Path::new("src//tests")));
+    assert!(is_repo_path(Path::new("tests/projects")));
     assert!(!is_repo_path(Path::new("src/tests/")));
     assert!(!is_repo_path(Path::new("src/\0")));
     assert!(is_repo_path(&Path::new("中文").join("a b[1]")));

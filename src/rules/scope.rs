@@ -124,7 +124,7 @@ pub(crate) fn is_repo_path(path: &Path) -> bool {
         // Git cannot address NUL bytes, and JSON permits them in strings.
         !text.contains(NUL)
             && text
-                .split(std::path::MAIN_SEPARATOR)
+                .split(std::path::is_separator)
                 .map(std::ffi::OsStr::new)
                 .eq(path.components().map(|part| part.as_os_str()))
             && path

@@ -4,10 +4,11 @@ set -euo pipefail
 repository=jcfangc/boring-linter
 install_dir=${BORING_LINTER_INSTALL_DIR:-"$HOME/.local/bin"}
 
-if [[ $(uname -s) != Linux || $(uname -m) != x86_64 ]]; then
-    printf 'boring-linter currently provides a Linux x86-64 (glibc) binary.\n' >&2
-    exit 1
-fi
+case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64) target=x86_64-unknown-linux-gnu ;;
+    Darwin-arm64) target=aarch64-apple-darwin ;;
+    *) printf 'Unsupported platform.\n' >&2; exit 1 ;;
+esac
 if ! command -v gh >/dev/null; then
     printf 'Install GitHub CLI and run gh auth login to access %s.\n' "$repository" >&2
     exit 1
@@ -22,27 +23,36 @@ if [[ ! $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     exit 1
 fi
 
-archive="boring-linter-${version}-x86_64-unknown-linux-gnu.tar.gz"
+archive="boring-linter-${version}-${target}.tar.gz"
+sums=SHA256SUMS
+if [[ $target == aarch64-apple-darwin ]]; then
+    sums="$archive.sha256"
+fi
 work_dir=$(mktemp -d)
 staged=
 cleanup() {
     if [[ -n $staged ]]; then
         rm -f -- "$staged"
     fi
-    rm -rf -- "$work_dir"
+    rm -f -- "$work_dir/$archive" "$work_dir/$sums" "$work_dir/boring-linter"
+    rmdir "$work_dir"
 }
 trap cleanup EXIT
 
 gh release download "$version" --repo "$repository" \
-    --pattern "$archive" --pattern SHA256SUMS --dir "$work_dir"
+    --pattern "$archive" --pattern "$sums" --dir "$work_dir"
 (
     cd "$work_dir"
-    checksum=$(< SHA256SUMS)
+    checksum=$(< "$sums")
     if [[ ! $checksum =~ ^([0-9a-f]{64})[[:blank:]]{2}(.+)$ || ${BASH_REMATCH[2]} != "$archive" ]]; then
         printf 'SHA256SUMS does not identify %s.\n' "$archive" >&2
         exit 1
     fi
-    printf '%s  %s\n' "${BASH_REMATCH[1]}" "$archive" | sha256sum --check --strict
+    if [[ $target == aarch64-apple-darwin ]]; then
+        shasum -a 256 -c "$sums"
+    else
+        sha256sum --check --strict "$sums"
+    fi
     tar -xOzf "$archive" boring-linter > boring-linter
 )
 chmod 755 "$work_dir/boring-linter"
@@ -54,14 +64,19 @@ fi
 mkdir -p -- "$install_dir"
 alias_path="$install_dir/boring"
 if [[ -e $alias_path || -L $alias_path ]]; then
-    if [[ ! -L $alias_path || $(readlink -- "$alias_path") != boring-linter ]]; then
+    if [[ ! -L $alias_path || $(readlink "$alias_path") != boring-linter ]]; then
         printf 'Existing command at %s. Leave it in place and use boring-linter.\n' "$alias_path" >&2
         alias_path=
     fi
 fi
 staged=$(mktemp -- "$install_dir/.boring-linter.XXXXXX")
 install -m 755 -- "$work_dir/boring-linter" "$staged"
-mv -fT -- "$staged" "$install_dir/boring-linter"
+if [[ $target == aarch64-apple-darwin ]]; then
+    [[ ! -d $install_dir/boring-linter ]]
+    mv -fh "$staged" "$install_dir/boring-linter"
+else
+    mv -fT -- "$staged" "$install_dir/boring-linter"
+fi
 staged=
 if [[ -n $alias_path && ! -L $alias_path ]]; then
     ln -s -- boring-linter "$alias_path"

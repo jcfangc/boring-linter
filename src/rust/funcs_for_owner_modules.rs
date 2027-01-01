@@ -50,6 +50,12 @@ const MISSING_FUNCTIONS: &str =
     "Add inner module docs explaining why these functions belong together.";
 const MISSING_IMPLS: &str =
     "Add inner module docs explaining why these impls belong to this theme.";
+#[cfg(windows)]
+const DRIVE_COLON: usize = 2;
+#[cfg(windows)]
+const DRIVE_START: usize = 1;
+#[cfg(windows)]
+const DRIVE_MARK: u8 = b':';
 const SLASH: char = '/';
 const ESCAPE: u8 = b'%';
 const HEX_RADIX: u32 = 16;
@@ -817,7 +823,14 @@ fn uri_path(uri: &str) -> Option<PathBuf> {
             bytes.push(byte);
         }
     }
-    Some(PathBuf::from(String::from_utf8(bytes).ok()?))
+    let decoded = String::from_utf8(bytes).ok()?;
+    // Windows file URIs prefix a drive letter with a URI-only slash.
+    #[cfg(windows)]
+    if decoded.as_bytes().get(DRIVE_COLON) == Some(&DRIVE_MARK) {
+        // Keep the drive while dropping the URI separator.
+        return Some(PathBuf::from(&decoded[DRIVE_START..]));
+    }
+    Some(PathBuf::from(decoded))
     // boring:reason[51] The cursor and output buffer advance together until UTF-8 validation consumes the decoded bytes.
 }
 

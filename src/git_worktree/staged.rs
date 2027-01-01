@@ -278,7 +278,8 @@ pub(super) fn intent_to_add(directory: &Path, path: &Path) -> io::Result<bool> {
 
 fn staged_selectors(working_directory: &Path, paths: &[PathBuf]) -> io::Result<BTreeSet<PathBuf>> {
     let root = git(working_directory, ROOT, &[])?;
-    let root = git_path(root.strip_suffix(LF).unwrap_or(&root))?;
+    let root = git_path(root.strip_suffix(LF).unwrap_or(&root))?.canonicalize()?;
+    let working_directory = working_directory.canonicalize()?;
     // boring:reason[24] Deduplicate normalized selector paths for membership queries against every diff record.
     Ok(paths
         .iter()

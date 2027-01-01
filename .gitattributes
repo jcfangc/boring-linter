@@ -1,0 +1,8 @@
+# Rule fingerprints cover exact checkout bytes on every native builder.
+*.rs text eol=lf
+*.toml text eol=lf
+*.lock text eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+.githooks/* text eol=lf

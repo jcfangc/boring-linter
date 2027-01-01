@@ -148,7 +148,7 @@ boring check
 
 ## 安装和发布
 
-Linux x86-64（glibc）用户登录有仓库访问权限的 GitHub CLI 后，可用一行命令安装最新版。
+Linux x86-64（glibc）和 Apple Silicon macOS 用户登录有仓库访问权限的 GitHub CLI 后，可用一行命令安装最新版。
 
 ```bash
 installer=$(printf 'Authorization: Bearer %s\n' "$(gh auth token)" | curl -fsSL -H @- -H 'Accept: application/vnd.github.raw+json' 'https://api.github.com/repos/jcfangc/boring-linter/contents/scripts/install.sh?ref=main') && bash -c "$installer"
@@ -974,3 +974,5 @@ BORING_LINTER_CHECK_PYTHON="$PWD/.venv/bin/python" git push
 ### 增量接入
 
 运行 `boring check --patch-only` 比较 HEAD 和工作树，或用 `boring check --staged --patch-only` 比较 HEAD 与暂存区。新增文件先用 git add 登记。只解析 Git 差异中的源文件，按修改后行号保留每段改动及前后各一行。纯删除保留断点两侧各一行。邻行已有问题也会报告。依赖全仓的规则请单独执行完整检查。
+
+Windows x64 用户可在 PowerShell 7.3 以上运行仓库中的 `pwsh -File scripts/install.ps1`。先登录 GitHub CLI。默认安装到 `$HOME/.local/bin`，已有命令时请选择新的 `BORING_LINTER_INSTALL_DIR`。两个命令使用相同的可执行文件。Windows 和 macOS 从 v0.5.22 起提供独立的压缩包与同名 .sha256 文件。
