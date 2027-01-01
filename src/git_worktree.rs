@@ -216,7 +216,7 @@ impl Worktree {
 
     pub fn git_dir(root: &Path) -> io::Result<PathBuf> {
         let location = git(root, ADMIN, &[])?;
-        git_path(location.strip_suffix(LF).unwrap_or(&location))
+        fs::canonicalize(git_path(location.strip_suffix(LF).unwrap_or(&location))?)
     }
 
     // boring:reason[50] The optional borrowed selector slice is Copy.
@@ -303,6 +303,7 @@ fn collect_sources(
 fn relative_selectors(root: &Path, selectors: &[PathBuf]) -> io::Result<BTreeSet<PathBuf>> {
     // boring:reason[24] Sort and deduplicate normalized selectors before binary search in each batch.
     let mut selected = BTreeSet::new();
+    let root = root.canonicalize()?;
     // Ignore unsupported extensions before doing filesystem work.
     for selector in selectors.iter().filter(|file| is_source(file)) {
         // Resolve user selectors from the invoking directory.
@@ -336,7 +337,7 @@ fn relative_selectors(root: &Path, selectors: &[PathBuf]) -> io::Result<BTreeSet
             Err(error) => return Err(io::Error::other(format!("{selector:?}: {error}"))),
         };
         // boring:reason[25] Exclude paths that resolve outside the worktree.
-        if let Ok(relative) = canonical.strip_prefix(root)
+        if let Ok(relative) = canonical.strip_prefix(&root)
             && is_source(relative)
         {
             // Git reports repository-relative names.

@@ -4,7 +4,7 @@
     "scope": {
       "kind": "repository"
     },
-    "fingerprint": "b8a8343f99df09ecb774705236ebcaeefbb03b42a44cb907b92ad1ab7127bdfa",
+    "fingerprint": "386f433f82e73d00b83c0846b4c92d686f98f12b40ce898e805e8b7d415ec335",
     "inputs": {
       "Cargo.toml + Cargo.lock": "22483ebc9d54e8d04c3b5d4ff672f72d20241ef23b28c44d11d34a269778643b",
       "definition": "1a124769a94a725f16550c97a9b1e25341f0c473da2f0c0babd0b446cb670c95",
@@ -12,7 +12,7 @@
       "src/check_reminders.rs": "e3c868189905741bcc2b9fbcc7c87648891e0a845c011899c87ac2b8b7e9c083",
       "src/config.rs": "116ceac38f66b849a82ecd1c6c7051063aacc8e19f3749b9cd0f5152efdc9b2f",
       "src/funcs_for_review_workflow_cli/exemption_policy.rs": "49371282063af06129f559208abd1189ff178373ba77abca6b3983e8680a7f8b",
-      "src/git_worktree.rs": "e4a7d18b118788f088c3530fce1122c190ba54deb29f86bced699e322a95a449",
+      "src/git_worktree.rs": "24027825102431a5c7d1dc3945634d3f8a4b7dd052dc90d93cdb428b17c4217f",
       "src/rules/scope.rs": "7a81ef85a9ffa123cd84e12f8923917701a3ab6cb1c1c9d79776dfa1dca9801b",
       "src/rust.rs": "a63cc175bf412f804d6c86dc6510d45326d994e2ce982e62df82d1c6ead1dc21",
       "src/rust/funcs_for_cargo_project.rs": "d0450e260c4c6ee3af6779ffca2a03e5f8c79787ee903957327b1b7f6f350589"
@@ -24,7 +24,7 @@
     "scope": {
       "kind": "repository"
     },
-    "fingerprint": "cf9100b1ca4a6069b90f70ef754cdd8c856c2fbc4184e039a429aaa1b7aec09b",
+    "fingerprint": "75c715461a96b4f020fd7311733b4cd1dd3f97cc0ff2aa9d18ad8e1e45e6be34",
     "inputs": {
       "Cargo.toml + Cargo.lock": "22483ebc9d54e8d04c3b5d4ff672f72d20241ef23b28c44d11d34a269778643b",
       "definition": "4fbf24ff2561b2804b92f301ab5e62ca0bb296bc990f5c91b10cdb018b85aeec",
@@ -32,7 +32,7 @@
       "src/check_reminders.rs": "e3c868189905741bcc2b9fbcc7c87648891e0a845c011899c87ac2b8b7e9c083",
       "src/config.rs": "116ceac38f66b849a82ecd1c6c7051063aacc8e19f3749b9cd0f5152efdc9b2f",
       "src/funcs_for_review_workflow_cli/exemption_policy.rs": "49371282063af06129f559208abd1189ff178373ba77abca6b3983e8680a7f8b",
-      "src/git_worktree.rs": "e4a7d18b118788f088c3530fce1122c190ba54deb29f86bced699e322a95a449",
+      "src/git_worktree.rs": "24027825102431a5c7d1dc3945634d3f8a4b7dd052dc90d93cdb428b17c4217f",
       "src/rules/scope.rs": "7a81ef85a9ffa123cd84e12f8923917701a3ab6cb1c1c9d79776dfa1dca9801b",
       "src/rust.rs": "a63cc175bf412f804d6c86dc6510d45326d994e2ce982e62df82d1c6ead1dc21",
       "src/rust/funcs_for_cargo_project.rs": "d0450e260c4c6ee3af6779ffca2a03e5f8c79787ee903957327b1b7f6f350589"
@@ -44,7 +44,7 @@
     "scope": {
       "kind": "repository"
     },
-    "fingerprint": "dec2b415841fb989b8e0c73875a7f76ddff90b217e576522ca680d6917e04117",
+    "fingerprint": "06d5e59e384bb5b91bf22b7ef68f380961fe28617c81c41caa5a1d039400692d",
     "inputs": {
       "Cargo.toml + Cargo.lock": "22483ebc9d54e8d04c3b5d4ff672f72d20241ef23b28c44d11d34a269778643b",
       "definition": "4223a6c49da449e435390e0cf148a9f6c5148626496c25e736759c3f7af49d76",
@@ -52,7 +52,7 @@
       "src/check_reminders.rs": "e3c868189905741bcc2b9fbcc7c87648891e0a845c011899c87ac2b8b7e9c083",
       "src/config.rs": "116ceac38f66b849a82ecd1c6c7051063aacc8e19f3749b9cd0f5152efdc9b2f",
       "src/funcs_for_review_workflow_cli/exemption_policy.rs": "49371282063af06129f559208abd1189ff178373ba77abca6b3983e8680a7f8b",
-      "src/git_worktree.rs": "e4a7d18b118788f088c3530fce1122c190ba54deb29f86bced699e322a95a449",
+      "src/git_worktree.rs": "24027825102431a5c7d1dc3945634d3f8a4b7dd052dc90d93cdb428b17c4217f",
       "src/rules/scope.rs": "7a81ef85a9ffa123cd84e12f8923917701a3ab6cb1c1c9d79776dfa1dca9801b",
       "src/rust.rs": "a63cc175bf412f804d6c86dc6510d45326d994e2ce982e62df82d1c6ead1dc21",
       "src/rust/funcs_for_cargo_project.rs": "d0450e260c4c6ee3af6779ffca2a03e5f8c79787ee903957327b1b7f6f350589"
@@ -64,7 +64,7 @@
     "scope": {
       "kind": "repository"
     },
-    "fingerprint": "44ef9a07a1fd64d28aa6f2af9970a7ac160da902237af9abcc53c52245b80618",
+    "fingerprint": "f3e53ae11cba9b9f4c447f6b0ed997ce9ec468d9ff0d78d04ee7016bba2f465e",
     "inputs": {
       "Cargo.toml + Cargo.lock": "22483ebc9d54e8d04c3b5d4ff672f72d20241ef23b28c44d11d34a269778643b",
       "definition": "2a019aad445f122a48433a0ced2032182227460e391fcb7a6b7aa05148aa38dd",
@@ -72,7 +72,7 @@
       "src/check_reminders.rs": "e3c868189905741bcc2b9fbcc7c87648891e0a845c011899c87ac2b8b7e9c083",
       "src/config.rs": "116ceac38f66b849a82ecd1c6c7051063aacc8e19f3749b9cd0f5152efdc9b2f",
       "src/funcs_for_review_workflow_cli/exemption_policy.rs": "49371282063af06129f559208abd1189ff178373ba77abca6b3983e8680a7f8b",
-      "src/git_worktree.rs": "e4a7d18b118788f088c3530fce1122c190ba54deb29f86bced699e322a95a449",
+      "src/git_worktree.rs": "24027825102431a5c7d1dc3945634d3f8a4b7dd052dc90d93cdb428b17c4217f",
       "src/rules/scope.rs": "7a81ef85a9ffa123cd84e12f8923917701a3ab6cb1c1c9d79776dfa1dca9801b"
     },
     "reason": "AGENTS.md places shared behavior at the nearest common ancestor. src/check_reminders.rs owns common reminder selection and src/rules/rule_107.rs owns the BLOCK policy text."
@@ -82,7 +82,7 @@
     "scope": {
       "kind": "repository"
     },
-    "fingerprint": "b2dabb2b1f57c3ff3b2d9d03fb2a65d111efa5800a286781c5818ea1663079c0",
+    "fingerprint": "2edf68c1a2a2e8d2d09c4cd26c4e56a84792c1449f3fbfd42c953fc890458574",
     "inputs": {
       "Cargo.toml + Cargo.lock": "22483ebc9d54e8d04c3b5d4ff672f72d20241ef23b28c44d11d34a269778643b",
       "definition": "d82f18f97b36668a4ccf7a91b5880d1c13cc9c68cf02c36072d7eb1ab5f1517a",
@@ -90,7 +90,7 @@
       "src/check_reminders.rs": "e3c868189905741bcc2b9fbcc7c87648891e0a845c011899c87ac2b8b7e9c083",
       "src/config.rs": "116ceac38f66b849a82ecd1c6c7051063aacc8e19f3749b9cd0f5152efdc9b2f",
       "src/funcs_for_review_workflow_cli/exemption_policy.rs": "49371282063af06129f559208abd1189ff178373ba77abca6b3983e8680a7f8b",
-      "src/git_worktree.rs": "e4a7d18b118788f088c3530fce1122c190ba54deb29f86bced699e322a95a449",
+      "src/git_worktree.rs": "24027825102431a5c7d1dc3945634d3f8a4b7dd052dc90d93cdb428b17c4217f",
       "src/rules/scope.rs": "7a81ef85a9ffa123cd84e12f8923917701a3ab6cb1c1c9d79776dfa1dca9801b"
     },
     "reason": "AGENTS.md 文件操作安全章节禁止直接或间接递归删除，要求保留意外内容并报告。独立环境所有者负责回收。107 的回归验证其确认不能消除 106。"
@@ -100,7 +100,7 @@
     "scope": {
       "kind": "repository"
     },
-    "fingerprint": "575d3049074e6ca70d7e5b10cf0e6f93fe70d4c41394709e57e68894bb2dd547",
+    "fingerprint": "a950fbffcd5183e34dfaec7998e90ad97786d23389e2847e232e58b637c2390f",
     "inputs": {
       "Cargo.toml + Cargo.lock": "22483ebc9d54e8d04c3b5d4ff672f72d20241ef23b28c44d11d34a269778643b",
       "definition": "51239dd33638656c5bef2ac102e8dca3a54393720ed3d7997c7c9e8bccc20baa",
@@ -108,7 +108,7 @@
       "src/check_reminders.rs": "e3c868189905741bcc2b9fbcc7c87648891e0a845c011899c87ac2b8b7e9c083",
       "src/config.rs": "116ceac38f66b849a82ecd1c6c7051063aacc8e19f3749b9cd0f5152efdc9b2f",
       "src/funcs_for_review_workflow_cli/exemption_policy.rs": "49371282063af06129f559208abd1189ff178373ba77abca6b3983e8680a7f8b",
-      "src/git_worktree.rs": "e4a7d18b118788f088c3530fce1122c190ba54deb29f86bced699e322a95a449",
+      "src/git_worktree.rs": "24027825102431a5c7d1dc3945634d3f8a4b7dd052dc90d93cdb428b17c4217f",
       "src/rules/scope.rs": "7a81ef85a9ffa123cd84e12f8923917701a3ab6cb1c1c9d79776dfa1dca9801b"
     },
     "reason": "AGENTS.md 的 BLOCK 回归与复审章节要求逐项保留或引用用例，确认修复前因原缺陷失败、修复后通过。无法自动化时记录原因和人工验证步骤及结果。复审核对原缺陷和同类变体。"

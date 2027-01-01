@@ -18,7 +18,7 @@ proptest::proptest! {
     #[test]
     fn relative_and_absolute_paths_share_one_identity(name in "[a-z]{1,12}"){
         let temp=repository();
-        let root=temp.path();
+        let root=temp.path().canonicalize().unwrap();
         let child=root.join(CHILD);
         std::fs::create_dir(&child).unwrap();
         let file=format!("{name}.py");

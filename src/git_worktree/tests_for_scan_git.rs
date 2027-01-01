@@ -25,7 +25,8 @@ proptest::proptest! {
     }
 }
 
-#[cfg(unix)]
+// APFS rejects malformed UTF-8 at directory creation. Linux preserves native bytes.
+#[cfg(target_os = "linux")]
 #[test]
 fn exclusion_keeps_native_bytes_distinct_from_replacement_characters() {
     use std::os::unix::ffi::OsStrExt;

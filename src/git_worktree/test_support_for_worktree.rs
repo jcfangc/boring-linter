@@ -90,6 +90,8 @@ fn check_child() {
             tree.sources.contains(
                 std::env::current_dir()
                     .unwrap()
+                    .canonicalize()
+                    .unwrap()
                     .join(SAMPLE)
                     .strip_prefix(expected)
                     .unwrap()

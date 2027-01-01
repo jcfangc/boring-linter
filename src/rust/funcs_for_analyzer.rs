@@ -43,6 +43,8 @@ const CLOSED: &str = "rust-analyzer closed its output";
 const INVALID_LENGTH: &str = "invalid rust-analyzer message length";
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 const FILL_BYTE: u8 = 0;
+#[cfg(windows)]
+const URI_SEPARATOR: char = '/';
 const URI_PREFIX: &str = "file://";
 const LITERAL_BYTES: &[u8] = b"/-._~:";
 
@@ -363,6 +365,20 @@ fn read_message(output: &mut impl BufRead) -> io::Result<Value> {
 pub(super) fn file_uri(path: &Path) -> String {
     use std::fmt::Write;
     let mut uri = String::from(URI_PREFIX);
+    // Windows drive paths require an absolute URI and forward slash separators.
+    #[cfg(windows)]
+    let portable = path
+        .to_string_lossy()
+        .replace(std::path::MAIN_SEPARATOR, &URI_SEPARATOR.to_string());
+    #[cfg(windows)]
+    let path = Path::new(&portable);
+    // On Windows the URI must start with a slash even for drive paths.
+    #[cfg(windows)]
+    // Only drive-qualified paths need an additional leading separator.
+    if path.has_root() && !portable.starts_with(URI_SEPARATOR) {
+        // A drive letter follows the authority separator.
+        uri.push(URI_SEPARATOR);
+    }
     path.as_os_str()
         .as_encoded_bytes()
         .iter()
