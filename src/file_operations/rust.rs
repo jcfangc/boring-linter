@@ -1,3 +1,4 @@
+// boring:reason[110] A single expression walk follows an I/O result from invocation through wrappers to its immediate failure sink.
 //! Match standard filesystem calls and direct Result sinks without executing project code.
 use super::{DEFAULT, DELETE_ERROR, MIXED_CREATE, OVERWRITE, REOPEN, Report, TREE, WRITE_ERROR};
 use crate::{Diagnostic, general::LineReasons};

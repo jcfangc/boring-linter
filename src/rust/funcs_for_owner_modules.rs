@@ -1,3 +1,4 @@
+// boring:reason[110] Keep analyzer resolution and nearest-owner decisions next to the crate module map so unresolved references never imply ownership.
 //! theme: owner_modules
 //! Match named Rust modules and implementation blocks to declarations resolved by rust-analyzer.
 

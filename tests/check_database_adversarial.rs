@@ -1,3 +1,4 @@
+// boring:reason[110] Compare adversarial SQL variants through the same ordered diagnostic site oracle so a parser change is visible across operations.
 pub mod cli;
 
 use cli::Fixture;

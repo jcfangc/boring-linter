@@ -1,3 +1,4 @@
+// boring:reason[110] Class, import and conditional evidence must evolve together within one lexical scope visitor.
 //! theme: literals
 //! Track Python constant and enum bindings while visiting expressions outside those declarations.
 

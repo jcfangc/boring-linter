@@ -1,3 +1,4 @@
+// boring:reason[110] Review input, scope validation and lock publication form one CLI transaction. Digest comparison already belongs to the stale submodule.
 //! theme: review_workflow_cli
 //! Keep scope validation, lock updates and review output consistent across commands.
 

@@ -1,3 +1,4 @@
+// boring:reason[110] Keep overlapping scopes and stale-lock behavior beside the shared precedence oracle for index and worktree scans.
 pub mod cli;
 
 use std::fs;

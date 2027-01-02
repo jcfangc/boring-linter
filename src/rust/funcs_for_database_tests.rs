@@ -1,3 +1,4 @@
+// boring:reason[110] Test paths and database operations use one package-relative identity. Keep migration and operation matching beside its derivation.
 //! theme: database_tests
 //! Match database operations and migrations with integration tests in the same crate.
 mod concurrency;
