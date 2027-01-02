@@ -139,7 +139,11 @@ const EXCLUSIVE_INPUTS: &[Impact] = &[
 const TRANSITIVE_INPUTS: &[Impact] = &[
     Impact {
         file: "src/rust/funcs_for_line_comments.rs",
-        consumers: &[51, 78, 81],
+        consumers: &[27, 51, 78, 81],
+    },
+    Impact {
+        file: "src/rust/funcs_for_owner_modules/funcs_for_theme_header.rs",
+        consumers: &[27],
     },
     Impact {
         file: "src/general/type_line_reasons.rs",

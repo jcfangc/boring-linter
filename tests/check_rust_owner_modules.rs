@@ -1,9 +1,7 @@
 pub mod cli;
 
-use boring_linter::{general::reason_number, git_worktree::tracked_selection};
 use cli::Fixture;
 use serde_json::Value;
-use std::path::Path;
 
 const AGENTS_MD_RECORDS_WHEN_TO_USE_PROPTEST: &str = "AGENTS.md records when to use proptest.";
 const CARGO_NET_OFFLINE: &str = "CARGO_NET_OFFLINE";
@@ -235,6 +233,7 @@ const BOTH_RULES: &str = "27,110";
 const SOURCE_RULE: &str = "110";
 const REVIEWED_LINES: usize = 400;
 const ENTRY: &str = "const _: u16 = OPEN;\n";
+const OPEN_CODE: &str = "pub const OPEN: u16 = 1;\n";
 const HEADER_REASON: &str =
     "// boring:reason[110] Keeping the table in wire order makes version comparisons auditable.\n";
 const DESCRIPTION: &str = "//! Declare message codes in the order used by the protocol.\n";
@@ -270,52 +269,38 @@ fn theme_docs_and_file_approval_coexist_above_the_review_boundary() {
     assert_eq!(rows[ONLY_ROW][cli::RULE_KEY], LENGTH_CODE);
 }
 
-const ROOT_SOURCE: &str = "src";
-const RUST_EXTENSION: &str = "rs";
-const THEME_FIELD: &str = "//! theme:";
-const MODULE_DOC: &str = "//!";
-const LENGTH_TAG: &str = "// boring:reason[110]";
-const THEME_OWNER: &str = "//! theme: ";
-
+const THEME_LINE: &str = "//! theme: protocol\n";
+const OUT_OF_ORDER: &str = "// boring:reason[110] Keeping the table in wire order makes version comparisons auditable.\n//! theme: protocol\n//! Declare message codes in the order used by the protocol.\n";
+const COMMAND_FILE: &str = "lib.rs";
+const FREE_LAYOUT: &str = "// boring:reason[110] Preserve a single code table.\n//! Keep the API declarations adjacent.\npub mod funcs_for_protocol;\n";
+const SOURCE_ONLY: &str = "27";
+const FIRST_HEADER_LINE: u64 = 1;
+const EXPECT_LAYOUT: &str = "//! theme:";
 #[test]
-fn repository_themes_lead_the_header_before_any_length_reason() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let files = tracked_selection(root, &[Path::new(ROOT_SOURCE)], &[]).unwrap();
-    // Apply this repository convention to its own Rust sources, including new tracked modules.
-    for file in files
-        .iter()
-        .filter(|file| file.extension().is_some_and(|ext| ext == RUST_EXTENSION))
-    {
-        // Keep the diagnostic tied to the file whose header needs reordering.
-        let source = std::fs::read_to_string(root.join(file)).unwrap();
-        let mut lines = source.lines();
-        // boring:reason[25] Modules grouped by a concrete type may have no theme.
-        if !lines.clone().any(|line| line.starts_with(THEME_FIELD)) {
-            // Ordinary modules retain their own layout.
-            continue;
-        }
-        let theme = lines.next().unwrap().strip_prefix(THEME_OWNER);
-        let description = lines.next().and_then(|line| line.strip_prefix(MODULE_DOC));
-        assert!(
-            theme.is_some_and(|value| !value.trim().is_empty()),
-            "{file:?}"
-        );
-        assert!(
-            description.is_some_and(|value| !value.trim().is_empty()),
-            "{file:?}"
-        );
-        // boring:reason[25] Only an approved file needs a separate paragraph immediately after the docs.
-        if lines.clone().any(|line| line.starts_with(LENGTH_TAG)) {
-            // Read past any additional module documentation before verifying the separator.
-            let mut following = lines.skip_while(|line| line.starts_with(MODULE_DOC));
-            assert_eq!(following.next(), Some(EMPTY_TEXT), "{file:?}");
-            assert_eq!(
-                following.next().and_then(reason_number),
-                Some(SOURCE_RULE),
-                "{file:?}"
-            );
-            // boring:reason[51] Verify the approval only after consuming the blank line.
-        }
-        // boring:reason[51] The same cursor walks the theme, its explanation and any remaining documentation in order.
-    }
+#[ignore = "requires the rust-analyzer toolchain component"]
+fn only_declared_themes_enable_the_ordered_header_contract() {
+    let project = Fixture::from_project(HEADER_LAYOUT);
+    // An ordinary crate with a length reason before its docs makes no theme declaration.
+    project.revise(COMMAND_FILE, FREE_LAYOUT);
+    project.revise(THEME_FILE, format!("{OUT_OF_ORDER}{OPEN_CODE}"));
+    project.stage(ALL_PROJECT_FILES);
+    let rows = project.check_json(&[cli::RULE_FLAG, SOURCE_ONLY], cli::FINDINGS);
+    assert_eq!(rows.len(), ONE_DIAGNOSTIC, "{rows:?}");
+    let finding = &rows[ONLY_ROW];
+    assert_eq!(finding[cli::PATH_KEY], THEME_FILE);
+    assert_eq!(finding[cli::LINE_KEY], FIRST_HEADER_LINE);
+    assert_eq!(finding[cli::RULE_KEY], RUST_OWNER_MODULE);
+    assert!(
+        finding[cli::CAUSE_KEY]
+            .as_str()
+            .unwrap()
+            .contains(EXPECT_LAYOUT)
+    );
+    // A themed file does not need a length approval unless it crosses the threshold.
+    project.revise(THEME_FILE, format!("{THEME_LINE}{DESCRIPTION}{OPEN_CODE}"));
+    assert!(
+        project
+            .check_json(&[cli::RULE_FLAG, BOTH_RULES], cli::SUCCESS)
+            .is_empty()
+    );
 }

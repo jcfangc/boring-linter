@@ -6,6 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 
+mod funcs_for_theme_header;
+
+use crate::consts::MODULE_THEME;
 use heck::ToSnakeCase;
 use syn::{Item, Type, ext::IdentExt};
 
@@ -42,7 +45,7 @@ const EXPECT_HELPER: &str = "Name a test helper module test_support_for_<target>
 const DOUBLE_SEPARATOR: &str = "__";
 const MODULE_SEPARATOR: &str = "::";
 const DOC: &str = "doc";
-const THEME: &str = "theme:";
+
 const SCOPE: &str = "scope:";
 const TARGET: &str = "target:";
 const LOCATION_DOC: &str =
@@ -110,6 +113,7 @@ struct Module {
     names: BTreeSet<String>,
     test_targets: BTreeSet<String>,
     grouping_docs: Option<Result<bool, String>>,
+    header_issue: Option<funcs_for_theme_header::Issue>,
     types: BTreeSet<String>,
     may_generate_items: bool,
     implementations: Vec<Implementation>,
@@ -306,6 +310,11 @@ impl CrateModules {
                 name.strip_prefix(IMPL)
                     .map(|suffix| check_grouping_docs(body.attrs, suffix, false))
             });
+        // A more specific suffix, placeholder or obsolete-field diagnostic already owns a malformed declaration.
+        if !matches!(module.grouping_docs, Some(Err(_))) {
+            // Check declared themes even when this module lacks a grouped-function prefix.
+            module.header_issue = funcs_for_theme_header::check_header(body, module.inline_body);
+        }
         // boring:reason[24] Keep unique test owners for repeated sibling lookups, bounded by the function count in this body.
         module.test_targets = super::funcs_for_function_tests::declarations::functions(body.items)
             .into_iter()
@@ -499,6 +508,17 @@ impl CrateModules {
             if !selected.contains(&relative) {
                 // Selection controls reporting, not declaration discovery.
                 continue;
+            }
+            // Layout evidence points into the selected source rather than the parent's mod declaration.
+            // boring:reason[25] Only explicitly declared themes opt into header order.
+            if let Some(issue) = &module.header_issue {
+                // Preserve the precise line so patch filtering sees the misplaced comment.
+                findings.push(OwnerModuleFinding {
+                    rule: OWNER_MODULE_DIAGNOSTIC,
+                    path: relative.to_owned(),
+                    line: issue.line,
+                    cause: issue.cause.into(),
+                });
             }
             // Database integration files have external owners governed by rules 61–63.
             let database_test = module.inline_body.is_none()
@@ -746,7 +766,7 @@ fn check_grouping_docs(
         // Field declarations are scoped to the whole module across all inner comments.
         for line in doc.lines().map(str::trim) {
             // boring:reason[25] Exactly one theme field is permitted and its value must match the suffix.
-            if let Some(value) = line.strip_prefix(THEME) {
+            if let Some(value) = line.strip_prefix(MODULE_THEME) {
                 // boring:reason[25] Only the first matching field can establish the theme.
                 if theme || value.trim() != suffix {
                     // Different spellings and repeated fields both create ambiguity.
