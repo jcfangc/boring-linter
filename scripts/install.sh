@@ -9,14 +9,12 @@ case "$(uname -s)-$(uname -m)" in
     Darwin-arm64) target=aarch64-apple-darwin ;;
     *) printf 'Unsupported platform.\n' >&2; exit 1 ;;
 esac
-if ! command -v gh >/dev/null; then
-    printf 'Install GitHub CLI and run gh auth login to access %s.\n' "$repository" >&2
-    exit 1
-fi
-
+release="https://github.com/$repository/releases"
 version=${BORING_LINTER_VERSION:-}
 if [[ -z $version ]]; then
-    version=$(gh release view --repo "$repository" --json tagName --jq .tagName)
+    # Resolve latest once so the archive and checksum always share a tag.
+    url=$(curl -qfsSL -o /dev/null -w '%{url_effective}' "$release/latest")
+    version=${url##*/}
 fi
 if [[ ! $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     printf 'Invalid release version: %s\n' "$version" >&2
@@ -39,8 +37,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-gh release download "$version" --repo "$repository" \
-    --pattern "$archive" --pattern "$sums" --dir "$work_dir"
+# Only download the selected platform and its matching digest.
+for asset in "$archive" "$sums"; do
+    # Refuse partial downloads before opening the archive.
+    curl -qfsSL "$release/download/$version/$asset" -o "$work_dir/$asset"
+done
 (
     cd "$work_dir"
     checksum=$(< "$sums")
