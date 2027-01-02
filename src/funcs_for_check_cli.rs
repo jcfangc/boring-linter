@@ -1,7 +1,7 @@
-// boring:reason[110] Keep the single snapshot acquisition, worker joins and final status calculation auditable in dispatch order.
 //! theme: check_cli
 //! Coordinate independent project and source checks against one Git snapshot before rendering.
 
+// boring:reason[110] Keep the single snapshot acquisition, worker joins and final status calculation auditable in dispatch order.
 use crate::funcs_for_native_type_policy::native_type_policy;
 use crate::funcs_for_pytest::run_pytest;
 use crate::funcs_for_review_workflow_cli::{render_staged, render_worktree_check};

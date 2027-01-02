@@ -1,6 +1,7 @@
-// boring:reason[110] Keep literal extraction and the SQLx call classification on the same visitor to preserve argument offsets.
 //! theme: sqlx_queries
 //! Review explicit SQLx entry points and share inline SQL with the PostgreSQL checks.
+
+// boring:reason[110] Keep literal extraction and the SQLx call classification on the same visitor to preserve argument offsets.
 use std::path::Path;
 
 use syn::ext::IdentExt;

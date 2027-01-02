@@ -1,7 +1,7 @@
-// boring:reason[110] The frozen tree and selected snapshot must use the same Git object reader and baseline identity across the comparison.
 //! theme: migration_history
 //! Compare frozen migration files against a local Git commit.
 
+// boring:reason[110] The frozen tree and selected snapshot must use the same Git object reader and baseline identity across the comparison.
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
