@@ -111,12 +111,12 @@ class ReviewTest(unittest.TestCase):
 
     def test_compiler_failure_and_zero_cases_are_not_a_red_test(self) -> None:
         # Preserve Cargo’s compiler status with a misleading stdout line.
-        result: subprocess.CompletedProcess[str] = subprocess.CompletedProcess(
-            FAKE, gate.FAILURE_STATUS, ZERO_RESULT, COMPILER
+        failure: subprocess.CalledProcessError = subprocess.CalledProcessError(
+            gate.FAILURE_STATUS, FAKE, ZERO_RESULT, COMPILER
         )
         # A fabricated result line after an empty suite used to satisfy the gate.
         with (
-            patch.object(subprocess, RUNNER, return_value=result),
+            patch.object(subprocess, RUNNER, side_effect=failure),
             self.assertRaises(ValueError),
         ):
             # A zero-test transcript is never accepted.
@@ -142,7 +142,14 @@ class ReviewTest(unittest.TestCase):
             FAKE, code, text, review.EMPTY
         )
         # Keep the test name, status and runner interface independent of the parser.
-        with patch.object(subprocess, RUNNER, return_value=result):
+        failure: subprocess.CalledProcessError | None = (
+            subprocess.CalledProcessError(code, FAKE, text, review.EMPTY)
+            # Only failed Cargo runs raise a status exception.
+            if code
+            else None
+        )
+        # Mirror check=True for both the success and exception routes.
+        with patch.object(subprocess, RUNNER, return_value=result, side_effect=failure):
             # Exercise the same result parser as snapshot delivery.
             # boring:reason[24] The patched runner requires no project environment entries.
             gate.verify_case(Path.cwd(), {}, FAKE, TARGET, failing)

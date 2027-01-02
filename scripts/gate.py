@@ -230,9 +230,17 @@ def verify_case(
     # Use Cargo's fixed test selector, with no shell or caller-defined flags.
     # boring:reason[24] subprocess needs one bounded argument vector for the selected test.
     argv: list[str] = [CARGO, TEST, LOCKED, TEST_FLAG, target, case, END_OPTIONS, EXACT]
-    result: subprocess.CompletedProcess[str] = subprocess.run(
-        argv, cwd=root, env=env, capture_output=True, text=True, check=False
-    )
+    # A failing libtest suite is the only nonzero result that may be evidence.
+    try:
+        # Ask Cargo to report build faults and red tests through the exception path.
+        result: subprocess.CompletedProcess[str] = subprocess.run(
+            argv, cwd=root, env=env, capture_output=True, text=True, check=True
+        )
+    except subprocess.CalledProcessError as error:
+        # Retain both streams so a compilation error can be distinguished from a red example.
+        result = subprocess.CompletedProcess(
+            argv, error.returncode, error.stdout, error.stderr
+        )
     # Match the result attached to this exact name.
     status: str = FAILED if failing else OK
     expected: str = f"test {case} ... {status}"
