@@ -13,6 +13,7 @@ use rustpython_parser::{
 };
 use std::{collections::BTreeMap, io, path::Path};
 
+const TAR_NAME: &str = "name";
 const TAR_OPEN: &str = "tarfile.open";
 const FILE_OBJECT: &str = "fileobj";
 const COPY: &str = "shutil.copy";
@@ -34,6 +35,9 @@ const FDATASYNC: &str = "fdatasync";
 const FILE: &str = "file";
 const FILENOTFOUNDERROR: &str = "FileNotFoundError";
 const FIRST: usize = 0;
+const MEMORY_BUFFER: &str = "io.BytesIO";
+const OPEN_STREAM: &str = "<open stream>";
+const TAR_HANDLE: usize = 2;
 const FLAGS: &str = "flags";
 const FLUSH: &str = "flush";
 const FSYNC: &str = "fsync";
@@ -374,17 +378,20 @@ impl Python<'_> {
         let rename =
             matches!(name.as_str(), OS_RENAME | OS_REPLACE | SHUTIL_MOVE) || method == RENAME;
         let replace = name == OS_REPLACE
-            || method == REPLACE && call.args.len() == ONE_ARGUMENT && receiver(call).is_some();
+            || method == REPLACE
+                && receiver(call).is_some()
+                && (call.args.len() == ONE_ARGUMENT
+                    || call.args.is_empty() && arg(call, FIRST, TARGET).is_some());
         let direct_open = matches!(name.as_str(), OPEN | BUILTINS_OPEN | IO_OPEN);
-        let mode = arg(call, usize::from(direct_open), MODE)
+        let mode = arg(call, usize::from(direct_open || name == TAR_OPEN), MODE)
             .filter(|_| name != OS_OPEN)
             .and_then(|value| self.literal(value));
         // A tar writer given an existing file object has no path to reopen.
         let supplied_handle = name == TAR_OPEN
-            && call
-                .keywords
-                .iter()
-                .any(|item| item.arg.as_ref().is_some_and(|key| key == FILE_OBJECT));
+            && (arg(call, FIRST, TAR_NAME).is_none() || arg(call, TAR_HANDLE, FILE_OBJECT).is_some_and(|value| {
+                // A missing or unproven stream can leave the archive path active.
+                self.name(value) == OPEN_STREAM || matches!(value, Expr::Call(factory) if matches!(self.name(&factory.func).as_str(), OPEN | IO_OPEN | BUILTINS_OPEN | MEMORY_BUFFER))
+            }));
         let flags = arg(call, SECOND, FLAGS).filter(|_| name == OS_OPEN);
         let truncates = flags.is_some_and(|expr| self.has_flag(expr, OS_O_TRUNC));
         let creates = flags.is_some_and(|expr| self.has_flag(expr, OS_O_CREAT));
@@ -550,6 +557,15 @@ impl Visitor for Python<'_> {
         self.generic_visit_stmt(node);
         // Delay the update until nested operations in the initializer have been checked.
         if let Some(binding) = binding {
+            // Rebinding invalidates a previously proven file context.
+            if self
+                .aliases
+                .get(&binding.name)
+                .is_some_and(|source| source == OPEN_STREAM)
+            {
+                // Further writes must consider that this value can now be None.
+                self.aliases.remove(&binding.name);
+            }
             // Separate a new literal from loss of a previously known mode.
             if let Some(value) = binding.value {
                 // Preserve the exact spelling of the mode for subsequent calls.
@@ -639,6 +655,8 @@ impl Visitor for Python<'_> {
     }
     fn visit_stmt_with(&mut self, node: ast::StmtWith) {
         let outer = self.silent;
+        // boring:reason[24] Restore aliases after leaving this suite, bounded by visible imports.
+        let aliases = self.aliases.clone();
         // Context managers enter from left to right.
         for item in node.items {
             // boring:reason[25] Only an active suppressor for filesystem errors changes the failure policy.
@@ -649,9 +667,23 @@ impl Visitor for Python<'_> {
                 // Preserve suppression for subsequent managers and the body.
                 self.silent = true;
             }
+            // A context binding is established only after its opener has been checked.
+            let stream = matches!(&item.context_expr, Expr::Call(factory) if matches!(self.name(&factory.func).as_str(), OPEN | IO_OPEN | BUILTINS_OPEN | MEMORY_BUFFER));
             self.visit_expr(item.context_expr);
+            // Only a simple binding proves the origin for subsequent archive calls.
+            // boring:reason[25] Only verified standard library factories qualify as stream sources.
+            if let Some(binding) = item.optional_vars.as_deref().and_then(identity) {
+                // A different context manager can shadow an earlier stream.
+                self.aliases.remove(&binding);
+                // boring:reason[25] Only known file contexts establish stream identity.
+                if stream {
+                    // Limit this evidence to the active suite.
+                    self.aliases.insert(binding, OPEN_STREAM.into());
+                }
+            }
         }
         self.body(node.body);
+        self.aliases = aliases;
         self.silent = outer;
     }
     fn visit_expr_bool_op(&mut self, node: ast::ExprBoolOp) {
