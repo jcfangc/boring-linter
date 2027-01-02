@@ -1,3 +1,4 @@
+// boring:reason[110] Imports, aliases and reexports all affect the same item identity before counting cross-module uses.
 //! theme: shared_items
 //! Count distinct users of constants and error types and check their shared owner.
 

@@ -26,3 +26,9 @@ pub use funcs_for_variable_annotations::review_variable_annotations;
 // Check the intent of individual control-flow decisions independently of layout.
 mod funcs_for_control_comments;
 pub use funcs_for_control_comments::check_control_comments;
+
+mod funcs_for_type_ignores;
+pub use funcs_for_type_ignores::review_type_ignores;
+
+mod funcs_for_effective_lines;
+pub use funcs_for_effective_lines::review_effective_lines;

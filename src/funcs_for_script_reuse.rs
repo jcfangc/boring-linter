@@ -1,3 +1,4 @@
+// boring:reason[110] Both hook and job evidence must use the same command, interpreter and directory resolution rules.
 //! theme: script_reuse
 //! Resolve workflow and hook commands against their execution directories before comparing script paths.
 

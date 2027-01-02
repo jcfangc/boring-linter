@@ -1,3 +1,4 @@
+// boring:reason[110] One catalog baseline drives the dependency impact matrix and its lock compatibility assertions. Splitting would duplicate that baseline.
 pub mod cli;
 
 use std::collections::BTreeMap;
@@ -162,7 +163,7 @@ const TRANSITIVE_INPUTS: &[Impact] = &[
     },
     Impact {
         file: "src/funcs_for_source_scan.rs",
-        consumers: &[6, 67, 68, 69],
+        consumers: &[6, 67, 68, 69, 109, 110],
     },
     Impact {
         file: "src/database/actions.rs",
@@ -202,11 +203,11 @@ const TRANSITIVE_INPUTS: &[Impact] = &[
     },
     Impact {
         file: "src/rust.rs",
-        consumers: &[5, 6, 15, 68, 69],
+        consumers: &[5, 6, 15, 68, 69, 110],
     },
     Impact {
         file: "src/python.rs",
-        consumers: &[6, 7, 23, 31],
+        consumers: &[6, 7, 23, 31, 109, 110],
     },
 ];
 

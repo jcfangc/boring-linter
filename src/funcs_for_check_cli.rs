@@ -1,3 +1,4 @@
+// boring:reason[110] Keep the single snapshot acquisition, worker joins and final status calculation auditable in dispatch order.
 //! theme: check_cli
 //! Coordinate independent project and source checks against one Git snapshot before rendering.
 

@@ -1,3 +1,4 @@
+// boring:reason[110] Runtime and checked query fixtures use a shared call-site oracle to compare identical syntax under different binding evidence.
 pub mod cli;
 
 use cli::Fixture;

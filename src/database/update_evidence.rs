@@ -1,3 +1,4 @@
+// boring:reason[110] All predicates must refer to the same UPDATE target and alias scope when combining filter and write evidence.
 //! Structural evidence from one UPDATE. A comparison is not proof of concurrency safety.
 
 use std::collections::{BTreeMap, BTreeSet};

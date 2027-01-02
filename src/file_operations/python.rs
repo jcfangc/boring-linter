@@ -1,3 +1,4 @@
+// boring:reason[110] The Python visitor must invalidate aliases, track handles and evaluate error handlers in the same statement order.
 //! Recognize Python filesystem calls, including imported aliases and explicit error suppression.
 use super::{DEFAULT, DELETE_ERROR, MIXED_CREATE, OVERWRITE, REOPEN, Report, TREE, WRITE_ERROR};
 use crate::{

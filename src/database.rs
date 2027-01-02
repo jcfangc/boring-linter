@@ -1,3 +1,4 @@
+// boring:reason[110] Keep parsing, statement routing and diagnostic offsets on the same SQL cursor. Individual operation checks already live in child modules.
 //! PostgreSQL review over selected source files, without a database connection.
 mod actions;
 mod columns;

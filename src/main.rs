@@ -1,3 +1,4 @@
+// boring:reason[110] Keep command declarations adjacent to the exhaustive dispatch so each flag can be traced to its handler. Implementations live in their own modules.
 use std::fs;
 use std::io::{self, IsTerminal, Write};
 use std::num::NonZeroUsize;

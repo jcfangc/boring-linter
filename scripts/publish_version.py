@@ -1,3 +1,4 @@
+# boring:reason[110] Pinning, draft recovery and publishing share a single release identity. Keep their ordering visible in one protocol.
 """Publish a GitHub Release once without overwriting published assets."""
 
 import argparse

@@ -71,3 +71,6 @@ pub use funcs_for_cargo_project::can_check_owner_modules;
 // Check the intent of individual control-flow decisions independently of layout.
 mod funcs_for_control_comments;
 pub use funcs_for_control_comments::check_control_comments;
+
+mod funcs_for_effective_lines;
+pub use funcs_for_effective_lines::review_effective_lines;
