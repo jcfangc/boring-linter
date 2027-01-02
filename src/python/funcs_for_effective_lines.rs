@@ -102,75 +102,9 @@ pub fn review_effective_lines<'a>(
 }
 
 #[cfg(test)]
-mod tests_for_record {
-    use super::*;
-    const OWNER: &str = "parser.py";
-    const DOC: &str = "('one' 'two')\n";
-    const BYTES: &str = "b'not docs'";
-    #[test]
-    fn an_initial_byte_string_does_not_document_a_module() {
-        let mut docs = Docs::default();
-        docs.record(&ast::Suite::parse(BYTES, OWNER).unwrap());
-        assert!(docs.spans.is_empty());
-        // boring:reason[51] The byte string candidate has to be inspected before its span can be rejected.
-    }
-    proptest::proptest! {
-        #[test]
-        fn doc_ranges_are_statement_ranges(indent in 0..20usize){
-            let text=format!("{}{DOC}","\n".repeat(indent));
-            let mut docs=Docs::default();
-            docs.record(&ast::Suite::parse(&text,OWNER).unwrap());
-            assert_eq!(docs.spans.get(&indent),Some(&(text.trim_end().len())));
-        }
-    }
-}
+mod tests_for_record;
 
 #[cfg(test)]
-mod tests_for_visit_stmt {
-    use super::*;
-    const FILE: &str = "nested.py";
-    const FIRST_STMT: usize = 0;
-    const EXAMPLE: &str =
-        "class C:\n    'docs'\n    async def f(self):\n        'docs'\n        'ordinary'\n";
-    #[test]
-    fn nested_owners_exclude_one_string_each() {
-        let mut docs = Docs::default();
-        docs.visit_stmt(ast::Suite::parse(EXAMPLE, FILE).unwrap().remove(FIRST_STMT));
-        assert_eq!(docs.spans.len(), 2);
-        // boring:reason[51] The nested owner completes the range set before counting both docs.
-    }
-    proptest::proptest! {
-        #[test]
-        fn arbitrary_initial_branch_strings_are_not_documentation(name in "[a-z]{1,8}"){
-            let mut docs=Docs::default();
-            docs.visit_stmt(ast::Suite::parse(&format!("if ready:\n    '{name}'"),FILE).unwrap().remove(FIRST_STMT));
-            assert!(docs.spans.is_empty());
-        // boring:reason[51] The byte string candidate has to be inspected before its span can be rejected.
-        }
-    }
-}
+mod tests_for_review_effective_lines;
 #[cfg(test)]
-mod tests_for_review_effective_lines {
-    use super::*;
-    const TEST: &str = "example.py";
-    const PASS: &str = "pass\n";
-    const DOC: &str = "def run():\n    (\"doc\"\n     \"string\")\n    pass\n";
-    #[test]
-    fn parenthesized_documentation_is_ignored() {
-        let text = format!("{DOC}{}", PASS.repeat(398));
-        assert!(
-            review_effective_lines(Path::new(TEST), &text)
-                .unwrap()
-                .is_empty()
-        );
-    }
-    proptest::proptest! {
-        #![proptest_config(proptest::test_runner::Config::with_cases(10))]
-        #[test]
-        fn blank_lines_and_pure_comments_do_not_change_the_count(n in 0..60usize){
-            let source=format!("{}{}","# note\n\n".repeat(n),PASS.repeat(401));
-            let findings=review_effective_lines(Path::new(TEST),&source).unwrap();
-            assert_eq!(findings[0].line,n*2+1);
-        }
-    }
-}
+mod tests_for_visit_stmt;

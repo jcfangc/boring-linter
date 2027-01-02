@@ -4,7 +4,7 @@
     "scope": {
       "kind": "repository"
     },
-    "fingerprint": "e201de92ebcc7b50b1a588c0317599b65d934e6e1cc830de6a3f77af2c5f31f8",
+    "fingerprint": "cd4c236b9e3309cfe7d42c6b3f9c6371c69b7cc5b79b4c7e491c0a4b6654e28b",
     "inputs": {
       "Cargo.toml + Cargo.lock": "22483ebc9d54e8d04c3b5d4ff672f72d20241ef23b28c44d11d34a269778643b",
       "definition": "1a124769a94a725f16550c97a9b1e25341f0c473da2f0c0babd0b446cb670c95",
@@ -14,7 +14,7 @@
       "src/funcs_for_review_workflow_cli/exemption_policy.rs": "49371282063af06129f559208abd1189ff178373ba77abca6b3983e8680a7f8b",
       "src/git_worktree.rs": "db9a2acd2195fa09136a0156e2df73982e4572e7019aaea5949438b2da1bcf10",
       "src/rules/scope.rs": "4b7e20c2fa0e9e2a3e02f0625a323ef71a8495cc6fa5b74d1c4f5fe1c7506c9f",
-      "src/rust.rs": "15aa2475ee9a37f3a6d4aacad42724c55ae966d8d1782f2bf842dc3265e4464d",
+      "src/rust.rs": "ee0f3b93a60a1a472388d5540ed8735c91ed6508e7329f07f35496c86a3bd6d7",
       "src/rust/funcs_for_cargo_project.rs": "d0450e260c4c6ee3af6779ffca2a03e5f8c79787ee903957327b1b7f6f350589"
     },
     "reason": "AGENTS.md assigns CLI scenarios to tests/ and private checks to tests_for_ modules. Rule 107 follows this in tests/check_rule_107.rs and src/check_reminders/tests_for_enabled.rs."
@@ -24,7 +24,7 @@
     "scope": {
       "kind": "repository"
     },
-    "fingerprint": "90a597f1b62395d6141ee0d4610b52fc6f83cd4cf2dd77b84d1313c93374fb7f",
+    "fingerprint": "b3c3393a61af017c9e393f92520a401e6fd3a57397a933e77a7d710dccca71ba",
     "inputs": {
       "Cargo.toml + Cargo.lock": "22483ebc9d54e8d04c3b5d4ff672f72d20241ef23b28c44d11d34a269778643b",
       "definition": "4fbf24ff2561b2804b92f301ab5e62ca0bb296bc990f5c91b10cdb018b85aeec",
@@ -34,7 +34,7 @@
       "src/funcs_for_review_workflow_cli/exemption_policy.rs": "49371282063af06129f559208abd1189ff178373ba77abca6b3983e8680a7f8b",
       "src/git_worktree.rs": "db9a2acd2195fa09136a0156e2df73982e4572e7019aaea5949438b2da1bcf10",
       "src/rules/scope.rs": "4b7e20c2fa0e9e2a3e02f0625a323ef71a8495cc6fa5b74d1c4f5fe1c7506c9f",
-      "src/rust.rs": "15aa2475ee9a37f3a6d4aacad42724c55ae966d8d1782f2bf842dc3265e4464d",
+      "src/rust.rs": "ee0f3b93a60a1a472388d5540ed8735c91ed6508e7329f07f35496c86a3bd6d7",
       "src/rust/funcs_for_cargo_project.rs": "d0450e260c4c6ee3af6779ffca2a03e5f8c79787ee903957327b1b7f6f350589"
     },
     "reason": "AGENTS.md requires proptest for boundary values and combinations. The guidance selection property in src/check_reminders/tests_for_finding.rs now includes 107 alongside the concrete CLI regression."
@@ -44,7 +44,7 @@
     "scope": {
       "kind": "repository"
     },
-    "fingerprint": "7906fda417c13095d131904915b1db95ca6b046808472b7991b8e26b7df901fc",
+    "fingerprint": "ea3e3ad6d506e2a22c83a6f46e7ff8bcea72bce7ad80b528519529bda778bd91",
     "inputs": {
       "Cargo.toml + Cargo.lock": "22483ebc9d54e8d04c3b5d4ff672f72d20241ef23b28c44d11d34a269778643b",
       "definition": "4223a6c49da449e435390e0cf148a9f6c5148626496c25e736759c3f7af49d76",
@@ -54,7 +54,7 @@
       "src/funcs_for_review_workflow_cli/exemption_policy.rs": "49371282063af06129f559208abd1189ff178373ba77abca6b3983e8680a7f8b",
       "src/git_worktree.rs": "db9a2acd2195fa09136a0156e2df73982e4572e7019aaea5949438b2da1bcf10",
       "src/rules/scope.rs": "4b7e20c2fa0e9e2a3e02f0625a323ef71a8495cc6fa5b74d1c4f5fe1c7506c9f",
-      "src/rust.rs": "15aa2475ee9a37f3a6d4aacad42724c55ae966d8d1782f2bf842dc3265e4464d",
+      "src/rust.rs": "ee0f3b93a60a1a472388d5540ed8735c91ed6508e7329f07f35496c86a3bd6d7",
       "src/rust/funcs_for_cargo_project.rs": "d0450e260c4c6ee3af6779ffca2a03e5f8c79787ee903957327b1b7f6f350589"
     },
     "reason": "AGENTS.md prioritizes lazy iteration, bounded materialization and reuse. check_reminders::enabled filters a fixed array of eleven candidates and collects only selected numbers."

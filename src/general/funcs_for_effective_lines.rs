@@ -76,74 +76,8 @@ impl Counter {
 }
 
 #[cfg(test)]
-mod tests_for_header {
-    use super::*;
-    const REASON: &str = "// boring:reason[110] The protocol table must preserve field ordering.";
-    const TEXT: &str = "x";
-    const START: usize = 0;
-    #[test]
-    fn late_approvals_do_not_hide_prior_code() {
-        let mut counter = Counter::default();
-        counter.code(TEXT, START, TEXT.len());
-        counter.header(REASON);
-        assert!(!counter.approved);
-        // boring:reason[51] The final header attempt verifies that scanning code closed the reason window.
-    }
-    proptest::proptest! {
-        #[test]
-        fn only_the_length_reason_applies(number in 1u16..200) {
-            let mut counter=Counter::default();
-            counter.header(&format!("# boring:reason[{number}] One owner."));
-            assert_eq!(counter.approved,number==110);
-        }
-    }
-}
+mod tests_for_code;
 #[cfg(test)]
-mod tests_for_code {
-    use super::*;
-    const START: usize = 0;
-    const FIRST_END: usize = 1;
-    const SECOND: usize = 2;
-    const TEXT: &str = "a b\n\n\tc\nd";
-    #[test]
-    fn multiline_fragments_do_not_double_count_the_opening_line() {
-        let mut counter = Counter::default();
-        counter.code(TEXT, START, FIRST_END);
-        counter.code(TEXT, SECOND, TEXT.len());
-        assert_eq!(counter.total, 3);
-        // boring:reason[51] Both partial spans are necessary to observe accidental double counting.
-    }
-    proptest::proptest! {
-        #[test]
-        fn splitting_ascii_spans_preserves_the_line_count(source in "[ab \\n\\t]{0,90}"){
-            let mut counter=Counter::default();
-            for byte in 0..source.len() {
-                counter.code(&source,byte,byte+1);
-            }
-            assert_eq!(counter.total,source.lines().filter(|s|!s.trim().is_empty()).count());
-        }
-    }
-}
+mod tests_for_header;
 #[cfg(test)]
-mod tests_for_report {
-    use super::*;
-    const FILE: &str = "table.rs";
-    #[test]
-    fn approved_source_has_no_warning_even_above_upper_boundary() {
-        let counter = Counter {
-            approved: true,
-            total: FILE_SPLIT_LIMIT + ONE_LINE,
-            ..Default::default()
-        };
-        assert!(counter.report(Path::new(FILE), FILE).is_empty());
-    }
-    proptest::proptest! {
-        #[test]
-        fn the_upper_tier_always_replaces_the_lower_tier(total in 0usize..900) {
-            let counter=Counter{total,..Default::default()};
-            let rows=counter.report(Path::new(FILE),FILE);
-            assert_eq!(rows.len(),usize::from(total>FILE_REVIEW_LIMIT));
-            assert_eq!(rows.first().is_some_and(|r|r.remedy==FILE_SPLIT_ACTION),total>FILE_SPLIT_LIMIT);
-        }
-    }
-}
+mod tests_for_report;

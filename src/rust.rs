@@ -19,7 +19,9 @@ mod funcs_for_module_paths;
 pub use funcs_for_module_paths::{MODULE_PATH_REQUIREMENT, MODULE_PATH_RULE, check_module_paths};
 
 mod funcs_for_layout;
-pub use funcs_for_layout::{check_type_layout, is_type_owner};
+pub use funcs_for_layout::{
+    check_owner_layout, check_test_modules, check_type_layout, is_type_owner,
+};
 
 mod funcs_for_nesting;
 pub use funcs_for_nesting::check_nesting;

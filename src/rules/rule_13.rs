@@ -4,7 +4,7 @@ pub(super) const RULE: super::Rule = rule! {
     number: 13,
     code: "RUST_TEST_MODULE",
     title: "Rust test module",
-    requirements: "Report visible inline unit test modules in an owner source.",
+    requirements: "Report visible inline test modules guarded by #[cfg(test)] in every Rust source. Place each tests_for_<function> body in its own child file and leave a module declaration in its parent.",
     policy: SourceScoped,
     sources: [
         "src/source_selection.rs",
@@ -16,10 +16,10 @@ pub(super) const RULE: super::Rule = rule! {
         "src/rust/funcs_for_layout.rs",
     ],
     source_check: source_check! {
-        group: "layout",
-        applicability: Owner,
+        group: "test_modules",
+        applicability: Rust,
         by_default: true,
-        rust: Some(boring_linter::rust::check_type_layout),
+        rust: Some(boring_linter::rust::check_test_modules),
         python: None,
     },
 };

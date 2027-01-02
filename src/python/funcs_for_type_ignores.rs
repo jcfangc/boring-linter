@@ -86,42 +86,7 @@ fn directive(comment: &str) -> Option<&'static str> {
 }
 
 #[cfg(test)]
-mod tests_for_directive {
-    use super::*;
-    const NOTE: &str = "# noqa: ANN401 # pyright: ignore[reportAny]";
-    const PROSE: &str = "# explain type: ignore";
-    const UNRELATED: &str = "# type: ignoreSomething";
-    #[test]
-    fn a_secondary_tool_has_its_own_section() {
-        assert_eq!(directive(NOTE), Some(PYRIGHT_DIRECTIVE));
-        assert_eq!(directive(PROSE), None);
-        assert_eq!(directive(UNRELATED), None);
-    }
-    proptest::proptest! {
-        #[test]
-        fn bracketed_codes_preserve_the_checker(tool in "type|pyright", codes in "[a-zA-Z0-9_-]{1,16}",pad in "[ \\t]{0,9}") {
-            let text=format!("#{pad}{tool}:{pad}ignore[{codes}]");
-            assert_eq!(directive(&text).unwrap(),format!("{tool}: ignore"));
-        }
-    }
-}
+mod tests_for_directive;
 
 #[cfg(test)]
-mod tests_for_review_type_ignores {
-    use super::*;
-    const INPUT: &str = "app.py";
-    const CODE: &str =
-        "\u{feff}# type: ignore\r\nx = 1  # pyright: ignore[reportUnknownMemberType]";
-    #[test]
-    fn bom_and_crlf_keep_physical_sites() {
-        let findings = review_type_ignores(Path::new(INPUT), CODE).unwrap();
-        assert!(findings.iter().map(|row| row.line).eq([1, 2]));
-    }
-    proptest::proptest! {
-        #[test]
-        fn quoted_markers_are_never_comments(prefix in "[a-z]{0,32}",tool in "type|pyright") {
-            let source=format!("x = '{prefix}# {tool}: ignore[code]'");
-            assert!(review_type_ignores(Path::new(INPUT),&source).unwrap().is_empty());
-        }
-    }
-}
+mod tests_for_review_type_ignores;

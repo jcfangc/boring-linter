@@ -19,7 +19,7 @@ pub(super) const RULE: super::Rule = rule! {
         group: "layout",
         applicability: Owner,
         by_default: true,
-        rust: Some(boring_linter::rust::check_type_layout),
+        rust: Some(boring_linter::rust::check_owner_layout),
         python: None,
     },
 };

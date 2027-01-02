@@ -164,7 +164,7 @@ enum Command {
         #[arg(long, value_enum, default_value = "human")]
         format: Format,
     },
-    /// Check owner types and modules declared by Rust type_*.rs files.
+    /// Check Rust test module placement and type_*.rs ownership.
     CheckRustLayout {
         files: Vec<PathBuf>,
         #[arg(long, value_enum, default_value = "human")]
