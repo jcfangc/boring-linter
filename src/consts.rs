@@ -158,3 +158,6 @@ pub(crate) const FILE_SPLIT_LIMIT: usize = 500;
 pub(crate) const ONE_LINE: usize = 1;
 pub(crate) const FILE_SPLIT_ACTION: &str = "Consider splitting the file by responsibility. Explain why keeping it together helps in its header with boring:reason[110].";
 pub(crate) const PYRIGHT_DIRECTIVE: &str = "pyright: ignore";
+
+// The module owner and its physical header consume the same opt-in field.
+pub(crate) const MODULE_THEME: &str = "theme:";

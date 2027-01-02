@@ -226,3 +226,81 @@ fn streaming_policy_is_independent_of_materialization_review() {
         "review"
     );
 }
+
+const HEADER_LAYOUT: &str = "theme-before-length";
+const THEME_FILE: &str = "funcs_for_protocol.rs";
+const BOTH_RULES: &str = "27,110";
+const SOURCE_RULE: &str = "110";
+const REVIEWED_LINES: usize = 400;
+const ENTRY: &str = "const _: u16 = OPEN;\n";
+const OPEN_CODE: &str = "pub const OPEN: u16 = 1;\n";
+const HEADER_REASON: &str =
+    "// boring:reason[110] Keeping the table in wire order makes version comparisons auditable.\n";
+const DESCRIPTION: &str = "//! Declare message codes in the order used by the protocol.\n";
+const ALL_PROJECT_FILES: &[&str] = &["."];
+const EMPTY_TEXT: &str = "";
+const ONE_DIAGNOSTIC: usize = 1;
+const ONLY_ROW: usize = 0;
+const LENGTH_CODE: &str = "LENGTH";
+
+#[test]
+#[ignore = "requires the rust-analyzer toolchain component"]
+fn theme_docs_and_file_approval_coexist_above_the_review_boundary() {
+    let project = Fixture::from_project(HEADER_LAYOUT);
+    let header = project.read(THEME_FILE);
+    let long = format!("{header}{}", ENTRY.repeat(REVIEWED_LINES));
+    project.revise(THEME_FILE, &long);
+    project.stage(ALL_PROJECT_FILES);
+    assert!(
+        project
+            .check_json(&[cli::RULE_FLAG, BOTH_RULES], cli::SUCCESS)
+            .is_empty()
+    );
+    // A reason is an ordinary comment and cannot supply the missing theme explanation.
+    project.revise(THEME_FILE, long.replace(DESCRIPTION, EMPTY_TEXT));
+    let missing = project.check_json(&[cli::RULE_FLAG, BOTH_RULES], cli::FINDINGS);
+    assert_eq!(missing.len(), ONE_DIAGNOSTIC, "{missing:?}");
+    assert_eq!(missing[ONLY_ROW][cli::RULE_KEY], RUST_OWNER_MODULE);
+
+    // Keep the valid theme intact and remove only the file-level approval.
+    project.revise(THEME_FILE, long.replace(HEADER_REASON, EMPTY_TEXT));
+    let rows = project.check_json(&[cli::RULE_FLAG, SOURCE_RULE], cli::FINDINGS);
+    assert_eq!(rows.len(), ONE_DIAGNOSTIC);
+    assert_eq!(rows[ONLY_ROW][cli::RULE_KEY], LENGTH_CODE);
+}
+
+const THEME_LINE: &str = "//! theme: protocol\n";
+const OUT_OF_ORDER: &str = "// boring:reason[110] Keeping the table in wire order makes version comparisons auditable.\n//! theme: protocol\n//! Declare message codes in the order used by the protocol.\n";
+const COMMAND_FILE: &str = "lib.rs";
+const FREE_LAYOUT: &str = "// boring:reason[110] Preserve a single code table.\n//! Keep the API declarations adjacent.\npub mod funcs_for_protocol;\n";
+const SOURCE_ONLY: &str = "27";
+const FIRST_HEADER_LINE: u64 = 1;
+const EXPECT_LAYOUT: &str = "//! theme:";
+#[test]
+#[ignore = "requires the rust-analyzer toolchain component"]
+fn only_declared_themes_enable_the_ordered_header_contract() {
+    let project = Fixture::from_project(HEADER_LAYOUT);
+    // An ordinary crate with a length reason before its docs makes no theme declaration.
+    project.revise(COMMAND_FILE, FREE_LAYOUT);
+    project.revise(THEME_FILE, format!("{OUT_OF_ORDER}{OPEN_CODE}"));
+    project.stage(ALL_PROJECT_FILES);
+    let rows = project.check_json(&[cli::RULE_FLAG, SOURCE_ONLY], cli::FINDINGS);
+    assert_eq!(rows.len(), ONE_DIAGNOSTIC, "{rows:?}");
+    let finding = &rows[ONLY_ROW];
+    assert_eq!(finding[cli::PATH_KEY], THEME_FILE);
+    assert_eq!(finding[cli::LINE_KEY], FIRST_HEADER_LINE);
+    assert_eq!(finding[cli::RULE_KEY], RUST_OWNER_MODULE);
+    assert!(
+        finding[cli::CAUSE_KEY]
+            .as_str()
+            .unwrap()
+            .contains(EXPECT_LAYOUT)
+    );
+    // A themed file does not need a length approval unless it crosses the threshold.
+    project.revise(THEME_FILE, format!("{THEME_LINE}{DESCRIPTION}{OPEN_CODE}"));
+    assert!(
+        project
+            .check_json(&[cli::RULE_FLAG, BOTH_RULES], cli::SUCCESS)
+            .is_empty()
+    );
+}

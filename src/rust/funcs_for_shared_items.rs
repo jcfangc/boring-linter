@@ -1,7 +1,7 @@
-// boring:reason[110] Imports, aliases and reexports all affect the same item identity before counting cross-module uses.
 //! theme: shared_items
 //! Count distinct users of constants and error types and check their shared owner.
 
+// boring:reason[110] Imports, aliases and reexports all affect the same item identity before counting cross-module uses.
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 use std::io;
 use std::path::Path;
