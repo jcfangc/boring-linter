@@ -23,6 +23,8 @@ jobs:
       - name: Verify checkout and run regressions
         env:
           RUSTUP_TOOLCHAIN: '1.92'
+          REVIEW_BASE: ${{ github.event.pull_request.base.sha }}
+          REVIEW_HEAD: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/main.py ci --prepare
 
   pin-version:
