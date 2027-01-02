@@ -103,3 +103,51 @@ fn inline_native_unit_tests_require_an_owner_relative_file() {
     assert_eq!(findings[0]["rule"], "RUST_TEST_MODULE");
     assert_eq!(findings[0]["line"], 2);
 }
+
+const ORDINARY: &str = "detect-inline-tests-outside-type-files";
+const RUFF_SOURCE: &str = "src/funcs_for_ruff.rs";
+const UNIT_MODULE: &str = "RUST_TEST_MODULE";
+const TEST_ID: &str = "13";
+const OWNER_IDS: &str = "12,14";
+const INLINES: usize = 3;
+const LINES: [u64; INLINES] = [2, 7, 17];
+const EXTERNAL: &str = "#[cfg(test)] mod tests_for_run_ruff_input;";
+const CLEAN: i32 = 0;
+
+#[test]
+fn ordinary_rust_modules_must_store_unit_tests_in_child_files() {
+    let project = Fixture::from_project(ORDINARY);
+    let args = &[cli::RULE_FLAG, TEST_ID, RUFF_SOURCE];
+    let rows = project.check_json(args, cli::FINDINGS);
+    assert_eq!(rows.len(), INLINES);
+    // Only real inline test modules contribute findings, in declaration order.
+    assert!(
+        rows.iter()
+            .map(|row| row[cli::LINE_KEY].as_u64().unwrap())
+            .eq(LINES)
+    );
+    // Check the source and diagnostic independently of the declaration order.
+    for row in &rows {
+        // The diagnostic belongs to the module name, including nested test modules.
+        assert_eq!(row[cli::RULE_KEY], UNIT_MODULE);
+        assert_eq!(row[cli::PATH_KEY], RUFF_SOURCE);
+    }
+    let layout = project.run(cli::CHECK_RUST_LAYOUT, cli::JSON_OUTPUT);
+    assert_eq!(layout.status.code(), Some(cli::FINDINGS));
+    assert_eq!(
+        serde_json::from_slice::<Vec<Value>>(&layout.stdout).unwrap(),
+        rows
+    );
+    assert!(
+        project
+            .check_json(&[cli::RULE_FLAG, OWNER_IDS, RUFF_SOURCE], CLEAN)
+            .is_empty()
+    );
+    project.stage(&[RUFF_SOURCE]);
+    project.revise(RUFF_SOURCE, EXTERNAL);
+    assert_eq!(
+        project.check_json(&[cli::RULE_FLAG, TEST_ID, cli::STAGED_FLAG], cli::FINDINGS),
+        rows
+    );
+    assert!(project.check_json(args, CLEAN).is_empty());
+}
