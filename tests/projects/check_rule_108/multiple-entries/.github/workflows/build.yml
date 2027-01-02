@@ -17,3 +17,7 @@ jobs:
   sequential:
     steps:
       - run: python main.py;python main.py
+  conditional:
+    steps:
+      - run: |
+          if test -n "$CI"; then python3 main.py lint; else python3 main.py test; fi

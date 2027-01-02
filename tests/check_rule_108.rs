@@ -8,8 +8,14 @@ const RULE: &[&str] = &[cli::RULE_FLAG, "108"];
 const WORKFLOW: &str = ".github/workflows/build.yml";
 const COMMIT: &str = ".githooks/pre-commit";
 const PUSH: &str = ".githooks/pre-push";
-const JOBS: &[&str] = &["duplicate", "composed", "chained", "sequential"];
-const EXPECTED: usize = 6;
+const JOBS: &[&str] = &[
+    "duplicate",
+    "composed",
+    "chained",
+    "sequential",
+    "conditional",
+];
+const EXPECTED: usize = 7;
 #[test]
 fn duplicate_calls_survive_deduplication_for_script_reuse() {
     let project = Fixture::from_project(MANY);

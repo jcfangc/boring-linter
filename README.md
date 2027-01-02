@@ -720,7 +720,7 @@ PascalCase 类型定义，转成 snake_case 后与文件名后缀一致。例如
 
 例如，同一个 job 先运行 `python3 scripts/main.py lint` 再运行 `python3 scripts/main.py test` 会触发 108。可以改成一次 `python3 scripts/main.py ci`，在 Python 工作流中组合两项检查。参见[正反例](tests/projects/check_rule_108)。
 
-只统计可静态解析到 Git 跟踪文件的 Python、sh、bash 和直接路径调用，支持同一行用分号、管道或 && 串联。动态路径、含 cd 等目录切换的命令块及显式指定的其他 shell 不在保证范围内。零次可解析调用不会触发 108。本仓另有[结构回归](tests/check_rule_108.rs)核对每个入口。
+只统计可静态解析到 Git 跟踪文件的 Python、sh、bash 和直接路径调用，支持同一行用分号、管道或 && 串联，也统计分支中静态可见的调用点（包括互斥分支）。动态路径、含 cd 等目录切换的命令块及显式指定的其他 shell 不在保证范围内。零次可解析调用不会触发 108。本仓另有[结构回归](tests/check_rule_108.rs)核对每个入口。
 
 ### Python 工程脚本
 

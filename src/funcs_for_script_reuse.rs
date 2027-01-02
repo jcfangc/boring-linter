@@ -318,6 +318,7 @@ const QUOTE: char = '\'';
 const DOUBLE: char = '"';
 const ESCAPE: char = '\\';
 const COMMENT: char = '#';
+const BRANCH_WORDS: &[&str] = &["if", "elif", "then", "else", "while", "until", "do"];
 const SEPARATORS: [char; 3] = [';', '&', '|'];
 
 fn commands(line: &str) -> impl Iterator<Item = &str> {
@@ -359,6 +360,16 @@ fn commands(line: &str) -> impl Iterator<Item = &str> {
         boundary = ch.is_whitespace() || separator;
         quoted = matches!(ch, QUOTE | DOUBLE).then_some(ch);
         separator
+    })
+    .map(|segment| {
+        // A literal control word introduces another command, including directory changes.
+        let trimmed = segment.trim_start();
+        trimmed
+            .split_whitespace()
+            .next()
+            .filter(|keyword| BRANCH_WORDS.contains(keyword))
+            .and_then(|keyword| trimmed.strip_prefix(keyword))
+            .unwrap_or(trimmed)
     })
     // boring:reason[51] The lazy splitter carries its lexical state until the end of this line.
 }
