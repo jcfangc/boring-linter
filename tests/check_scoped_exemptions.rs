@@ -178,17 +178,23 @@ fn scoped_exemptions_choose_the_most_specific_match() {
 #[test]
 fn fingerprints_bind_scope_and_repository_rules_reject_file_exemptions() {
     let fixture = Fixture::from_project(CASE_FINGERPRINT_INVALIDATES_BROADENED_EXEMPTION);
-    let catalog = fixture.run(
-        cli::LIST_RULES,
-        &[cli::FILE_FLAG, A_RS, cli::FORMAT_FLAG, cli::JSON],
+    let invalid = fixture.run(
+        cli::EXEMPT,
+        &[
+            cli::EXPLAIN,
+            RULE_1,
+            cli::FILE_FLAG,
+            A_RS,
+            cli::FORMAT_FLAG,
+            cli::JSON,
+        ],
     );
-    let rules: Vec<Value> = serde_json::from_slice(&catalog.stdout).unwrap();
-    assert!(!rules.iter().any(|rule| rule["number"] == 1));
-    let rule = rules
-        .iter()
-        .find(|rule| rule[cli::NUMBER_KEY] == cli::NESTING_NUMBER)
-        .unwrap();
-    let fingerprint = rule[cli::FINGERPRINT_KEY].as_str().unwrap();
+    assert!(invalid.status.success(), "{invalid:?}");
+    let row: Value = serde_json::from_slice(&invalid.stdout).unwrap();
+    assert_eq!(row[cli::CAN_EXEMPT], false);
+    assert!(row[cli::FINGERPRINT_KEY].is_null());
+    let digest = fixture.fingerprint(cli::NESTING_NUMBER, &[cli::FILE_FLAG, A_RS]);
+    let fingerprint = digest.as_str();
     const INVALID: &[&[&str]] = &[
         &["1", "--file", "a.rs", "--reason", "Reviewer"],
         &["6", "--file", "../a.rs", "--reason", "Outside scope"],
@@ -443,4 +449,136 @@ fn staged_lock_distinguishes_intent_to_add_from_an_empty_blob() {
     assert_eq!(findings.len(), 1);
     assert_eq!(findings[0]["severity"], "exempt");
     assert_eq!(findings[0]["exemption_reason"], reason);
+}
+
+const LOCK_REASON: &str = "reason";
+
+const CLI_ERROR: i32 = 2;
+
+#[test]
+fn the_catalog_has_no_location_or_pins_and_scoped_queries_do_not_write() {
+    let project = Fixture::from_project(CASE_FINGERPRINT_INVALIDATES_BROADENED_EXEMPTION);
+    // Removed catalog selectors and accidental writes on read commands fail during parsing.
+    for args in [
+        &[cli::FILE_FLAG, A_RS][..],
+        &[cli::REPOSITORY_FLAG],
+        &[cli::DIRECTORY_FLAG, SRC_RS],
+    ] {
+        // All three scope selectors now belong to exempt.
+        assert_eq!(
+            project.run(cli::LIST_RULES, args).status.code(),
+            Some(CLI_ERROR)
+        );
+    }
+    let old = project.run(
+        cli::EXEMPT,
+        &[
+            cli::LIST_EXEMPTIONS,
+            cli::FILE_FLAG,
+            A_RS,
+            cli::REASON_FLAG,
+            REPOSITORY_EXCEPTION,
+        ],
+    );
+    assert_eq!(old.status.code(), Some(CLI_ERROR));
+    let catalog = project.run(cli::LIST_RULES, cli::JSON_OUTPUT);
+    let all: Vec<Value> = serde_json::from_slice(&catalog.stdout).unwrap();
+    assert!(
+        all.iter()
+            .all(|row| row.get(cli::FINGERPRINT_KEY).is_none())
+    );
+    let result = project.run(
+        cli::EXEMPT,
+        &[
+            cli::LIST_EXEMPTIONS,
+            cli::FILE_FLAG,
+            A_RS,
+            cli::FORMAT_FLAG,
+            cli::JSON,
+        ],
+    );
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(result.stdout, b"[]\n");
+    let info = project.run(
+        cli::EXEMPT,
+        &[
+            cli::EXPLAIN,
+            RULE_6,
+            cli::FILE_FLAG,
+            A_RS,
+            cli::FORMAT_FLAG,
+            cli::JSON,
+        ],
+    );
+    assert!(info.status.success(), "{info:?}");
+    let row: Value = serde_json::from_slice(&info.stdout).unwrap();
+    assert!(row[cli::FINGERPRINT_KEY].is_string());
+    assert!(row[cli::EFFECTIVE].is_null());
+    assert!(!project.path().join(cli::LOCK_FILE).exists());
+}
+
+#[test]
+fn list_and_explain_report_the_same_winning_scope_as_check() {
+    let project =
+        Fixture::from_project(CASE_SCOPED_EXEMPTIONS_PRIORITIZE_FILE_AND_NEAREST_DIRECTORY);
+    assert!(
+        project
+            .run(
+                cli::EXEMPT,
+                &[
+                    RULE_6,
+                    cli::REPOSITORY_FLAG,
+                    cli::REASON_FLAG,
+                    REPOSITORY_EXCEPTION
+                ]
+            )
+            .status
+            .success()
+    );
+    assert!(
+        project
+            .run(
+                cli::EXEMPT,
+                &[
+                    RULE_6,
+                    cli::DIRECTORY_FLAG,
+                    "src",
+                    cli::REASON_FLAG,
+                    IMPORTED_SOURCE
+                ]
+            )
+            .status
+            .success()
+    );
+    let same = project.read(cli::LOCK_FILE);
+    let list = project.run(
+        cli::EXEMPT,
+        &[
+            cli::LIST_EXEMPTIONS,
+            cli::FILE_FLAG,
+            SRC_FILE_RS,
+            cli::FORMAT_FLAG,
+            cli::JSON,
+        ],
+    );
+    assert!(list.status.success(), "{list:?}");
+    let rows: Vec<Value> = serde_json::from_slice(&list.stdout).unwrap();
+    assert_eq!(rows.len(), 1);
+    let info = project.run(
+        cli::EXEMPT,
+        &[
+            cli::EXPLAIN,
+            RULE_6,
+            cli::FILE_FLAG,
+            SRC_FILE_RS,
+            cli::FORMAT_FLAG,
+            cli::JSON,
+        ],
+    );
+    assert!(info.status.success(), "{info:?}");
+    let row: Value = serde_json::from_slice(&info.stdout).unwrap();
+    assert_eq!(row[cli::EFFECTIVE], rows[0]);
+    assert_eq!(row[cli::EFFECTIVE][LOCK_REASON], IMPORTED_SOURCE);
+    assert_ne!(rows[0][cli::FINGERPRINT_KEY], row[cli::FINGERPRINT_KEY]);
+    assert_eq!(same, project.read(cli::LOCK_FILE));
 }

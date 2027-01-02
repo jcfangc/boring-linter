@@ -36,7 +36,8 @@ Windows x64 使用 PowerShell 7.3+，在本仓根目录运行 `pwsh -File script
 
 ```sh
 boring rules
-boring rules --file src/main.rs
+boring exempt list --file src/main.rs
+boring exempt explain 110 --file src/main.rs
 boring check --rule 110 src/main.rs
 ```
 

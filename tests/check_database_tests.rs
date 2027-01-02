@@ -893,34 +893,32 @@ fn database_test_rules_require_file_scope_and_reject_old_locks() {
 }
 
 #[test]
-fn catalog_only_offers_database_test_fingerprints_for_files() {
+fn database_explanations_require_concrete_test_evidence_at_an_exact_file() {
     let project = Fixture::from_project(CONDITIONAL);
-    let catalog = |args: &[&str]| {
-        // Run the public catalog command with and without a concrete file scope.
-        let output = project.run(cli::LIST_RULES, &[args, cli::JSON_OUTPUT].concat());
-        assert!(output.status.success(), "{output:?}");
-        let rules: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
-        // boring:reason[24] Retain the three database test entries for repeated policy and fingerprint comparisons.
-        rules
-            .into_iter()
-            .filter(|r| matches!(r["number"].as_u64(), Some(61..=63)))
-            .collect::<Vec<_>>()
-    };
-    assert!(catalog(&["--repository"]).is_empty());
-    assert!(catalog(&["--directory", "migrations"]).is_empty());
-    let all = catalog(&[]);
-    assert_eq!(all.len(), 3);
-    assert!(
-        all.iter()
-            .all(|r| r["policy"] == "file_only" && r["fingerprint"].is_null())
-    );
-    let files = catalog(&[cli::FILE_FLAG, INITIAL]);
-    assert_eq!(files.len(), 3);
-    let migration = files
-        .iter()
-        .find(|row| row[cli::NUMBER_KEY] == MIGRATION_TEST_RULE)
-        .unwrap();
-    let fingerprint = migration[cli::FINGERPRINT_KEY].as_str().unwrap();
+    const MIGRATION_DIRECTORY: &str = "migrations";
+    const DATABASE_TESTS: &[&str] = &[RULE_61, RULE_62, RULE_63];
+    const NOT_A_TEST: &str = "unrelated.rs";
+    // Even a file-only rule needs coverage evidence for the exact migration path.
+    for number in DATABASE_TESTS {
+        // A repository selector and a random source file both lack an authorized target.
+        for args in [
+            &[cli::REPOSITORY_FLAG][..],
+            &[cli::DIRECTORY_FLAG, MIGRATION_DIRECTORY],
+            &[cli::FILE_FLAG, NOT_A_TEST],
+        ] {
+            // Inspecting the policy has no write side effects.
+            let row = project.run(
+                cli::EXEMPT,
+                &[&[cli::EXPLAIN, *number], args, cli::JSON_OUTPUT].concat(),
+            );
+            assert!(row.status.success(), "{row:?}");
+            let value: Value = serde_json::from_slice(&row.stdout).unwrap();
+            assert_eq!(value[cli::CAN_EXEMPT], false);
+            assert!(value[cli::FINGERPRINT_KEY].is_null());
+        }
+    }
+    let pin = project.fingerprint(MIGRATION_TEST_RULE, &[cli::FILE_FLAG, INITIAL]);
+    let fingerprint = pin.as_str();
     let result = project.run(
         cli::EXEMPT,
         &[

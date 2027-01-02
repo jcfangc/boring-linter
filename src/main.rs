@@ -45,7 +45,8 @@ mod runner_check;
 mod rust_selection;
 mod source_selection;
 use funcs_for_review_workflow_cli::{
-    ExemptArgs, ListRulesArgs, ReviewWorkflowArgs, list_rules, run_exempt, run_review_workflow,
+    ExemptionCommand, ListRulesArgs, ReviewWorkflowArgs, list_rules, run_exemption,
+    run_review_workflow,
 };
 mod funcs_for_intent_comments_cli;
 use funcs_for_intent_comments_cli::run_intent_comments;
@@ -211,10 +212,10 @@ enum Command {
     CheckReviewWorkflow(ReviewWorkflowArgs),
     /// Print a strict Ruff configuration for review.
     RuffConfig,
-    /// List rule numbers, requirements and fingerprints.
+    /// List rule numbers, requirements and exemption policies.
     Rules(ListRulesArgs),
-    /// Record a reason accepting a rule at a selected scope.
-    Exempt(ExemptArgs),
+    /// List active exemptions, explain a decision or record NUMBER with --reason.
+    Exempt(ExemptionCommand),
     /// Check Rust, Python, SQL and database test layout in the current Git worktree.
     Check {
         files: Vec<PathBuf>,
@@ -493,7 +494,7 @@ fn run(command: Command) -> io::Result<bool> {
         // Listing rules does not run checks.
         Command::Rules(args) => list_rules(args),
         // Explicit approval is the only dispatch that renews a lock record.
-        Command::Exempt(args) => run_exempt(args),
+        Command::Exempt(args) => run_exemption(args),
         // Keep the original Rust types command aligned with the built-in rule.
         Command::CheckRustTypes { files, format } => {
             // Run the same native probe as the unified check.

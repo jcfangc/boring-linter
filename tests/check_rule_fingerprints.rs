@@ -6,7 +6,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use cli::{Fixture, command};
+use cli::Fixture;
 use serde_json::Value;
 
 mod fingerprints {
@@ -394,6 +394,9 @@ struct ScopeDigest {
     kind: &'static str,
     path: &'static str,
 }
+const POLICY_KEY: &str = "policy";
+const SOURCE_POLICY: &str = "source_scoped";
+const REPO_POLICY: &str = "repository_only";
 const SCOPES: [ScopeDigest; 3] = [
     ScopeDigest {
         args: &[cli::REPOSITORY_FLAG],
@@ -415,23 +418,26 @@ const SCOPES: [ScopeDigest; 3] = [
 #[test]
 fn compiled_catalog_and_runtime_scope_use_the_same_digest() {
     let digests = baseline();
-    // Compare the wire representation against the digest for each scope kind.
-    for ScopeDigest { args, kind, path } in SCOPES {
-        // Read the compiled catalog through the public command for this scope.
-        let output = command()
-            .args([cli::LIST_RULES, cli::FORMAT_FLAG, cli::JSON])
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        let rules: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
-        assert!(!rules.is_empty());
-        // Every listed rule must agree with the independently computed digest.
-        for rule in rules {
-            // Resolve by rule number to avoid assuming a particular catalog order.
-            let number = rule[cli::NUMBER_KEY].as_u64().unwrap() as u16;
+    let project = Fixture::empty(CASE_PREVIOUS_FINGERPRINT_NEEDS_RECONFIRMATION);
+    let output = project.run(cli::LIST_RULES, cli::JSON_OUTPUT);
+    let rows: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(rows.len(), digests.len());
+    // The empty project has no database test evidence for file-only approvals.
+    for row in rows {
+        // Convert the JSON ordinal only after the catalog has been decoded.
+        let number = u16::try_from(row[cli::NUMBER_KEY].as_u64().unwrap()).unwrap();
+        // A repository reminder only admits the repository entry of the scope matrix.
+        let available = SCOPES.into_iter().filter(|scope| {
+            // Source policies accept all three scopes while reminders stay at the root.
+            row[POLICY_KEY] == SOURCE_POLICY
+                || (scope.kind == REPOSITORY && row[POLICY_KEY] == REPO_POLICY)
+        });
+        // Exercise each independently computed digest in every supported scope.
+        for ScopeDigest { args, kind, path } in available {
+            // Compare the compiled defaults with the runtime pin at this exact path.
+            let pin = project.fingerprint(number, args);
             assert_eq!(
-                rule["fingerprint"],
+                pin,
                 fingerprints::scoped_digest(&digests[&number], kind, path)
             );
         }
