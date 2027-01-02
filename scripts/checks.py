@@ -60,6 +60,8 @@ SCRIPTS: Final = [
     "scripts/test_workflows.py",
     "scripts/check.py",
     "scripts/gate.py",
+    "scripts/review.py",
+    "scripts/test_review.py",
     "scripts/test_gate.py",
     "tests/cli/test_support_for_analyzer.py",
     NATIVE_POLICY,

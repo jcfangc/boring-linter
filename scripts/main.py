@@ -6,7 +6,13 @@ import sys
 from typing import Final
 
 import publish_version
+import review
 import workflows
+from pathlib import Path
+
+COMMIT_MSG: Final = "commit-msg"
+MESSAGE_PATH: Final = "message_path"
+OPTIONAL: Final = "?"
 
 NATIVE: Final = "native"
 TASK: Final = "task"
@@ -22,6 +28,7 @@ ENTRY: Final = "__main__"
 # boring:reason[24] argparse needs the fixed names of available workflows to validate user input.
 TASKS: Final = [
     NATIVE,
+    COMMIT_MSG,
     PRE_COMMIT,
     PRE_PUSH,
     CHECK,
@@ -35,13 +42,26 @@ def main() -> None:
     parser: argparse.ArgumentParser = argparse.ArgumentParser()
     parser.add_argument(TASK, choices=TASKS)
     parser.add_argument(PREPARE, action=STORE_TRUE, help=SETUP_HELP)
+    parser.add_argument(MESSAGE_PATH, nargs=OPTIONAL, type=Path)
     args: argparse.Namespace = parser.parse_args()
     # A hook must never implicitly install tools.
     if args.prepare and args.task != CI and args.task != publish_version.RELEASE:
         # Fail before dispatching a partially configured task.
         parser.error(INVALID)
     # Dispatch directly to one workflow, preserving Git's standard input.
-    if args.task == PRE_COMMIT:
+    if args.task == COMMIT_MSG:
+        # Git passes the original message path, including spaces.
+        if args.message_path is None:
+            # Missing hook input cannot supply a decision.
+            parser.error(MESSAGE_PATH)
+        review.commit(args.message_path)
+    # Reject stray arguments on workflows that previously took none.
+    # Reject arguments outside the message hook.
+    elif args.message_path is not None:
+        # Reject the unexpected path before dispatch.
+        parser.error(MESSAGE_PATH)
+    # Validate the Git index before the message hook.
+    elif args.task == PRE_COMMIT:
         # Validate the index before invoking format and lint checks.
         workflows.pre_commit()
     # Pass the outgoing Git records through the push workflow.

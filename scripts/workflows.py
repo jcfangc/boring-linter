@@ -8,6 +8,7 @@ from typing import Final
 
 import checks
 import gate
+import review
 import installation
 import publish_version
 
@@ -60,7 +61,13 @@ def pre_commit() -> None:
 
 
 def pre_push() -> None:
-    gate.check_snapshot(gate.PUSH, sys.stdin)
+    # boring:reason[24] Preserve one immutable record per pushed ref for history and tree checks.
+    lines: list[str] = sys.stdin.readlines()
+    # Validate every history even when two branch tips share one tree.
+    for line in lines:
+        # Parse the entire record before validating either endpoint.
+        review.record(line)
+    gate.check_snapshot(gate.PUSH, lines)
     repository(ROOT)
 
 
@@ -69,6 +76,7 @@ def ci(bootstrap: bool) -> None:
     if bootstrap:
         # Local invocations reuse the developer's environment.
         prepare(ROOT, checks.COMPONENTS)
+    review.pull_request()
     gate.check_snapshot(gate.CI, sys.stdin)
     repository(ROOT)
     checks.test_analyzer(ROOT, clean_environment())

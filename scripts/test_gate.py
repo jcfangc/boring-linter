@@ -12,6 +12,10 @@ from typing import Final
 from unittest.mock import patch
 
 import gate
+import review
+
+UPDATE: Final = "update-ref"
+APPROVED: Final = "Reviewed change\n\nReviewer: pass"
 
 CREATE_TEXT: Final = "x"
 START: Final = 0
@@ -180,6 +184,24 @@ class GateTest(unittest.TestCase):
             self.assertEqual(failure.exception.returncode, code)
         gate.check_tree(self.stage(CLEAN))
         self.assert_removed(THREE_CHECKS)
+
+    # A local feature update may cross a hosted merge.
+    def test_remote_main_history_is_not_revalidated_on_feature_update(self) -> None:
+        # Begin with legacy history already accepted by the remote.
+        self.stage(WARNING)
+        old: str = self.commit()
+        self.stage(CLEAN)
+        main: str = self.commit()
+        gate.git(UPDATE, gate.REMOTE_MAIN, main)
+        self.stage(WARNING)
+        gate.git(CONFIG, USER, CONFIG, EMAIL, COMMIT, MESSAGE, APPROVED)
+        # The old remote feature branch predates a merge already accepted on main.
+        review.outgoing(gate.git(REV_PARSE, HEAD), old)
+        self.stage(CLEAN)
+        # An unmarked commit unique to this branch must still block delivery.
+        with self.assertRaises(ValueError):
+            # The new local message has no decision.
+            review.outgoing(self.commit(), old)
 
     def test_push_checks_distinct_tips_and_ignores_deletions(self) -> None:
         # A dirty commit and a clean replacement must remain distinct.

@@ -159,7 +159,12 @@ def verify_blob(root: Path, entry: bytes, algorithm: str) -> None:
         raise RuntimeError(f"{INVALID_TREE}: {name!r}")
 
 
-def check_tree(tree: str) -> None:
+EMPTY_NAME: Final = ""
+
+
+def check_tree(
+    tree: str, target: str = EMPTY_NAME, case: str = EMPTY_NAME, failing: bool = False
+) -> None:
     # Hooks can export an alternate index. Resolve the tree before isolating Git.
     env: dict[str, str] = os.environ.copy()
     # Nested Git commands must never update the original checkout.
@@ -194,7 +199,61 @@ def check_tree(tree: str) -> None:
         copy_baseline(LOCAL_MAIN, run)
         run(GIT, READ_TREE, RESET, UPDATE_WORKTREE, tree)
         verify_checkout(root, env, git(REV_PARSE, OBJECT_FORMAT))
-        run(CARGO, RUN, LOCKED, CARGO_QUIET, END_OPTIONS, CHECK)
+        # Run a regression only against the verified snapshot in its own build directory.
+        if target:
+            # Keep the reviewed and failing builds independent of the live checkout.
+            env.pop(TARGET_ENV, None)
+            verify_case(root, env, target, case, failing)
+        else:
+            # Ordinary delivery retains the shared build cache.
+            run(CARGO, RUN, LOCKED, CARGO_QUIET, END_OPTIONS, CHECK)
+
+
+TEST_FLAG: Final = "--test"
+TEST: Final = "test"
+EXACT: Final = "--exact"
+FAILED: Final = "FAILED"
+OK: Final = "ok"
+FAILURE_STATUS: Final = 101
+ONE_TEST: Final = "running 1 test"
+SUMMARY: Final = "test result:"
+RED: Final = "test result: FAILED. 0 passed; 1 failed; 0 ignored;"
+GREEN: Final = "test result: ok. 1 passed; 0 failed; 0 ignored;"
+SUCCESS_STATUS: Final = 0
+SINGLE: Final = 1
+BAD_RESULT: Final = "Expected one exact test result"
+
+
+def verify_case(
+    root: Path, env: dict[str, str], target: str, case: str, failing: bool
+) -> None:
+    # Use Cargo's fixed test selector, with no shell or caller-defined flags.
+    # boring:reason[24] subprocess needs one bounded argument vector for the selected test.
+    argv: list[str] = [CARGO, TEST, LOCKED, TEST_FLAG, target, case, END_OPTIONS, EXACT]
+    result: subprocess.CompletedProcess[str] = subprocess.run(
+        argv, cwd=root, env=env, capture_output=True, text=True, check=False
+    )
+    # Match the result attached to this exact name.
+    status: str = FAILED if failing else OK
+    expected: str = f"test {case} ... {status}"
+    # Cargo also exits 101 on compiler errors, which lack a named libtest result.
+    expected_status: int = FAILURE_STATUS if failing else SUCCESS_STATUS
+    # The harness must actually execute the named test once and report the matching count.
+    summary: str = RED if failing else GREEN
+    # boring:reason[24] Share the single test transcript across the two exact-line counts.
+    lines: list[str] = result.stdout.splitlines()
+    # Reject compiler errors and empty, ignored, duplicate or mixed suites.
+    if (
+        result.returncode != expected_status
+        or lines.count(ONE_TEST) != SINGLE
+        or lines.count(expected) != SINGLE
+        or result.stdout.count(SUMMARY) != SINGLE
+        or not any(map(lambda line: line.startswith(summary), lines))
+    ):
+        # Expose both captured streams on malformed test output.
+        raise ValueError(f"{BAD_RESULT}: {expected}\n{result.stderr}\n{result.stdout}")
+    # Expose the exact executed test in Git and CI logs.
+    print(expected)
 
 
 def main() -> None:

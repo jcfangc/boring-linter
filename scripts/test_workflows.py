@@ -15,6 +15,7 @@ import checks
 import gate
 import installation
 import main
+import review
 import publish_version
 import workflows
 
@@ -28,6 +29,9 @@ ANALYZER: Final = "test_analyzer"
 STDIN: Final = "stdin"
 ARGV: Final = "argv"
 PROGRAM: Final = "scripts/main.py"
+OUTGOING: Final = "outgoing"
+SOURCE_ID: Final = "local"
+REMOTE_ID: Final = "remote"
 RECORD: Final = "refs/heads/main local refs/heads/main remote\n"
 FAIL: Final = 1
 RUN: Final = "run"
@@ -59,13 +63,15 @@ class WorkflowTests(unittest.TestCase):
         with (
             patch.object(sys, ARGV, argv),
             patch.object(sys, STDIN, records),
+            patch.object(review, OUTGOING) as outgoing,
             patch.object(gate, SNAPSHOT) as snapshot,
             patch.object(workflows, REPOSITORY) as suite,
         ):
-            # The event stream is forwarded without reading or rewriting its records.
+            # Validate decisions before replaying the same input for snapshot checks.
             main.main()
-        snapshot.assert_called_once_with(gate.PUSH, records)
-        self.assertEqual(records.read(), RECORD)
+        outgoing.assert_called_once_with(SOURCE_ID, REMOTE_ID)
+        # boring:reason[24] Compare the single outgoing record handed to the tree checker.
+        snapshot.assert_called_once_with(gate.PUSH, [RECORD])
         suite.assert_called_once_with(workflows.ROOT)
 
     def test_failed_index_blocks_further_work(self) -> None:
