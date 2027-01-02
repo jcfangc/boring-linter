@@ -12,14 +12,14 @@ const SAMPLE: Policy = Policy {
 #[test]
 fn a_regular_file_cannot_be_the_project_root() {
     let file = tempfile::NamedTempFile::new().unwrap();
-    assert!(probe(file.path(), &SAMPLE, ROOT).is_err());
+    assert!(probe(file.path(), &SAMPLE, ROOT, &[]).is_err());
 }
 proptest::proptest! {
     #![proptest_config(proptest::test_runner::Config::with_cases(8))]
     #[test]
     fn missing_roots_preserve_launch_errors(name in "[a-z]{1,14}"){
         let temp = tempfile::tempdir().unwrap();
-        let error=probe(&temp.path().join(name), &SAMPLE, ROOT).err().unwrap();
+        let error=probe(&temp.path().join(name), &SAMPLE, ROOT, &[]).err().unwrap();
         proptest::prop_assert_eq!(error.kind(),std::io::ErrorKind::NotFound);
     }
 }

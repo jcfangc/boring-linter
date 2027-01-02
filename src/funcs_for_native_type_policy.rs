@@ -10,7 +10,10 @@ const NATIVE_POLICY_PROBE: &str = include_str!("../scripts/check_native_policy.p
 
 use std::io;
 const PYTHON: &str = "python3";
+const SKIP_FILE: usize = 1;
 const ISOLATED_PYTHON: &str = "-I";
+const COMPLETED: &str = "Native lint policy probes passed.";
+const PATH_INPUT: &str = "--source-list";
 const RUN: &str = "-c";
 const ANY_ONLY: &str = "--any-only";
 const RUFF_ENV: &str = "BORING_LINTER_CHECK_RUFF";
@@ -73,16 +76,32 @@ pub(crate) fn native_type_policy(
                 .find(|name| root.join(name).is_file());
             let selected = rules.contains(&policy.number)
                 || (rules.is_empty()
-                    && config.is_some()
+                    && (config.is_some()
+                        || paths.iter().any(|path| {
+                            // Check nested configurations only for retained sources in this language.
+                            path.extension().is_some_and(|ext| ext == policy.extension)
+                                && path.ancestors().skip(SKIP_FILE).any(|parent| {
+                                    // A child directory can independently activate a checker without a root configuration.
+                                    policy
+                                        .configs
+                                        .iter()
+                                        .any(|name| root.join(parent).join(name).is_file())
+                                })
+                        }))
                     && paths
                         .iter()
                         .any(|path| path.extension().is_some_and(|ext| ext == policy.extension)));
-            selected.then(|| probe(root, policy, config.unwrap_or(ROOT)))
+            selected.then(|| probe(root, policy, config.unwrap_or(ROOT), paths))
         })
         .collect()
 }
 
-fn probe(root: &Path, policy: &Policy, config: &'static str) -> io::Result<ProbeResult> {
+fn probe(
+    root: &Path,
+    policy: &Policy,
+    config: &'static str,
+    paths: &[&Path],
+) -> io::Result<ProbeResult> {
     let output = {
         // Run the embedded probe from the selected snapshot, including staged configuration.
         let mut command = Command::new(PYTHON);
@@ -98,10 +117,38 @@ fn probe(root: &Path, policy: &Policy, config: &'static str) -> io::Result<Probe
             // Pass the executable separately to preserve spaces in its path.
             command.arg(RUFF_FLAG).arg(ruff);
         }
-        command.output()?
+        // Stream selected paths as JSON lines so argument limits never truncate a repository.
+        let mut child = command
+            .arg(PATH_INPUT)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()?;
+        let mut input = child
+            .stdin
+            .take()
+            .ok_or_else(|| io::Error::other(NO_DETAILS))?;
+        let sent = paths
+            .iter()
+            .filter(|path| path.extension().is_some_and(|ext| ext == policy.extension))
+            .try_for_each(|path| {
+                // Preserve spaces, newlines and platform path separators unambiguously.
+                use std::io::Write;
+                // A trailing newline frames the entire serialized path.
+                writeln!(input, "{}", serde_json::to_string(path)?)
+            });
+        drop(input);
+        let result = child.wait_with_output()?;
+        sent?;
+        result
         // boring:reason[51] Command construction and execution both borrow the builder mutably until output is captured.
     };
     let stderr = String::from_utf8_lossy(&output.stderr);
+    // Only the embedded comparator can attest that its positive and negative controls finished.
+    if output.status.success() && String::from_utf8_lossy(&output.stdout).trim() != COMPLETED {
+        // An early interpreter exit has no policy evidence.
+        return Err(io::Error::other(NO_DETAILS));
+    }
     interpret(policy, config, output.status.code(), stderr.trim())
 }
 

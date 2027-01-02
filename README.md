@@ -802,7 +802,8 @@ Rust 的具名 `const`、`static`、关联常量和枚举判别值无提示。�
 
 `boring check` 在有对应项目配置的工作树中运行规则 10 和 11 的临时正反例。
 Rust 使用 Cargo 清单里的 Clippy lint 级别和项目的 `clippy.toml`，检查是否限制标准库 `Any`。
-Python 使用 Ruff 从仓库根目录加载的配置，验证 `ANN401`。
+Rust 按选中源码最近的 Cargo 清单验证，只有显式声明 `[lints] workspace = true` 的成员才继承工作区策略。探针只编译临时包，不能证明真实构建里所有目标的属性和命令行覆盖。
+Python 让 Ruff 以每个选中源文件的路径读取嵌套配置和文件级忽略，验证 `ANN401`。探针通过隔离模式启动，向 Ruff 传入固定的正反例。仓库内同名模块和 `PYTHONPATH` 不参与嵌入脚本的模块搜索。
 探针需要 Python 3.11 或更新版本以及对应的原生工具。
 用 `--rule 10` 或 `--rule 11` 可显式运行探针，`--staged` 仅运行可从索引验证的检查。
 项目源码里的发现由 Clippy、Ruff 的正常运行报告。

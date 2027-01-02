@@ -294,3 +294,42 @@ fn isolated_policy_probe_ignores_local_and_injected_modules() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0][cli::RULE_KEY], "PYTHON_ANY_TYPE");
 }
+
+const PER_DIRECTORY: &str =
+    "[lint]\nselect = [\"ANN401\"]\n[lint.per-file-ignores]\n\"src/**\" = [\"ANN401\"]\n";
+const LOCAL_RUFF: &str = "src/ruff.toml";
+const LOCAL_SOURCE: &str = "src/child.py";
+const NESTED_POLICY_CASE: &str = "nested-ruff";
+#[test]
+#[ignore = "requires Ruff in the selected tool environment"]
+fn policy_uses_the_selected_source_path_for_ruff_controls() {
+    let ruff = std::env::var(cli::TEST_RUFF_ENV).unwrap_or_else(|_| cli::RUFF.into());
+    // Both configuration discovery and ignores depend on the source filename.
+    for policy in [PER_DIRECTORY, RUFF_ANY_ENABLED] {
+        // Each policy gets a fresh project so nested settings cannot leak.
+        let fixture = Fixture::from_project(NESTED_POLICY_CASE);
+        fixture.create(RUFF_TOML, policy);
+        // Install an override for the second case only.
+        // boring:reason[25] Only the inheritance variant has an inner config.
+        if policy == RUFF_ANY_ENABLED {
+            // The outer policy is correct but the inner one disables ANN401.
+            fixture.create(LOCAL_RUFF, RUFF_ANY_DISABLED);
+        }
+        let output = cli::command()
+            .current_dir(fixture.path())
+            .env(cli::CHECK_RUFF_ENV, &ruff)
+            .args([
+                cli::CHECK,
+                cli::RULE_FLAG,
+                RULE_11,
+                cli::FORMAT_FLAG,
+                cli::JSON,
+                LOCAL_SOURCE,
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(cli::FINDINGS), "{output:?}");
+        let rows: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(rows[0][cli::RULE_KEY], "PYTHON_ANY_TYPE");
+    }
+}
