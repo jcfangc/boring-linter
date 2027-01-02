@@ -90,16 +90,18 @@ impl Fixture {
     }
 
     pub fn fingerprint(&self, number: u16, scope: &[&str]) -> String {
-        let output = self.run(super::LIST_RULES, &[scope, super::JSON_OUTPUT].concat());
-        assert!(output.status.success(), "{output:?}");
-        let rules: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
-        rules
-            .iter()
-            .find(|r| r[super::NUMBER_KEY] == number)
-            .unwrap()[super::FINGERPRINT_KEY]
-            .as_str()
-            .unwrap()
-            .into()
+        let row = self.run(
+            super::EXEMPT,
+            &[
+                &[super::EXPLAIN, &number.to_string()],
+                scope,
+                super::JSON_OUTPUT,
+            ]
+            .concat(),
+        );
+        assert!(row.status.success(), "{row:?}");
+        let info: serde_json::Value = serde_json::from_slice(&row.stdout).unwrap();
+        info[super::FINGERPRINT_KEY].as_str().unwrap().into()
     }
 
     pub fn stage(&self, paths: &[&str]) {

@@ -102,9 +102,9 @@ V0 编码和扫描范围按 [issue #2 的决定](https://github.com/jcfangc/bori
 
 ### 规则与豁免
 
-`boring-linter rules` 显示当前规则编号、要求、范围政策和指纹。编号固定，命令用编号选规则。
-默认列表包含不可豁免的规则。指定 `--repository`、`--directory` 或 `--file` 后只列出支持该范围的规则。
-规则 61–63 需要指定 `--file` 才能获得指纹。在 JSON 列表中，没有适用指纹时该字段为 `null`。
+`boring rules` 列出所有规则的编号、要求和范围政策。查看文件的实际诊断用 `boring check src/main.rs`。
+`boring exempt list` 列出锁文件中的有效豁免。指定 `--repository`、`--directory` 或 `--file` 可以查看该范围生效的记录，包括继承的理由。
+`boring exempt explain 6 --file src/adapter.rs` 说明能否在指定范围豁免、当前生效的理由和该范围的指纹。规则 61–63 需要具体文件的测试证据。上述查询都支持 `--format json`。
 
 ```sh
 boring-linter check-review-workflow --rule 4
@@ -121,10 +121,10 @@ boring-linter exempt 6 --file src/adapter.rs --reason '保留外部接口适配�
 
 `boring check` 检查所用快照的整份 `boring.lock`。即使选择其他规则、源文件已删除、旧问题已修好或上层范围已有有效豁免，过期记录仍单独报告 `STALE`。未知编号和不再允许的范围也会阻断。检查只读。退出码 0 表示通过，1 表示存在未处理诊断，2 表示执行失败。
 
-确认时先看当前要求、原有理由和影响范围，再逐条处理。以下示例中，`PIN` 由审查者从相同范围的 `rules` 输出或过期诊断中选取。
+确认时先看当前要求、原有理由和影响范围，再逐条处理。以下示例中，`PIN` 由审查者从相同范围的 `exempt explain` 输出或过期诊断中选取。
 
 ```sh
-boring rules --file src/adapter.rs
+boring exempt explain 6 --file src/adapter.rs
 boring exempt 6 --file src/adapter.rs --fingerprint "${PIN:?请先确认当前指纹}" --reason '此适配器逐层保留上游协议的分派条件'
 boring check
 ```

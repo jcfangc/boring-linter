@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use boring_linter::git_worktree::Worktree;
 use boring_linter::{Diagnostic, Severity, rust};
-use clap::Args;
+use clap::{Args, Subcommand};
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 
@@ -70,13 +70,74 @@ pub(crate) struct ExemptArgs {
     fingerprint: Option<String>,
 }
 
-/// Catalog queries may omit the scope to list even non-exemptible rules.
+// boring:reason[69] Clap derives a reusable catalog options group that the dispatcher passes intact.
+/// The catalog is independent of a project, file selection or a lock.
 #[derive(Args)]
 pub(crate) struct ListRulesArgs {
-    #[command(flatten)]
-    scope: ScopeArgs,
     #[arg(long, value_enum, default_value = "human")]
     format: Format,
+}
+
+/// A numeric write and a named read command must never accept each other's arguments.
+#[derive(Args)]
+#[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
+pub(crate) struct ExemptionCommand {
+    #[command(subcommand)]
+    query: Option<Query>,
+    number: Option<u16>,
+    #[command(flatten)]
+    scope: ScopeArgs,
+    #[arg(long)]
+    reason: Option<String>,
+    #[arg(long)]
+    fingerprint: Option<String>,
+}
+
+/// Querying a scope never creates a writer lock.
+#[derive(Subcommand)]
+enum Query {
+    /// Show active lock approvals, optionally resolved for a repository, directory or file.
+    List {
+        #[command(flatten)]
+        scope: ScopeArgs,
+        #[arg(long, value_enum, default_value = "human")]
+        format: Format,
+    },
+    /// Explain one rule's eligibility, matching reason and exact fingerprint for this scope.
+    Explain {
+        number: u16,
+        #[command(flatten)]
+        scope: ScopeArgs,
+        #[arg(long, value_enum, default_value = "human")]
+        format: Format,
+    },
+}
+
+mod funcs_for_exemption_queries;
+use funcs_for_exemption_queries::inspect;
+const EXPLICIT_SCOPE: &str = "Select --repository, --directory or --file explicitly.";
+const CHOOSE_ACTION: &str = "Use boring exempt list, boring exempt explain NUMBER, or boring exempt NUMBER with a scope and --reason.";
+
+// boring:reason[50] Consume the selector once to pass the chosen path into the query or write.
+pub(crate) fn run_exemption(args: ExemptionCommand) -> io::Result<bool> {
+    // Each read command is separate from the only path that can update boring.lock.
+    match args.query {
+        // Unfiltered lists describe approvals at their recorded scopes.
+        Some(Query::List { scope, format }) => inspect(None, scope.into_scope(), format),
+        // A new pin always needs an explicit scope.
+        Some(Query::Explain {
+            number,
+            scope,
+            format,
+        }) => inspect(Some(number), scope.into_scope(), format),
+        // Preserve numeric writes with their original reason and fingerprint requirements.
+        None => run_exempt(ExemptArgs {
+            number: args.number.ok_or_else(|| io::Error::other(CHOOSE_ACTION))?,
+            scope: args.scope,
+            reason: args.reason.ok_or_else(|| io::Error::other(CHOOSE_ACTION))?,
+            fingerprint: args.fingerprint,
+        }),
+    }
 }
 
 /// Scoped lock evidence persists the rule inputs used to explain later changes.
@@ -89,6 +150,15 @@ struct Exemption {
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     inputs: std::collections::BTreeMap<String, String>,
     reason: String,
+}
+
+impl Exemption {
+    fn current(&self) -> bool {
+        by_number(self.number).is_some_and(|rule| {
+            // Both queries and checks reject unsupported or superseded pins.
+            self.scope.validate(rule.policy) && self.fingerprint == rule.fingerprint(&self.scope)
+        })
+    }
 }
 
 mod exemption_policy;
@@ -174,11 +244,10 @@ pub(crate) fn run_review_workflow(args: &ReviewWorkflowArgs) -> io::Result<bool>
 
 // boring:reason[50] Transfer the selected path into the persisted record.
 pub(crate) fn run_exempt(args: ExemptArgs) -> io::Result<bool> {
-    const EXPLICIT: &str = "Select --repository, --directory or --file explicitly.";
     let scope = args
         .scope
         .into_scope()
-        .ok_or_else(|| io::Error::other(EXPLICIT))?;
+        .ok_or_else(|| io::Error::other(EXPLICIT_SCOPE))?;
     let rule = select_rule(args.number)?;
     let root = Worktree::root()?;
     record_exemption(
@@ -191,69 +260,37 @@ pub(crate) fn run_exempt(args: ExemptArgs) -> io::Result<bool> {
     Ok(false)
 }
 
-// boring:reason[50] Catalog filtering consumes the selected command-line path.
+// boring:reason[94] The catalog writes directly to locked process stdout. check_rule_fingerprints validates the executable output against independently recomputed digests.
+// boring:reason[95] The finite catalog and both output modes are fixed. check_scoped_exemptions checks the public JSON and human surfaces.
+// boring:reason[50] The parser hands off the small catalog options object once at dispatch.
 pub(crate) fn list_rules(args: ListRulesArgs) -> io::Result<bool> {
-    const INVALID: &str = "Use a normalized repository-relative scope path.";
-    const FILE_HINT: &str = "use --file";
-    const NO_PIN: &str = "-";
-    // JSON flattens the public rule fields alongside the selected scope’s digest.
-    #[derive(Serialize)]
-    struct ListedRule<'a> {
-        #[serde(flatten)]
-        rule: &'a Rule,
-        fingerprint: Option<String>,
-    }
-    let selected = args.scope.into_scope();
-    let catalog = selected.is_none();
-    let scope = selected.unwrap_or(ExemptionScope::Repository);
-    // Do not advertise fingerprints for ambiguous path spellings.
-    if !scope.validate(ExemptionPolicy::SourceScoped) {
-        // The caller needs the normalized spelling to reproduce this scope.
-        return Err(io::Error::other(INVALID));
-    }
-    let rules = RULES
-        .iter()
-        .filter(|rule| catalog || scope.validate(rule.policy))
-        .map(|rule| ListedRule {
-            rule,
-            fingerprint: scope
-                .validate(rule.policy)
-                .then(|| rule.fingerprint(&scope)),
-        });
     let mut output = io::stdout().lock();
-    // Keep machine output free of presentation hints.
+    // Keep both formats independent of repository state, including malformed locks.
     match args.format {
-        // Stream the bounded catalog directly into one JSON array.
+        // Serialize public rule fields without any scope-specific fingerprint.
         Format::Json => {
-            // The iterator is consumed exactly once by serde.
-            serde::Serializer::collect_seq(&mut serde_json::Serializer::new(&mut output), rules)?;
+            // Serialize the static slice without cloning or hashing its members.
+            serde_json::to_writer(&mut output, RULES)?;
             writeln!(output)?;
         }
-        // Include scope guidance for rules without a repository fingerprint.
+        // Human readers can find policy alongside the rule title.
         Format::Human => {
-            // Write each rule and its full instructions before advancing.
-            for ListedRule { rule, fingerprint } in rules {
-                // boring:reason[25] Each row has its own scope policy and may require a file selector.
-                let fallback = match rule.policy {
-                    // Advertise the necessary selector.
-                    ExemptionPolicy::FileOnly => FILE_HINT,
-                    // No supported pin for this catalog view.
-                    _ => NO_PIN,
-                };
+            // Each catalog entry has a fixed policy independent of the selected language.
+            for rule in RULES {
+                // Include the requirements verbatim to support review before approval.
                 writeln!(
                     output,
-                    "{}  {}  {}  {}",
+                    "{}  {}  {}",
                     rule.number,
                     rule.title,
-                    rule.policy.label(),
-                    fingerprint.as_deref().unwrap_or(fallback)
+                    rule.policy.label()
                 )?;
                 writeln!(output, "    {}", rule.requirements)?;
             }
         }
     }
     Ok(false)
-    // boring:reason[51] Keep stdout locked across all rows and the terminating newline to prevent interleaving.
+    // boring:reason[51] Keep the output guard through the final write.
 }
 
 pub(crate) fn render_source(
@@ -339,13 +376,7 @@ fn render_findings(
 ) -> io::Result<bool> {
     // boring:reason[26] Iterator partition returns the current and expired halves of one snapshot.
     // boring:reason[24] Index borrowed approvals once per check to avoid hashing every record for every finding.
-    let (mut active, expired): (Vec<_>, Vec<_>) = records.iter().partition(|entry| {
-        // Retired rules and unsupported scopes always require a separate decision.
-        by_number(entry.number).is_some_and(|rule| {
-            // Only an exact digest on a still-valid scope authorizes suppression.
-            entry.scope.validate(rule.policy) && entry.fingerprint == rule.fingerprint(&entry.scope)
-        })
-    });
+    let (mut active, expired): (Vec<_>, Vec<_>) = records.iter().partition(|entry| entry.current());
     active.retain(|entry| entry.eligible(database_tests));
     // boring:reason[24] The renderer needs the full diagnostic slice including unsuppressible stale records.
     let findings: Vec<_> = findings
@@ -557,11 +588,8 @@ fn record_exemption(
     validate(&record)?;
     // Database tests require evidence at the actual diagnostic owner.
     if rust::DATABASE_TEST_RULES.contains(&rule.number) {
-        // Apply the same project exclusions as the worktree check.
-        let config = crate::check_config::load(root, None, false)?;
-        let skip = &config.skip_directories;
-        let worktree = Worktree::discover_outside(root.to_owned(), None, skip)?;
-        let review = rust::DatabaseTestReview::inspect(&worktree, false, &[rule.number], skip)?;
+        // Share the same test wiring check as explain before accepting the approval.
+        let review = funcs_for_exemption_queries::database_review(root, &[rule.number])?;
         // Only unresolved wiring for a present test can be waived.
         if !record.eligible(Some(&review)) {
             // Missing tests remain obligations.
@@ -616,7 +644,7 @@ fn merge_decision(
 ) -> io::Result<bool> {
     const CONFLICT: &str = "boring.lock already has a different reason for this rule and scope; remove that exemption first";
     const PIN_CHANGED: &str =
-        "Fingerprint changed; use boring-linter rules to review the current requirement and scope.";
+        "Fingerprint changed; use boring exempt explain for the selected rule and scope.";
     // A supplied pin applies to initial writes as well as renewals.
     if expected.is_some_and(|value| value != record.fingerprint) {
         // Recompute the pin for the exact scope before retrying.
@@ -642,7 +670,7 @@ fn merge_decision(
     if expected.is_none() {
         // Provide the scope-specific pin without applying it on the caller's behalf.
         return Err(io::Error::other(format!(
-            "Stale exemption. Review boring rules and supply --fingerprint {} with an explicit --reason for this scope.",
+            "Stale exemption. Review boring exempt explain for the same rule and scope and supply --fingerprint {} with an explicit --reason for this scope.",
             record.fingerprint
         )));
     }
@@ -681,9 +709,6 @@ mod tests_for_run_review_workflow;
 mod tests_for_run_exempt;
 
 #[cfg(test)]
-mod tests_for_list_rules;
-
-#[cfg(test)]
 mod tests_for_repository_exempt;
 
 #[cfg(test)]
@@ -700,3 +725,8 @@ mod tests_for_render_findings;
 
 #[cfg(test)]
 mod tests_for_render_source;
+
+#[cfg(test)]
+mod tests_for_current;
+#[cfg(test)]
+mod tests_for_run_exemption;
