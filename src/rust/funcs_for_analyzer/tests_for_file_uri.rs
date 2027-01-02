@@ -16,11 +16,16 @@ fn drive_root_is_absolute_only_after_the_separator() {
     assert_eq!(file_uri(Path::new("a:/ ")), "file:///a:/%20");
 }
 
+#[test]
+fn nul_before_an_embedded_drive_stays_a_path_byte() {
+    assert_eq!(file_uri(Path::new("\u{0}/a:/")), "file://%00/a:/");
+}
+
 #[cfg(windows)]
 #[test]
 fn a_rooted_drive_suffix_loses_its_prefix_after_another_component() {
     assert_eq!(file_uri(Path::new("a:\\")), "file:///a:/");
-    assert_eq!(file_uri(Path::new("\\0/a:\\")), "file://%00/a:/");
+    assert_eq!(file_uri(Path::new("\u{0}/a:\\")), "file://%00/a:/");
 }
 
 proptest::proptest! {
