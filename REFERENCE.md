@@ -701,9 +701,9 @@ let city = dto.customer.address.city;
 `check-rust-layout [FILES]...` 检查采用 `type_*.rs` 命名约定的 Rust 源码。文件中应有顶层
 PascalCase 类型定义，转成 snake_case 后与文件名后缀一致。例如，`HTTPClient` 对应
 `type_http_client.rs`。顶层宏调用可能生成归属类型，这类文件缺少可见定义时保留为未知。
-此检查的输入角色由文件名前缀声明，普通模块不参与判断。
+规则 12 的类型归属与规则 14 的实现模块检查只对上述类型文件生效。
 
-同一检查报告两种直接可见的内联模块。测试模块须带简单的 `#[cfg(test)]`，并具有 `tests_for_*` 名称或直接声明 `#[test]` 函数。实现模块须采用 `impls_for_*` 名称且无条件编译属性。外部模块的路径和可解析性由 Rust 工具链处理。
+规则 13 检查所有 Rust 源文件，包括普通函数文件和嵌套模块。带简单 `#[cfg(test)]` 的模块若命名为 `tests_for_*` 或直接声明了 `#[test]` 函数，必须独立成文件。例如 `src/funcs_for_ruff.rs` 中只写 `#[cfg(test)] mod tests_for_run_ruff_input;`，测试放在 `src/funcs_for_ruff/tests_for_run_ruff_input.rs`。实现模块须采用 `impls_for_*` 名称且无条件编译属性。外部模块的路径和可解析性由 Rust 工具链处理。
 
 ### Python 显式 Any
 
@@ -903,28 +903,32 @@ let result = {
 在 Cargo 工作区根目录运行 `boring check`，或用 `boring check --rule 94,95` 单独检查。规则 94 要求每个生产函数有独立单元测试，95 要求独立性质测试。两者共用一个 `tests_for_<函数名>` 子模块，各自核对声明。已有的 49 仓库约定不能替代函数测试。
 
 ```rust
+// src/lib.rs
 fn whole_minutes(seconds: u32) -> u32 {
     seconds / 60
 }
 
 #[cfg(test)]
-mod tests_for_whole_minutes {
-    #[test]
-    fn rounds_down() {
-        assert_eq!(super::whole_minutes(119), 1);
-    }
+mod tests_for_whole_minutes;
+```
 
-    proptest::proptest! {
-        #[test]
-        fn remainder_is_less_than_one_minute(seconds in 0u32..86_400) {
-            let minutes = super::whole_minutes(seconds);
-            assert!(seconds - minutes * 60 < 60);
-        }
+```rust
+// src/tests_for_whole_minutes.rs
+#[test]
+fn rounds_down() {
+    assert_eq!(super::whole_minutes(119), 1);
+}
+
+proptest::proptest! {
+    #[test]
+    fn remainder_is_less_than_one_minute(seconds in 0u32..86_400) {
+        let minutes = super::whole_minutes(seconds);
+        assert!(seconds - minutes * 60 < 60);
     }
 }
 ```
 
-- 可以写内联模块，或在生产模块中声明 `#[cfg(test)] mod tests_for_whole_minutes;` 并将内容放在对应的 `tests_for_whole_minutes.rs` 中。单独放文件、挂到另一个模块、使用 `#[ignore]` 或关闭测试框架都不能通过。条件编译无法静态确认时保留提醒。
+- 规则 94、95 识别内联和外部测试模块。默认同时启用规则 13，测试体应放入上面的独立子文件，并在父模块声明。未接入父模块、放在无关模块下、标记为 `#[ignore]` 或禁用测试框架的用例不计入覆盖。条件编译无法静态确认时保留提醒。
 - 94 识别直接声明的 `#[test]`、`#[tokio::test]`、`#[async_std::test]` 和 `#[sqlx::test]`。95 识别 `proptest!` 或 `proptest::proptest!` 内带测试属性和参数的具名性质。宏生成的性质不重复计作普通单测。示例项目将 `proptest = "1"` 放在 `[dev-dependencies]` 下。
 - 从 Cargo 库和二进制目标沿普通模块声明查找公开、私有及局部函数、方法、关联函数和 trait 默认实现。没有函数体的签名、测试专用模块、测试辅助模块和集成测试不会递归产生义务。同一模块中多个类型都有 `new` 时，分别使用 `tests_for_order_new`、`tests_for_invoice_new`。仍然重名时不能用一个模块同时通过。
 - 在生产函数或其属性正上方写 `// boring:reason[95] 此函数只返回固定常量，没有可生成的输入。` 可单独解释缺少性质测试。94 同理。两个理由可连续写，也可分别按生产文件或目录豁免。数据库操作文件中的 Rust 函数仍需独立考虑 94、95，规则 61 核对的是另一份集成测试。

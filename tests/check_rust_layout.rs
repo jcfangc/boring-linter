@@ -108,6 +108,7 @@ const ORDINARY: &str = "detect-inline-tests-outside-type-files";
 const RUFF_SOURCE: &str = "src/funcs_for_ruff.rs";
 const UNIT_MODULE: &str = "RUST_TEST_MODULE";
 const TEST_ID: &str = "13";
+const TEST_NUMBER: u64 = 13;
 const OWNER_IDS: &str = "12,14";
 const INLINES: usize = 3;
 const LINES: [u64; INLINES] = [2, 7, 17];
@@ -143,6 +144,7 @@ fn ordinary_rust_modules_must_store_unit_tests_in_child_files() {
             .check_json(&[cli::RULE_FLAG, OWNER_IDS, RUFF_SOURCE], CLEAN)
             .is_empty()
     );
+    project.assert_default_findings(&[RUFF_SOURCE], TEST_NUMBER, &rows);
     project.stage(&[RUFF_SOURCE]);
     project.revise(RUFF_SOURCE, EXTERNAL);
     assert_eq!(

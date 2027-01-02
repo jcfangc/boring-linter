@@ -1,9 +1,9 @@
 //! Layout checks reject irrelevant paths before touching the filesystem.
 use super::{Format, Worktree, run_rust_layout};
-const HELPER: &str = "a.rs";
+const HELPER: &str = "a.py";
 const OWNER: &str = "type_item.rs";
 #[test]
-fn a_helper_is_not_an_owner() {
+fn a_python_helper_is_not_a_rust_source() {
     let root = tempfile::tempdir().unwrap();
     let tree = Worktree {
         root: root.path().into(),

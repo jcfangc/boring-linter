@@ -7,6 +7,7 @@ use std::path::Path;
 use heck::ToSnakeCase;
 use syn::ext::IdentExt;
 use syn::punctuated::Punctuated;
+use syn::visit::Visit;
 use syn::{Attribute, Item, Token};
 
 use crate::{Diagnostic, Severity};
@@ -17,6 +18,7 @@ const OWNER_RULE: &str = "RUST_TYPE_OWNER";
 const OWNER_REMEDY: &str = "Place the corresponding top-level type in this file, or name the file type_<snake_case_name>.rs after its owner type.";
 const SINGLE: usize = 1;
 const FIRST_LINE: usize = 1;
+const MOD_TOKEN: &str = "mod";
 const TEST_PREFIX: &str = "tests_for_";
 const IMPL_PREFIX: &str = "impls_for_";
 const TEST: &str = "test";
@@ -34,7 +36,7 @@ struct ModulePolicy {
 const TEST_MODULE: ModulePolicy = ModulePolicy {
     rule: "RUST_TEST_MODULE",
     cause: "This test module is defined inline.",
-    remedy: "Declare the tests as an external owner module named tests_for_<behavior>.",
+    remedy: "Move the test body into its own child file and leave #[cfg(test)] mod tests_for_<function>; in the parent.",
 };
 const IMPL_MODULE: ModulePolicy = ModulePolicy {
     rule: "RUST_IMPL_MODULE",
@@ -55,26 +57,81 @@ pub fn is_type_owner(path: &Path) -> bool {
     expected_owner(path).is_some()
 }
 
-pub fn check_type_layout<'a>(path: &'a Path, source: &str) -> io::Result<Vec<Diagnostic<'a>>> {
-    // Unrelated source files have no declared type owner.
-    let Some(expected) = expected_owner(path) else {
-        // boring:reason[24] The empty result has no backing allocation.
-        return Ok(Vec::new());
-    };
-    let file = syn::parse_file(source).map_err(io::Error::other)?;
-    // boring:reason[24] Return at most one owner finding plus one per relevant child in source order.
-    let mut findings = Vec::new();
-    findings.extend(check_owner_name(path, expected, &file));
-    // Inspect only direct declarations in the same file as the owner.
-    for item in &file.items {
-        // boring:reason[25] Only module items can contain inline child definitions.
-        if let Item::Mod(module) = item {
-            // Preserve any owner error alongside independent child findings.
-            findings.extend(check_inline_module(path, module));
-        }
+// A single visitor preserves the declaration order across nested modules.
+struct Layout<'a> {
+    path: &'a Path,
+    findings: Vec<Diagnostic<'a>>,
+    direct_owner: bool,
+}
+
+impl<'ast> Visit<'ast> for Layout<'_> {
+    fn visit_item_mod(&mut self, module: &'ast syn::ItemMod) {
+        // A test may live in another inline namespace. Implementation placement is owner-local.
+        let direct = self.direct_owner;
+        self.findings
+            .extend(check_inline_module(self.path, module).filter(|item| {
+                // Keep the implementation policy confined to direct children of type files.
+                direct || item.rule == TEST_MODULE.rule
+            }));
+        self.direct_owner = false;
+        syn::visit::visit_item_mod(self, module);
+        self.direct_owner = direct;
     }
-    Ok(findings)
-    // boring:reason[51] The diagnostic list covers the owner and all direct children before return.
+}
+
+pub fn check_owner_layout<'a>(path: &'a Path, source: &str) -> io::Result<Vec<Diagnostic<'a>>> {
+    // The type and implementation rules never parse an unrelated host.
+    if !is_type_owner(path) {
+        // boring:reason[24] The empty result needs no storage.
+        return Ok(Vec::new());
+    }
+    // Sibling test placement has its own all-Rust group.
+    let mut rows = check_type_layout(path, source)?;
+    rows.retain(|row| row.rule != TEST_MODULE.rule);
+    Ok(rows)
+    // boring:reason[51] Reuse the report allocation by removing test rows in place before delivery.
+}
+
+pub fn check_test_modules<'a>(path: &'a Path, source: &str) -> io::Result<Vec<Diagnostic<'a>>> {
+    // Avoid parsing type files without module candidates a second time.
+    if !source.contains(MOD_TOKEN) || !source.contains(TEST) {
+        // boring:reason[24] No module or test token means no report allocation.
+        return Ok(Vec::new());
+    }
+    // Keep only placement evidence regardless of the type owner's name.
+    let mut rows = check_type_layout(path, source)?;
+    rows.retain(|row| row.rule == TEST_MODULE.rule);
+    Ok(rows)
+    // boring:reason[51] Drop owner diagnostics in the original buffer before handing it to the rule group.
+}
+
+pub fn check_type_layout<'a>(path: &'a Path, source: &str) -> io::Result<Vec<Diagnostic<'a>>> {
+    let expected = expected_owner(path);
+    // An ordinary source needs both tokens for a test guard and a module declaration.
+    if expected.is_none()
+        && (path.extension().is_none_or(|ext| ext != RUST)
+            || !source.contains(MOD_TOKEN)
+            || !source.contains(TEST))
+    {
+        // boring:reason[24] No owner or possible test module requires an allocation.
+        return Ok(Vec::new());
+    }
+    let file = syn::parse_file(source).map_err(io::Error::other)?;
+    // Resolve the type name exclusively for an explicitly named owner.
+    let mut layout = Layout {
+        path,
+        // boring:reason[24] Store at most one diagnostic per module plus the optional type name mismatch in source order.
+        findings: Vec::new(),
+        direct_owner: expected.is_some(),
+    };
+    // Test placement applies independently of the filename.
+    if let Some(name) = expected {
+        // An owner mismatch must precede any child diagnostics.
+        layout.findings.extend(check_owner_name(path, name, &file));
+    }
+    layout.visit_file(&file);
+    Ok(layout.findings)
+    // boring:reason[51] The layout accumulates findings until the final nested test has been visited.
 }
 
 fn check_owner_name<'a>(
@@ -220,7 +277,11 @@ mod tests_for_attribute_named;
 #[cfg(test)]
 mod tests_for_check_inline_module;
 #[cfg(test)]
+mod tests_for_check_owner_layout;
+#[cfg(test)]
 mod tests_for_check_owner_name;
+#[cfg(test)]
+mod tests_for_check_test_modules;
 #[cfg(test)]
 mod tests_for_check_type_layout;
 #[cfg(test)]
@@ -235,3 +296,5 @@ mod tests_for_is_type_owner;
 mod tests_for_matches_owner_name;
 #[cfg(test)]
 mod tests_for_type_name;
+#[cfg(test)]
+mod tests_for_visit_item_mod;

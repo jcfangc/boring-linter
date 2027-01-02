@@ -259,62 +259,7 @@ mod tests_for_run_ruff;
 mod tests_for_run_ruff_batch;
 
 #[cfg(test)]
-mod tests_for_run_ruff_input {
-    use super::*;
-    const ABSENT: &str = "./missing-ruff-executable";
-    const INPUT: &str = "build.py";
-    const SCRIPT: &str = "run(cmd, _heck=False)";
-    #[test]
-    fn a_failed_probe_preserves_the_original_input() {
-        let root = tempfile::tempdir().unwrap();
-        let path = root.path().join(INPUT);
-        const ORIGINAL: &str = "run(cmd, check=False)";
-        std::io::Write::write_all(
-            &mut std::fs::File::create_new(&path).unwrap(),
-            ORIGINAL.as_bytes(),
-        )
-        .unwrap();
-        assert!(run_ruff_input(Path::new(ABSENT), &[], &path, SCRIPT).is_err());
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), ORIGINAL);
-    }
-    proptest::proptest! {
-        #![proptest_config(proptest::test_runner::Config::with_cases(12))]
-        #[test]
-        fn a_failed_launch_never_materializes_the_logical_filename(name in "[a-z]{1,15}", comment in "[a-z ]{0,100}") {
-            let root=tempfile::tempdir().unwrap();
-            let path=root.path().join(format!("{name}.py"));
-            let input=format!("# {comment}\n{SCRIPT}");
-            assert!(run_ruff_input(Path::new(ABSENT),&[],&path,&input).is_err());
-            assert!(!path.exists());
-        }
-    }
-}
+mod tests_for_run_ruff_input;
 
 #[cfg(test)]
-mod tests_for_verify_output {
-    use super::*;
-    #[test]
-    fn interpreter_failure_retains_stderr() {
-        const BAD_FLAG: &str = "--unknown-ruff-option";
-        let result = Command::new(std::env::current_exe().unwrap())
-            .arg(BAD_FLAG)
-            .output()
-            .unwrap();
-        assert!(
-            verify_output(&result)
-                .err()
-                .unwrap()
-                .to_string()
-                .contains("unknown-ruff-option")
-        );
-    }
-    proptest::proptest! {
-        #![proptest_config(proptest::test_runner::Config::with_cases(5))]
-        #[test]
-        fn clean_exit_requires_an_empty_report(n in 0..8usize) {
-            let mut result=Command::new(std::env::current_exe().unwrap()).arg("--list").output().unwrap();
-            result.stdout=serde_json::to_vec(&vec![serde_json::json!({"filename":"a.py","location":{"row":1},"code":"PLW1510","message":"missing"});n]).unwrap();
-            assert_eq!(verify_output(&result).is_ok(),n==0);
-        }
-    }
-}
+mod tests_for_verify_output;

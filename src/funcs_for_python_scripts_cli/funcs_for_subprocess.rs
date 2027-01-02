@@ -154,73 +154,10 @@ impl Visitor for Probe {
 }
 
 #[cfg(test)]
-mod tests_for_mask_unchecked {
-    use super::*;
-    const PATH: &str = "run.py";
-    const OUTER: &str = "if ok:\n    p = run(cmd, check=False)\np.check_returncode()";
-    const SIBLING: &str = "if ok:\n    p = run(cmd, check=False)\nelse:\n    p.check_returncode()";
-    const SEMICOLON: &str = "p = run(cmd, check=False); p.check_returncode()";
-    const ARGUMENT: &str = "p = run(cmd, check=False)\np.check_returncode(other)";
-    const REASSIGNED: &str = "p = run(cmd, check=False)\np = another\np.check_returncode()";
-    const CALL: &str = "p = run(cmd, check=False)";
-    #[test]
-    fn an_outer_suite_or_semicolon_cannot_validate_a_prior_assignment() {
-        // Each form can appear adjacent in AST order while failing the statement contract.
-        for source in [OUTER, SIBLING, SEMICOLON, ARGUMENT, REASSIGNED] {
-            // Unverified calls must remain visible to Ruff.
-            assert!(mask_unchecked(source, Path::new(PATH)).unwrap().is_some());
-        }
-    }
-    proptest::proptest! {
-        #[test]
-        fn only_the_bound_name_restores_the_original_token(suffix in "[a-z]{0,10}",comment in "[a-z ]{0,20}") {
-            let source = format!("{CALL}\r\n# {comment}\r\np{suffix}.check_returncode()");
-            let result=mask_unchecked(&source,Path::new(PATH)).unwrap();
-            assert_eq!(result.as_deref().unwrap_or(&source).len(),source.len());
-            assert_eq!(result.is_none(),suffix.is_empty());
-        }
-    }
-}
+mod tests_for_mask_unchecked;
 
 #[cfg(test)]
-mod tests_for_visit_stmt {
-    use super::*;
-    #[test]
-    fn nested_arguments_stay_independent_of_the_outer_result() {
-        const SOURCE: &str = "p = run(run(cmd, check=False), check=False)\np.check_returncode()";
-        const FILE: &str = "nested.py";
-        const EXPECTED: &str = "p = run(run(cmd, _heck=False), check=False)\np.check_returncode()";
-        assert_eq!(
-            mask_unchecked(SOURCE, Path::new(FILE)).unwrap().unwrap(),
-            EXPECTED
-        );
-    }
-    proptest::proptest! {
-        #[test]
-        fn no_other_statement_may_intervene(count in 0..5usize) {
-            let source=format!("x=run(cmd,check=False)\n{}x.check_returncode()", "pass\n".repeat(count));
-            let result=mask_unchecked(&source,Path::new("script.py")).unwrap();
-            assert_eq!(result.is_none(),count==0);
-        }
-    }
-}
+mod tests_for_visit_stmt;
 
 #[cfg(test)]
-mod tests_for_visit_keyword {
-    use super::*;
-    #[test]
-    fn the_literals_in_strings_are_never_rewritten() {
-        assert!(
-            mask_unchecked("run('check=False', check=True)", Path::new("script.py"))
-                .unwrap()
-                .is_none()
-        );
-    }
-    proptest::proptest! {
-        #[test]
-        fn only_literal_true_can_stand_alone(value in "True|False|None|1|flag") {
-            let source=format!("run('中文', check={value})");
-            assert_eq!(mask_unchecked(&source, Path::new("script.py")).unwrap().is_none(),value=="True");
-        }
-    }
-}
+mod tests_for_visit_keyword;
