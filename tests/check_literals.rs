@@ -114,3 +114,14 @@ fn enum_member_shadows_import_only_inside_the_class() {
     const NESTED_ASSIGNMENT: &[u64] = &[6];
     cli::assert_lines(&findings, NESTED_ASSIGNMENT);
 }
+
+const ENUM_BRANCHES: &str = "enum-branches";
+#[test]
+fn enum_aliases_do_not_leak_to_siblings_or_unproven_joins() {
+    let fixture = Fixture::from_project(ENUM_BRANCHES);
+    let output = fixture.run(cli::CHECK_LITERALS, cli::JSON_OUTPUT);
+    assert_eq!(output.status.code(), Some(cli::FINDINGS));
+    let diagnostics: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    const WANTED: &[u64] = &[6, 13, 15, 25];
+    cli::assert_lines(&diagnostics, WANTED);
+}

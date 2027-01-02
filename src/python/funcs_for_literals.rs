@@ -182,6 +182,40 @@ impl Scan<'_> {
 }
 
 impl Visitor for Scan<'_> {
+    fn visit_stmt_if(&mut self, node: ast::StmtIf) {
+        // Resolve literal conditions before consuming the predicate and its assignments.
+        let condition = match node.test.as_ref() {
+            // Literal booleans select a unique outgoing binding environment.
+            Expr::Constant(ast::ExprConstant {
+                value: Constant::Bool(flag),
+                ..
+            }) => Some(*flag),
+            // All other expressions can reach either successor.
+            _ => None,
+        };
+        self.visit_expr(*node.test);
+        // boring:reason[24] Both branches need the same precondition, bounded by visible imports.
+        let incoming = self.bindings.clone();
+        node.body.into_iter().for_each(|stmt| self.visit_stmt(stmt));
+        let mut positive = std::mem::replace(&mut self.bindings, incoming);
+        node.orelse
+            .into_iter()
+            .for_each(|stmt| self.visit_stmt(stmt));
+        // A binding can survive the join only if all reachable alternatives agree.
+        match condition {
+            // Only the true suite can establish subsequent imports.
+            Some(true) => self.bindings = positive,
+            // The false suite already holds the reachable state.
+            Some(false) => {}
+            // A missing else carries the incoming environment unchanged.
+            None => {
+                // Retain equal binding kinds even when the imports use different spellings.
+                positive.retain(|name, kind| self.bindings.get(name) == Some(kind));
+                self.bindings = positive;
+            }
+        }
+        // boring:reason[51] Retain both outcomes until the condition selects or intersects them.
+    }
     fn visit_stmt_import(&mut self, node: ast::StmtImport) {
         node.names.into_iter().for_each(|alias| {
             // Resolve the complete module before applying the local alias.
@@ -568,3 +602,6 @@ mod tests_for_visit_stmt_import_from;
 mod tests_for_visit_stmt_type_alias;
 #[cfg(test)]
 mod tests_for_visit_withitem;
+
+#[cfg(test)]
+mod tests_for_visit_stmt_if;
