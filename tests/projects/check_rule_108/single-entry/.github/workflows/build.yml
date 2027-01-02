@@ -15,3 +15,14 @@ jobs:
       - run: |
           echo "ready && python test.py"
           python main.py 'text; python test.py' # do not count ; python test.py
+  data:
+    steps:
+      - run: |
+          echo 'then python3 main.py lint; else python3 main.py test'
+          python3 main.py check
+  relocated:
+    steps:
+      - run: |
+          if true; then cd somewhere; fi
+          python3 main.py lint
+          python3 main.py test
