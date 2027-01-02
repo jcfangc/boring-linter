@@ -16,12 +16,21 @@ fn drive_root_is_absolute_only_after_the_separator() {
     assert_eq!(file_uri(Path::new("a:/ ")), "file:///a:/%20");
 }
 
+#[cfg(windows)]
+#[test]
+fn a_rooted_drive_suffix_loses_its_prefix_after_another_component() {
+    assert_eq!(file_uri(Path::new("a:\\")), "file:///a:/");
+    assert_eq!(file_uri(Path::new("\\0/a:\\")), "file://%00/a:/");
+}
+
 proptest::proptest! {
     #[test]
     fn encodes_each_component_independently(left in "[^/]{1,12}", right in "[^/]{1,12}") {
-        // A drive prefix acquires a root when joined, so the independent-component law does not apply.
+        // A drive acquires a root on the left or loses prefix status on the right.
         #[cfg(windows)]
-        proptest::prop_assume!(!matches!(Path::new(&left).components().next(),Some(std::path::Component::Prefix(_))));
+        proptest::prop_assume!([&left,&right].into_iter().all(|part|
+            !matches!(Path::new(part).components().next(),Some(std::path::Component::Prefix(_)))
+        ));
         let a = file_uri(Path::new(&left));
         let b = file_uri(Path::new(&right));
         assert_eq!(
