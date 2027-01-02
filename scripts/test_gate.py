@@ -61,7 +61,60 @@ FAKE_CARGO: Final = (
 
 
 # Use real Git objects and replace only the expensive Cargo invocation.
+ATTRIBUTES: Final = ".gitattributes"
+IDENTITY: Final = "boring.lock ident\n"
+MARKER: Final = "$Id$"
+INVALID_BYTES: Final = "checkout conversion"
+# boring:reason[24] Three delivery modes share the checkout invariant.
+MODES_TO_VERIFY: Final = [gate.INDEX, gate.PUSH, gate.CI]
+
+
+FILTER_POLICY: Final = "boring.lock filter=fixture\n"
+SMUDGE: Final = "filter.fixture.smudge"
+SUBSTITUTE: Final = "tr 1 0"
+COUNT_ONE: Final = "1"
+
+
+# Exercise each delivery mode against real Git objects and a tracing runner.
 class GateTest(unittest.TestCase):
+    def test_injected_checkout_filter_is_never_invoked(self) -> None:
+        # A harmless smudge would turn a failing snapshot into a passing checkout.
+        with (self.root / ATTRIBUTES).open(CREATE_TEXT, encoding=UTF8) as attributes:
+            # Select the filter for the tracked lock only.
+            attributes.write(FILTER_POLICY)
+        gate.git(ADD, ATTRIBUTES)
+        tree: str = self.stage(WARNING)
+        with (
+            patch.dict(
+                os.environ,
+                GIT_CONFIG_COUNT=COUNT_ONE,
+                GIT_CONFIG_KEY_0=SMUDGE,
+                GIT_CONFIG_VALUE_0=SUBSTITUTE,
+            ),
+            self.assertRaises(subprocess.CalledProcessError) as failure,
+        ):
+            # The runner must observe the original warning, including injected configuration.
+            gate.check_tree(tree)
+        self.assertEqual(failure.exception.returncode, WARNING)
+        self.assert_removed(ONE_CHECK)
+
+    def test_checkout_expansion_must_stop_before_cargo(self) -> None:
+        # Git expands ident without any external filter or user configuration.
+        with (self.root / ATTRIBUTES).open(CREATE_TEXT, encoding=UTF8) as attributes:
+            # An otherwise valid snapshot includes this checkout policy.
+            attributes.write(IDENTITY)
+        self.lock.write(MARKER)
+        self.lock.flush()
+        gate.git(ADD, LOCK, ATTRIBUTES)
+        tip: str = self.commit()
+        # All delivery modes must reject checkout drift before the fake runner starts.
+        for mode in MODES_TO_VERIFY:
+            # Failure from the fake runner would mean it already saw transformed bytes.
+            with self.assertRaisesRegex(RuntimeError, INVALID_BYTES):
+                # Push reads one normal outgoing tip while CI and index ignore stdin.
+                gate.check_snapshot(mode, io.StringIO(f"source {tip} main 0\n"))
+        self.assertFalse(self.trace.exists())
+
     def setUp(self) -> None:
         # Every case owns the object store, fake tool and checkout trace.
         temporary: tempfile.TemporaryDirectory[str] = tempfile.TemporaryDirectory()

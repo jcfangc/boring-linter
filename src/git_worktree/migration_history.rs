@@ -121,7 +121,7 @@ fn baseline(directory: &Path, reference: Option<&str>) -> io::Result<Option<Stri
 }
 
 fn tree_entries(directory: &Path, commit: &str) -> io::Result<Entries> {
-    regular_entries(
+    let mut tree = regular_entries(
         &git(
             directory,
             &[
@@ -135,9 +135,63 @@ fn tree_entries(directory: &Path, commit: &str) -> io::Result<Entries> {
             &[],
         )?,
         false,
-    )
+    )?;
+    // Only a workspace member can override a test fixture exclusion in the baseline.
+    let ambiguous = tree
+        .keys()
+        .filter_map(|file| migration_owner(file))
+        .any(|owner| owner.iter().any(|name| name == TESTS));
+    // Read the immutable tree manifest only when an ambiguous owner is present.
+    if ambiguous {
+        // Parse the exact workspace declaration whose migration files are frozen.
+        let bytes = tree
+            .get(Path::new(MANIFEST))
+            .map(|id| git(directory, &[NO_REPLACEMENTS, READ_BLOB, BLOB, id], &[]))
+            .transpose()?
+            .unwrap_or_default();
+        let workspace = str::from_utf8(&bytes)
+            .ok()
+            .and_then(|source| source.parse::<toml::Table>().ok());
+        let section = workspace.as_ref().and_then(|toml| toml.get(WORKSPACE));
+        tree.retain(|file, _| {
+            // Fixture manifests themselves remain available for membership checks.
+            let Some(owner) = migration_owner(file) else {
+                // Manifest keys cannot be reported as migrations.
+                return true;
+            };
+            let listed = |field: &str| {
+                // Common workspace globs select one path component at a time.
+                section
+                    .and_then(|doc| doc.get(field))
+                    .and_then(toml::Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(toml::Value::as_str)
+                    .any(|member| {
+                        // Normalize Cargo's leading dot before matching components.
+                        let pattern = Path::new(member)
+                            .strip_prefix(CURRENT_DIR)
+                            .unwrap_or(Path::new(member));
+                        pattern.iter().count() == owner.iter().count()
+                            && pattern
+                                .iter()
+                                .zip(owner.iter())
+                                .all(|pair| pair.0 == MEMBER_WILDCARD || pair.0 == pair.1)
+                    })
+            };
+            !owner.iter().any(|part| part == TESTS) || listed(MEMBERS) && !listed(EXCLUSIONS)
+        });
+    }
+    Ok(tree)
+    // boring:reason[51] Frozen manifest evidence must filter the complete tree before returning it.
 }
 
+const CURRENT_DIR: &str = ".";
+const MEMBER_WILDCARD: &str = "*";
+const EXCLUSIONS: &str = "exclude";
+const WORKSPACE: &str = "workspace";
+const MEMBERS: &str = "members";
+const READ_BLOB: &str = "cat-file";
 const NUL: u8 = 0;
 const TAB: u8 = b'\t';
 const REGULAR: &str = "100644";
@@ -223,11 +277,7 @@ fn migration_owner(path: &Path) -> Option<&Path> {
         // Do not interpret documentation or nested support scripts as migrations.
         return None;
     }
-    let owner = directory.parent()?;
-    owner
-        .components()
-        .all(|component| component.as_os_str() != TESTS)
-        .then_some(owner)
+    directory.parent()
 }
 
 // boring:reason[50] Consume a one-shot manifest lookup only for non-root crates.

@@ -357,3 +357,32 @@ fn edits_across_hash_batches_and_a_deletion_keep_path_order() {
     let findings = check(&project, &[], cli::FINDINGS);
     assert_eq!(paths(&findings), [first, middle, last]);
 }
+
+const TESTS_MEMBER: &str = "tests-member";
+#[test]
+fn member_named_tests_keeps_its_production_layout() {
+    let project = Fixture::from_project(TESTS_MEMBER);
+    project.stage(&[cli::ROOT]);
+    const FROZEN_MEMBER: &str = "crates/tests/migrations/0001_create.sql";
+    let base = freeze(&project);
+    const ROOT_MANIFEST: &str = "Cargo.toml";
+    const DROP_MEMBERS: &str = "[workspace]\nmembers = []\n";
+    project.revise(ROOT_MANIFEST, DROP_MEMBERS);
+    project.stage(&[ROOT_MANIFEST]);
+    project.revise(FROZEN_MEMBER, REVISED_QUERY);
+    const BASE_FLAG: &str = "--migration-base";
+    assert_eq!(
+        paths(&check(&project, &[BASE_FLAG, &base], cli::FINDINGS)),
+        [FROZEN_MEMBER]
+    );
+    project.stage(&[FROZEN_MEMBER]);
+    project.revise(FROZEN_MEMBER, CREATE_TABLE_APPLES_ID_BIGINT);
+    assert_eq!(
+        paths(&check(
+            &project,
+            &[BASE_FLAG, &base, cli::STAGED_FLAG],
+            cli::FINDINGS
+        )),
+        [FROZEN_MEMBER]
+    );
+}

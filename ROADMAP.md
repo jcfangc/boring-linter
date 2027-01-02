@@ -4,8 +4,10 @@
 
 项目起初参考 jcfangc/agents-md 的 blob `40b9136c9ee7d967c87096faecf4301265e5280f`。[历史条款、完成情况与决策](AGENTS-COVERAGE.md) 保留固定原文、已确认的扩展要求及回归证据，供后续讨论参考。新增或调整规则以当前维护者决定为准。
 
-| 上游条款 | 可以持续开发的检查 | 不应从检查结果推断 |
+| 历史参考主题 | 可以持续开发的检查 | 不应从检查结果推断 |
 | --- | --- | --- |
+| 07 循环与内存 | `check-loop-usage` 复核物化候选（24）和循环体分支（25）。[原因与定位回归](tests/check_source_reasons.rs) | 是否能提到循环外、实际分配次数与峰值内存需要测量。 |
+| 08 具名结果 | `check-tuples` 复核匿名元组（26）。[元组与行内理由回归](tests/check_source_reasons.rs) | 仅凭语法无法确定第三方契约是否允许更换返回类型。 |
 | 字符串与枚举 | `check-rust-strings` 和 `check-python-strings` 复核一个 `match` 的多个无守卫字符串模式 | 重复字面量的业务含义、外部约定及是否适合枚举需要审查 |
 | 具名结果与 DTO | `check-rust-results` 和 `check-python-results` 复核明确声明的多项元组结果 | 业务语义、真实类型别名和第三方约定需要审查 |
 | 强类型与数据边界 | `check-python-types` 复核显式 `Any` 标注。`check-rust-types` 复核类型和 trait bound 中显式写出的标准 `Any` 路径 | 数据边界验证及收窄、别名和生成代码的实际类型需独立证据 |

@@ -38,6 +38,10 @@ pub(crate) use boring_linter::consts::DATABASE_RULES as RULES;
 
 const PARTIAL: &str =
     "Rule 92 needs the complete worktree. Run without --staged or file selectors.";
+const OPERATION_BASE: usize = 4;
+const MIGRATIONS_DIR: &str = "migrations";
+const TESTS_DIR: &str = "tests";
+const DATABASES_DIR: &str = "databases";
 const MANIFEST: &str = "Cargo.toml";
 const RUST: &str = "rs";
 const COMMENT: &str = "--";
@@ -91,11 +95,26 @@ pub(crate) struct ScanReport<'a> {
     pub(crate) database: DatabaseSources,
 }
 
+#[cfg(test)]
 pub(crate) fn scan<'a>(
+    paths: &[&'a Path],
+    selected: &[u16],
+    // boring:reason[50] The Copy option represents the full worktree boundary.
+    full_root: Option<&Path>,
+    // boring:reason[50] Move the test reader once into the snapshot parser.
+    read: impl Fn(usize) -> io::Result<String>,
+) -> io::Result<ScanReport<'a>> {
+    // Parser-only callers have no additional index or worktree evidence.
+    scan_snapshot(paths, selected, full_root, |_| Ok(false), read)
+}
+
+pub(crate) fn scan_snapshot<'a>(
     paths: &[&'a Path],
     selected: &[u16],
     // boring:reason[50] Copy the optional root view into each check that requires a full snapshot.
     full_root: Option<&Path>,
+    // boring:reason[50] The manifest reader borrows the same snapshot for the entire scan.
+    declared: impl Fn(&Path) -> io::Result<bool>,
     // boring:reason[50] Own the reader closure only for the lifetime of this scan.
     read: impl Fn(usize) -> io::Result<String>,
 ) -> io::Result<ScanReport<'a>> {
@@ -106,6 +125,7 @@ pub(crate) fn scan<'a>(
         return Err(io::Error::other(PARTIAL));
     }
     let mut review = Review {
+        package_root: None,
         selected,
         // boring:reason[24] Keep one origin per distinct derivation across selected files to identify repeats.
         seen: HashMap::new(),
@@ -155,6 +175,37 @@ pub(crate) fn scan<'a>(
         relation_check,
         pairing_check,
     };
+    let resolve_boundary = |path: &'a Path| -> io::Result<Option<&'a Path>> {
+        // Only ambiguous suffixes need additional manifest evidence.
+        let directory = path.parent();
+        // Resolve only the package boundary relevant to this suffix.
+        let candidate = if directory
+            .and_then(Path::file_name)
+            .is_some_and(|part| part == MIGRATIONS_DIR)
+        {
+            // Layout markers above this owner are ordinary package names.
+            directory.and_then(Path::parent)
+        } else {
+            // An operation has the fixed suffix databases/kind/relation/file.
+            path.ancestors().nth(OPERATION_BASE)
+        };
+        let owner = candidate
+            .filter(|owner| {
+                // A package boundary matters only for paths that look like mirrors or relation names.
+                owner.file_name().is_some_and(|part| part == TESTS_DIR)
+                    || owner
+                        .parent()
+                        .and_then(Path::file_name)
+                        .is_some_and(|part| part == DATABASES_DIR)
+            })
+            .map(|owner| {
+                // Read the owning manifest from the same index or working copy as this statement.
+                declared(&owner.join(MANIFEST)).map(|exists| exists.then_some(owner))
+            })
+            .transpose()?
+            .flatten();
+        Ok(owner)
+    };
     // Preserve the original indices even when skipping unrelated files.
     for input in paths.iter().copied().enumerate().filter(|input| {
         // Only Rust or SQL files can supply a static statement.
@@ -163,7 +214,12 @@ pub(crate) fn scan<'a>(
     }) {
         // Compute the declared layout once per selected source.
         let path = input.1;
-        let kind = operation_path::operation_kind(path);
+        review.package_root = resolve_boundary(path)?;
+        let declared_path = review
+            .package_root
+            .and_then(|owner| path.strip_prefix(owner).ok())
+            .unwrap_or(path);
+        let kind = operation_path::operation_kind(declared_path);
         let business = matches!(
             kind,
             Some(operation_path::OperationKind::Query | operation_path::OperationKind::Mutation)
@@ -230,6 +286,7 @@ struct Inline<'s> {
 
 // Accumulate rule evidence across files from exactly one snapshot.
 struct Review<'a, 'cfg> {
+    package_root: Option<&'a Path>,
     selected: &'cfg [u16],
     seen: HashMap<queries::Expression, queries::Origin<'a>>,
     findings: Vec<Diagnostic<'a>>,
@@ -572,6 +629,8 @@ mod tests_for_parse_gap;
 mod tests_for_report;
 #[cfg(test)]
 mod tests_for_scan;
+#[cfg(test)]
+mod tests_for_scan_snapshot;
 #[cfg(test)]
 mod tests_for_sql;
 #[cfg(test)]

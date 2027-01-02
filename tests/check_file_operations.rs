@@ -132,3 +132,50 @@ fn strings_exclusive_creation_and_propagated_errors_are_safe() {
         serde_json::json!([])
     );
 }
+
+const KEYWORDS: &str = "keyword-writes";
+const EXCLUSIVE: &str = "101";
+const OVERWRITE: &str = "102";
+
+#[test]
+fn explicit_none_uses_the_archive_path() {
+    let project = Fixture::from_project(KEYWORDS);
+    project.stage(&[PY]);
+    const LINES: &[u64] = &[4, 5, 6, 12, 13, 16, 17, 28, 32];
+    let findings = check(&project, EXCLUSIVE);
+    verify(&findings, PY, LINES);
+    assert!(
+        findings
+            .iter()
+            .all(|row| row[NUMBER] == EXCLUSIVE.parse::<u64>().unwrap() && row[SEVERITY] == ERROR)
+    );
+}
+
+#[test]
+fn positional_and_named_destinations_have_equal_overwrite_risk() {
+    let project = Fixture::from_project(KEYWORDS);
+    project.stage(&[PY]);
+    const LINES: &[u64] = &[4, 6, 8, 9, 12, 16, 25, 28, 32];
+    let findings = check(&project, OVERWRITE);
+    verify(&findings, PY, LINES);
+    assert!(
+        findings
+            .iter()
+            .all(|row| row[NUMBER] == OVERWRITE.parse::<u64>().unwrap() && row[SEVERITY] == ERROR)
+    );
+}
+
+const SILENCED: &str = "104";
+const CHECKED: &str = "105";
+#[test]
+fn named_replace_preserves_guard_and_suppression_evidence() {
+    let project = Fixture::from_project(KEYWORDS);
+    project.stage(&[PY]);
+    let errors = check(&project, SILENCED);
+    let reviews = check(&project, CHECKED);
+    const CALL: &[u64] = &[25];
+    verify(&errors, PY, CALL);
+    verify(&reviews, PY, CALL);
+    assert_eq!(errors[0][SEVERITY], ERROR);
+    assert_eq!(reviews[0][SEVERITY], REVIEW);
+}

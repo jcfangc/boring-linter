@@ -202,10 +202,19 @@ pub(crate) fn run_check(
         let ScanReport {
             mut diagnostics,
             database,
-        } = scan_sources(&paths, rules, None, |position| {
-            // The original position selects the corresponding staged object ID.
-            String::from_utf8(index.read(&index.sources[position])?).map_err(io::Error::other)
-        })?;
+        } = scan_sources(
+            &paths,
+            rules,
+            None,
+            |path| {
+                // The selected index owns the package facts even during a partial commit.
+                Ok(StagedFiles::read_config(&root, path)?.is_some())
+            },
+            |position| {
+                // The original position selects the corresponding staged object ID.
+                String::from_utf8(index.read(&index.sources[position])?).map_err(io::Error::other)
+            },
+        )?;
         // A full index supports history checks even when only changed sources are parsed.
         let history = if migration_history_enabled {
             // Use the index for the proposed migration tree.
@@ -321,6 +330,14 @@ pub(crate) fn run_check(
                 &paths,
                 rules,
                 (!restrict).then_some(worktree.root.as_path()),
+                |manifest| {
+                    // Only a regular worktree manifest establishes a package boundary.
+                    Ok(worktree
+                        .root
+                        .join(manifest)
+                        .symlink_metadata()
+                        .is_ok_and(|meta| meta.is_file()))
+                },
                 |position| {
                     // Validate path encoding and file kind before opening each source.
                     let full_path = worktree.root.join(paths[position]);

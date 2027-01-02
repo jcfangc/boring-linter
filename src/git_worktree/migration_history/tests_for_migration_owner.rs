@@ -1,11 +1,11 @@
 //! Match complete path components and direct children.
 use super::{Path, migration_owner};
 #[test]
-fn nested_files_and_fixture_crates_are_excluded() {
+fn nested_sql_is_excluded_but_package_evidence_is_deferred() {
     assert_eq!(migration_owner(Path::new("migrations/docs/a.sql")), None);
     assert_eq!(
         migration_owner(Path::new("tests/foo/migrations/a.sql")),
-        None
+        Some(Path::new("tests/foo"))
     );
 }
 proptest::proptest! {

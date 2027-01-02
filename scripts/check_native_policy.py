@@ -138,6 +138,7 @@ WARN: Final = "warn"
 DENY: Final = "deny"
 FORBID: Final = "forbid"
 EMPTY: Final = ""
+RESTRICTION: Final = "disallowed_types"
 PROBE_PACKAGE: Final = '[package]\nname = "native-policy-probe"\nversion = "0.0.0"\nedition = "2024"\n[lints.clippy]\n'
 HIDDEN_CONFIG: Final = ".clippy.toml"
 CONFIG: Final = "clippy.toml"
@@ -175,11 +176,13 @@ RUFF_ARGS: Final = [
     "json",
     "--exit-zero",
     "--stdin-filename",
-    "boring_native_policy_probe.py",
-    "-",
 ]
+STDIN_NAME: Final = "-"
 RUFF_FLAG: Final = "--ruff"
 RUFF_BIN: Final = "ruff"
+SOURCE_LIST: Final = "--source-list"
+ENABLE_SWITCH: Final = "store_true"
+DEFAULT_FILENAME: Final = "boring_native_policy_probe.py"
 ROOT_FLAG: Final = "--root"
 ANY_FLAG: Final = "--any-only"
 RUST_MODE: Final = "rust"
@@ -226,7 +229,7 @@ def enabled(value: object) -> bool:
     return value == WARN or value == DENY or value == FORBID
 
 
-def clippy_settings(root: Path) -> str:
+def clippy_settings(root: Path, workspace: Path | None = None) -> str:
     # Copy policy into a dependency-free package so the probe stays offline.
     try:
         # Only an absent project manifest qualifies for the repository-level review.
@@ -239,7 +242,13 @@ def clippy_settings(root: Path) -> str:
             f"Missing {MANIFEST} for the Clippy policy probe."
         ) from error
     lints: dict = config.get(LINTS, EMPTY_TABLE)
-    # Virtual workspaces and inheriting members use workspace lint definitions.
+    # Only explicit inheritance reads a different workspace manifest.
+    if workspace is not None and workspace != root and lints.get(WORKSPACE):
+        # Virtual workspaces contribute their lints only to opting-in packages.
+        with (workspace / MANIFEST).open(BINARY_READ) as shared:
+            # Read the declared workspace without running any member build script.
+            config = tomllib.load(shared)
+    # Project settings override workspace defaults unless inheritance was requested.
     if lints.get(WORKSPACE) or PACKAGE not in config:
         # Missing workspace policy should surface as missing probe diagnostics.
         lints = config.get(WORKSPACE, EMPTY_TABLE).get(LINTS, EMPTY_TABLE)
@@ -287,17 +296,34 @@ def selected(
     return filter(lambda site: site.code in codes, locations)
 
 
-def verify_clippy(root: Path, probe: Path, any_only: bool = False) -> None:
+def verify_clippy(
+    root: Path, probe: Path, any_only: bool = False, workspace: Path | None = None
+) -> None:
     # Reproduce the project's Clippy configuration without compiling its dependencies.
+    policy: str = clippy_settings(root, workspace)
+    # Clippy may warn by default even when the selected package did not adopt the lint.
+    if any_only and RESTRICTION not in policy:
+        # An implicit default cannot prove member-level policy inheritance.
+        raise PolicyMismatch(
+            f"Missing diagnostics for {root / MANIFEST}: enable {RESTRICTION}"
+        )
     with (probe / MANIFEST).open(CREATE_TEXT, encoding=UTF8) as destination:
         # Fail if the temporary workspace already contains this file.
-        destination.write(PROBE_PACKAGE + clippy_settings(root))
+        destination.write(PROBE_PACKAGE + policy)
     config: Path = root / HIDDEN_CONFIG
     # Clippy prefers the hidden configuration when both files exist.
     if not config.is_file():
         # Fall back to the conventional filename.
         config = root / CONFIG
     # Leave the probe unconfigured when the project supplies no file.
+    if not config.is_file() and workspace is not None:
+        # Member crates inherit the nearest available root Clippy configuration.
+        config = workspace / HIDDEN_CONFIG
+        # Use the plain root file only when the hidden one is absent.
+        if not config.is_file():
+            # Clippy also accepts the visible configuration filename.
+            config = workspace / CONFIG
+    # Copy the resolved file only after inspecting both levels.
     if config.is_file():
         # Preserve the selected filename so Clippy discovers it normally.
         with (
@@ -334,9 +360,11 @@ def ruff_location(message: dict) -> Location:
     return Location(message[CODE], message[LOCATION][ROW])
 
 
-def verify_ruff(root: Path, ruff: str, any_only: bool = False) -> None:
+def verify_ruff(
+    root: Path, ruff: str, any_only: bool = False, filename: str = DEFAULT_FILENAME
+) -> None:
     # boring:reason[24] subprocess needs the caller-selected Ruff executable and options in one argument vector.
-    command: list[str] = [ruff, *RUFF_ARGS]
+    command: list[str] = [ruff, *RUFF_ARGS, filename, STDIN_NAME]
     output: str = subprocess.run(
         command, cwd=root, check=True, input=PYTHON, stdout=subprocess.PIPE, text=True
     ).stdout
@@ -346,23 +374,72 @@ def verify_ruff(root: Path, ruff: str, any_only: bool = False) -> None:
     check_locations(RUFF, selected(locations, expected), expected)
 
 
+def package_owner(root: Path, file: Path) -> Path:
+    # Bound parent lookup to the selected repository even for absolute paths.
+    relative: Path = file.relative_to(root) if file.is_absolute() else file
+    # Cargo resolves a source from its nearest manifest directory.
+    for parent in relative.parents:
+        # A member can opt out of workspace defaults.
+        # boring:reason[25] Each ancestor can independently own this source.
+        if (root / parent / MANIFEST).is_file():
+            # Preserve any member-local Clippy overrides.
+            return root / parent
+    return root
+
+
+def verify_members(root: Path, files: list[Path], narrow: bool) -> None:
+    # boring:reason[24] Cache each selected member once to avoid recompiling identical package controls.
+    owners: set[Path] = set()
+    # Find the nearest manifest without traversing above the selected repository.
+    for file in files:
+        # Inspect the same directory that owns this selected source.
+        owners.add(package_owner(root, file))
+    # boring:reason[24] Deterministic package order bounds the sorted snapshot by the number of selected manifests.
+    # A standalone policy check still requires one root control.
+    # boring:reason[26] Root fallback contains precisely one package.
+    # boring:reason[24] Sorting the unique member set gives deterministic first-failure evidence.
+    for owner in sorted(owners or {root}):
+        # Isolate crate outputs so two policies cannot reuse each other's diagnostics.
+        with tempfile.TemporaryDirectory(prefix=PROBE_PREFIX) as directory:
+            # Compile the controls without linking the real application.
+            verify_clippy(owner, Path(directory), narrow, root)
+
+
+def verify_sources(root: Path, ruff: str, files: list[Path], narrow: bool) -> None:
+    # The explicit standalone probe remains available with an empty inventory.
+    if not files:
+        # Use the root filename for the standalone tool check.
+        verify_ruff(root, ruff, narrow)
+    # Each effective path must enable the controls independently.
+    for path in files:
+        # Rule 11 tests the real pathname while feeding only the fixed synthetic text.
+        verify_ruff(root, ruff, narrow, str(root / path))
+
+
 def main() -> None:
     parser: argparse.ArgumentParser = argparse.ArgumentParser()
     parser.add_argument(RUFF_FLAG, default=RUFF_BIN)
+    parser.add_argument(SOURCE_LIST, action=ENABLE_SWITCH)
     parser.add_argument(ROOT_FLAG, type=Path, default=Path.cwd())
     parser.add_argument(ANY_FLAG, choices=LANGUAGES)
     args: argparse.Namespace = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix=PROBE_PREFIX) as directory:
-        # Clean probe build products on success and failure.
-        probe: Path = Path(directory)
-        # Python-only projects should not require a Rust installation.
-        if args.any_only != PYTHON_MODE:
-            # Select the narrow type policy only for the embedded Rust check.
-            verify_clippy(args.root, probe, args.any_only == RUST_MODE)
-        # Skip Ruff when invoked solely to probe Clippy disallowed types.
-        if args.any_only != RUST_MODE:
-            # Use the caller-selected executable, including isolated CI installations.
-            verify_ruff(args.root, args.ruff, args.any_only == PYTHON_MODE)
+    # Read the complete request before reporting mismatches so the parent can finish writing.
+    # boring:reason[24] Both language controls reuse the selected paths once per checker.
+    files: list[Path] = list()
+    # Only the embedded invocation consumes source selection from stdin.
+    if args.source_list:
+        # Each JSON record represents a path with arbitrary separators or whitespace.
+        for line in sys.stdin:
+            # A complete inventory allows safe early exits when a policy fails.
+            files.append(Path(json.loads(line)))
+    # Rust checks run in an isolated package for each effective manifest.
+    if args.any_only != PYTHON_MODE:
+        # Prefer explicit package lints over a workspace default.
+        verify_members(args.root, files, args.any_only == RUST_MODE)
+    # Ruff discovers overrides and per-file exclusions using each actual source path.
+    if args.any_only != RUST_MODE:
+        # Keep the historical synthetic probe when no source paths are supplied.
+        verify_sources(args.root, args.ruff, files, args.any_only == PYTHON_MODE)
     print(PASSED)
 
 

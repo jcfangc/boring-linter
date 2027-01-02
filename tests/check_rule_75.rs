@@ -52,6 +52,9 @@ fn exact_query_hashes_require_current_tracked_metadata() {
             .code(),
         Some(2)
     );
+    const INTENT: &str = "--intent-to-add";
+    git(&project, &[cli::GIT_ADD, INTENT, SQLX]);
+    cli::assert_lines(&check(&project, cli::FINDINGS), MISSING_METADATA);
     git(&project, &[cli::GIT_ADD, SQLX]);
     cli::assert_lines(&check(&project, cli::FINDINGS), MISSING_QUERY_FILE);
     project.revise(

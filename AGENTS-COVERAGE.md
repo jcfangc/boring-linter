@@ -4,6 +4,12 @@
 
 本文记录 [v0.3.2](https://github.com/jcfangc/boring-linter/releases/tag/v0.3.2) 的覆盖范围和已讨论的边界。源码诊断以可观察的语法事实为依据。[发布验收](https://github.com/jcfangc/boring-linter/actions/runs/49282993384)
 
+### v0.5.22 复核范围
+
+规则 24、25、26 的独立命令读取选中的工作树文件。统一入口 `boring check --rule 24,25,26` 也支持 `--staged`。见 [源码理由回归](tests/check_source_reasons.rs)。只有实际运行且适用于所选语言的规则能给出检查证据。未选择的检查没有通过结论。行内理由说明作者留下了解释，是否足以支撑内存开销、分支必要性和外部契约由审查员复核。
+
+脚本占比、局部变量标注、包名前缀、借用边界、作用域、数据库组织和模块路径约束都是项目选定的政策。现行强度和可确认范围分别见 [规则声明](src/rules) 和 `boring rules --format json`。历史条目与当前行为存在差异时按现行声明及对应回归复核。
+
 ## 全局动作审查规则
 
 第 01、02 条共用一个仓库级提醒。`check-review-workflow` 提示项目明确 reviewer 要求。用 `exempt 1 --repository --reason` 记录处理方式，`boring.lock` 持久化理由。[回归小项目](tests/check_review_workflow.rs)
