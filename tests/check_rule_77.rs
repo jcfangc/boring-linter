@@ -102,3 +102,28 @@ fn staged_ddl_is_checked_without_reading_the_worktree_fix() {
     let rows = check(&project, &[cli::STAGED_FLAG], cli::FINDINGS);
     assert!(sites(&rows).eq([INLINE_DDL]), "{rows:?}");
 }
+
+const TESTS_MEMBER: &str = "tests-member";
+#[test]
+fn member_named_tests_keeps_its_production_layout() {
+    let project = Fixture::from_project(TESTS_MEMBER);
+    project.stage(&[cli::ROOT]);
+    assert!(check(&project, &[], cli::SUCCESS).is_empty());
+    const DECLARATION: &str = "crates/tests/Cargo.toml";
+    const MIGRATION: &str = "crates/tests/migrations/0001_create.sql";
+    const REMOVE: &str = "rm";
+    const CACHED: &str = "--cached";
+    const PATH_KEY: &str = "path";
+    assert!(check(&project, &[MIGRATION], cli::SUCCESS).is_empty());
+    assert!(check(&project, &[cli::STAGED_FLAG], cli::SUCCESS).is_empty());
+    let removed = Command::new(cli::GIT)
+        .current_dir(project.path())
+        .args([REMOVE, CACHED, DECLARATION])
+        .output()
+        .unwrap();
+    assert!(removed.status.success());
+    let rows = check(&project, &[cli::STAGED_FLAG], cli::FINDINGS);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0][PATH_KEY], MIGRATION);
+    assert!(check(&project, &[], cli::SUCCESS).is_empty());
+}

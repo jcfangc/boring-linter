@@ -231,7 +231,12 @@ impl<'a> Review<'a, '_> {
         statement: &Statement,
     ) {
         // Skip the AST walk for disabled checks and migration files.
-        if !self.enabled(RULE) || is_migration(site.path) {
+        let relative = self
+            .package_root
+            .and_then(|owner| site.path.strip_prefix(owner).ok())
+            .unwrap_or(site.path);
+        // Interpret migration layout inside the owning package.
+        if !self.enabled(RULE) || is_migration(relative) {
             // Neither case creates a runtime DDL obligation.
             return;
         }

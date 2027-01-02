@@ -130,3 +130,25 @@ fn the_staged_snapshot_never_borrows_unstaged_writers_or_reasons() {
     assert_eq!(Fixture::sites(&exempt), Fixture::sites(&rows));
     assert!(exempt.iter().all(|row| row["severity"] == "exempt"));
 }
+
+const TESTS_MEMBER: &str = "tests-member";
+#[test]
+fn member_named_tests_keeps_its_production_layout() {
+    let project = Fixture::from_project(TESTS_MEMBER);
+    project.stage(&[cli::ROOT]);
+    const REAL_ROOT: &str = "crates/tests/databases/";
+    let rows = project.check_json(&[cli::RULE_FLAG, RULES_91_92], cli::FINDINGS);
+    assert_eq!(rows.len(), 4, "{rows:?}");
+    assert!(
+        rows.iter()
+            .all(|row| row["path"].as_str().unwrap().starts_with(REAL_ROOT))
+    );
+    assert_eq!(
+        rows.iter().filter(|row| row["rule_number"] == 91).count(),
+        2
+    );
+    assert_eq!(
+        rows.iter().filter(|row| row["rule_number"] == 92).count(),
+        2
+    );
+}

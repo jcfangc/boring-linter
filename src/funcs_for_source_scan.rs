@@ -88,6 +88,8 @@ pub(crate) fn scan_sources<'a>(
     selected: &[u16],
     // boring:reason[50] A Copy path reference marks whether the snapshot covers the full worktree.
     full_root: Option<&Path>,
+    // boring:reason[50] The Copy callback shares package evidence across worker selection and SQL analysis.
+    manifest: impl Fn(&Path) -> io::Result<bool> + Sync,
     // boring:reason[50] The scope owns this reader while its workers borrow it concurrently.
     read: impl Fn(usize) -> io::Result<String> + Sync,
 ) -> io::Result<crate::database::ScanReport<'a>> {
@@ -122,7 +124,7 @@ pub(crate) fn scan_sources<'a>(
                         .stack_size(SQL_STACK)
                         .spawn_scoped(scope, || {
                             // Preserve the same reader and repository boundary as the syntax workers.
-                            crate::database::scan(paths, selected, full_root, &read)
+                            crate::database::scan_snapshot(paths, selected, full_root, &manifest, &read)
                         })?,
                 )
             } else {

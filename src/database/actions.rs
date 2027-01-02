@@ -26,7 +26,11 @@ pub(super) fn keyword(token: &AttachedToken) -> Location {
 impl<'a> Review<'a, '_> {
     // boring:reason[50] Copy the root statement location into the single-use visitor.
     pub(super) fn actions(&mut self, site: &Site<'a, '_>, start: Location, statement: &Statement) {
-        let business = is_business_operation(site.path);
+        let relative = self
+            .package_root
+            .and_then(|base| site.path.strip_prefix(base).ok())
+            .unwrap_or(site.path);
+        let business = is_business_operation(relative);
         let returning = self.enabled(write_clauses::RETURNING_RULE) && business;
         let shared = business
             && (self.enabled(shared_writes::SHARED_RULE) || self.enabled(shared_writes::TEST_RULE));
