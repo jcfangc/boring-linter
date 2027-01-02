@@ -4,11 +4,13 @@
 use crate::funcs_for_review_workflow_cli::render_source;
 use boring_linter::git_worktree::Worktree;
 use std::io;
+mod funcs_for_subprocess;
+use funcs_for_subprocess::mask_unchecked;
 use std::path::{Path, PathBuf};
 
 use clap::Args;
 
-use crate::funcs_for_ruff::{ruff_path_key, run_ruff};
+use crate::funcs_for_ruff::{ruff_path_key, run_ruff, run_ruff_input};
 use crate::{Format, validate_file};
 
 const PYTHON: &str = "py";
@@ -85,7 +87,29 @@ pub(crate) fn run_python_scripts(
 ) -> io::Result<bool> {
     let root = Worktree::root().ok();
     let files = selected_scripts(args.files, root.as_deref())?;
-    let mut results = run_ruff(&args.ruff, &files, MODE)?;
+    // boring:reason[24] Keep one normalized path per selector so stdin and file batches share duplicate handling.
+    let mut seen = std::collections::BTreeSet::new();
+    // boring:reason[24] Collect all diagnostics before rendering to avoid partial reports on a tool error.
+    let mut results = Vec::new();
+    // boring:reason[24] Batch unchanged paths together, bounded by the explicit selector count.
+    let mut unchanged = Vec::new();
+    // Ruff resolves actual imports and local shadowing even for a masked keyword.
+    for file in files {
+        // boring:reason[25] Equivalent spellings count once across both input modes.
+        if !seen.insert(ruff_path_key(&file)?) {
+            // Retain the first spelling for reporting.
+            continue;
+        }
+        let source = std::fs::read_to_string(&file)?;
+        // boring:reason[25] Preserve native batching when all explicit checks meet the policy.
+        let Some(masked) = mask_unchecked(&source, &file)? else {
+            // Pass the original file unchanged.
+            unchanged.push(file);
+            continue;
+        };
+        results.extend(run_ruff_input(&args.ruff, MODE, &file, &masked)?);
+    }
+    results.extend(run_ruff(&args.ruff, &unchanged, MODE)?);
     results.sort_by(|a, b| {
         // Sort independently of batch boundaries and Ruff's traversal order.
         let left = &a.location;
