@@ -49,9 +49,9 @@ boring-linter 只检查能从源码 AST 直接得到、且足以支撑诊断的�
 
 ## Rust 数据库后端规范
 
-当前项目另有[从 Rust 到 PostgreSQL 的审查依据](README.md#从-rust-到-postgresql-的审查依据)。规则 85–87 将可变范围、显式物化和自动执行的理由落实到 SQL 语法树。检查结果不证明业务不变量、实际权限或并发正确性。
+当前项目另有[从 Rust 到 PostgreSQL 的审查依据](REFERENCE.md#从-rust-到-postgresql-的审查依据)。规则 85–87 将可变范围、显式物化和自动执行的理由落实到 SQL 语法树。检查结果不证明业务不变量、实际权限或并发正确性。
 
-本分支补充了项目自己的 [PostgreSQL 规则 53–60](README.md#postgresql-表声明与查询)。声明位于 SQL 文件头。表、列、引用和物化依据由项目显式给出，语法树提供交叉核对的证据。下表保留上游条款的原始验收边界。[数据库回归](tests/check_database.rs) · [对抗回归](tests/check_database_adversarial.rs)
+本分支补充了项目自己的 [PostgreSQL 规则 53–60](REFERENCE.md#postgresql-表声明与查询)。声明位于 SQL 文件头。表、列、引用和物化依据由项目显式给出，语法树提供交叉核对的证据。下表保留上游条款的原始验收边界。[数据库回归](tests/check_database.rs) · [对抗回归](tests/check_database_adversarial.rs)
 
 | 上游条款 | 待办 | 已完成或现有证据 | 我的决策 |
 | --- | --- | --- | --- |
