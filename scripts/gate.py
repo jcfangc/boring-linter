@@ -1,6 +1,8 @@
 """Check the Git tree being delivered, including its own linter and lock file."""
 
 import argparse
+import hashlib
+import stat
 import os
 import subprocess
 import sys
@@ -100,6 +102,63 @@ def copy_baseline(ref: str, run: Callable[..., None]) -> None:
         run(GIT, UPDATE_REF, ref, commit)
 
 
+CONFIG_GLOBAL: Final = "GIT_CONFIG_GLOBAL"
+CONFIG_SYSTEM: Final = "GIT_CONFIG_NOSYSTEM"
+CONFIG_ENV: Final = "GIT_CONFIG_"
+DISABLE: Final = "1"
+INDEX_RECORDS: Final = "ls-files"
+STAGE_FLAG: Final = "--stage"
+TERMINATED: Final = "-z"
+NUL: Final = b"\x00"
+TAB: Final = b"\t"
+BLOB: Final = b"blob "
+BINARY_READ: Final = "rb"
+INVALID_TREE: Final = "checkout conversion changed a Git blob"
+# boring:reason[24] The gate accepts only the two regular Git blob modes.
+MODES_REGULAR: Final = {b"100644", b"100755"}
+
+
+def verify_checkout(root: Path, env: dict[str, str], algorithm: str) -> None:
+    # Git's NUL delimiter preserves tabs and embedded newlines in path names.
+    # boring:reason[24] The fixed Git command has one option per index property.
+    command: list[str] = [GIT, NO_REPLACEMENTS, INDEX_RECORDS, STAGE_FLAG, TERMINATED]
+    records: bytes = subprocess.check_output(command, cwd=root, env=env)
+    # Only the raw filesystem bytes are authoritative after checkout.
+    for entry in filter(None, records.split(NUL)):
+        # Reject a changed mode or byte stream before any Cargo operation.
+        verify_blob(root, entry, algorithm)
+
+
+def verify_blob(root: Path, entry: bytes, algorithm: str) -> None:
+    header: bytes
+    name: bytes
+    # boring:reason[26] Git separates a fixed stage header from the unescaped path.
+    header, _, name = entry.partition(TAB)
+    mode: bytes
+    expected: bytes
+    # boring:reason[26] Git supplies exactly mode, object ID and stage.
+    mode, expected, _ = header.split()
+    # Submodules and symlinks have no ordinary source payload.
+    if mode not in MODES_REGULAR:
+        # The linter excludes these entry types during discovery.
+        return
+    path: Path = root / os.fsdecode(name)
+    info: os.stat_result = path.lstat()
+    # Refuse a substituted link before opening the selected file.
+    if not stat.S_ISREG(info.st_mode):
+        # The tree promised regular bytes.
+        raise RuntimeError(INVALID_TREE)
+    digest: hashlib._Hash = hashlib.new(algorithm)
+    digest.update(BLOB + str(info.st_size).encode() + NUL)
+    with path.open(BINARY_READ) as source:
+        # Hash the actual checkout without Git's clean or text conversion filters.
+        hashlib.file_digest(source, lambda: digest)
+    # The expected ID belongs to the index populated by read-tree.
+    if digest.hexdigest().encode() != expected:
+        # Keep file contents out of the diagnostic.
+        raise RuntimeError(f"{INVALID_TREE}: {name!r}")
+
+
 def check_tree(tree: str) -> None:
     # Hooks can export an alternate index. Resolve the tree before isolating Git.
     env: dict[str, str] = os.environ.copy()
@@ -107,6 +166,12 @@ def check_tree(tree: str) -> None:
     for key in git(REV_PARSE, LOCAL_ENV).splitlines():
         # Remove only Git-local variables so the selected toolchain remains available.
         env.pop(key, None)
+    # boring:reason[24] Sorting snapshots only the injected keys before removing them from the environment.
+    for key in sorted(filter(lambda name: name.startswith(CONFIG_ENV), env)):
+        # Strip command-scoped overrides before supplying the isolated settings.
+        env.pop(key)
+    env[CONFIG_GLOBAL] = os.devnull
+    env[CONFIG_SYSTEM] = DISABLE
     env.setdefault(TARGET_ENV, str(ROOT / TARGET))
     objects: str = git(REV_PARSE, ABSOLUTE_PATH, GIT_PATH, OBJECTS)
     with tempfile.TemporaryDirectory(prefix=PREFIX) as directory:
@@ -128,6 +193,7 @@ def check_tree(tree: str) -> None:
         copy_baseline(REMOTE_MAIN, run)
         copy_baseline(LOCAL_MAIN, run)
         run(GIT, READ_TREE, RESET, UPDATE_WORKTREE, tree)
+        verify_checkout(root, env, git(REV_PARSE, OBJECT_FORMAT))
         run(CARGO, RUN, LOCKED, CARGO_QUIET, END_OPTIONS, CHECK)
 
 

@@ -20,7 +20,15 @@ const END_OPTIONS: &str = "--";
 const INCLUDE: &str = ":(top,literal)";
 const EXCLUDE: &str = ":(top,literal,exclude)";
 const DIRECTORY: &str = "/";
-const TRACKED: &[&str] = &["ls-files", "--cached", "-z"];
+const TRACKED: &[&str] = &["ls-files", "--cached", "--stage", "-z"];
+const AFTER_TAB: usize = 1;
+const FIELD_TAB: u8 = b'\t';
+const NORMAL_STAGE: &str = "0";
+const PLAIN_MODE: &str = "100644";
+const EXEC_MODE: &str = "100755";
+const BAD_STAGE: &str = "Invalid Git index record";
+const EMPTY_SHA1: &str = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
+const EMPTY_SHA256: &str = "473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813";
 const VISIBLE: &[&str] = &[
     "ls-files",
     "--cached",
@@ -158,9 +166,36 @@ pub fn tracked_selection(
         .filter(|entry| !entry.is_empty())
         .filter_map(|entry| {
             // Propagate path decoding and filesystem errors instead of dropping them.
-            git_path(entry)
-                .and_then(|path| Ok(is_worktree_file(root, &path)?.then_some(path)))
-                .transpose()
+            (|| -> io::Result<Option<PathBuf>> {
+                // A literal tab can occur in the name after the stage header.
+                let offset = entry
+                    .iter()
+                    .position(|byte| *byte == FIELD_TAB)
+                    .ok_or_else(|| io::Error::other(BAD_STAGE))?;
+                let mut fields = str::from_utf8(&entry[..offset])
+                    .map_err(io::Error::other)?
+                    .split_ascii_whitespace();
+                let mode = fields.next();
+                let id = fields.next().ok_or_else(|| io::Error::other(BAD_STAGE))?;
+                let path = git_path(&entry[offset + AFTER_TAB..])?;
+                // Only resolved regular blobs can supply versioned evidence.
+                if !matches!(mode, Some(PLAIN_MODE | EXEC_MODE))
+                    || fields.next() != Some(NORMAL_STAGE)
+                {
+                    // Reject conflicts, Git links and symlinks even when the worktree changed type.
+                    return Ok(None);
+                }
+                // Only an empty object ID can represent an intent-to-add placeholder.
+                if matches!(id, EMPTY_SHA1 | EMPTY_SHA256)
+                    && staged::intent_to_add(root, &root.join(&path))?
+                {
+                    // A placeholder has no committed bytes yet.
+                    return Ok(None);
+                }
+                Ok(is_worktree_file(root, &path)?.then_some(path))
+                // boring:reason[51] The metadata cursor is consumed once before the optional path becomes a result.
+            })()
+            .transpose()
         })
         .collect()
 }
