@@ -10,6 +10,7 @@ const NATIVE_POLICY_PROBE: &str = include_str!("../scripts/check_native_policy.p
 
 use std::io;
 const PYTHON: &str = "python3";
+const ISOLATED_PYTHON: &str = "-I";
 const RUN: &str = "-c";
 const ANY_ONLY: &str = "--any-only";
 const RUFF_ENV: &str = "BORING_LINTER_CHECK_RUFF";
@@ -85,9 +86,13 @@ fn probe(root: &Path, policy: &Policy, config: &'static str) -> io::Result<Probe
     let output = {
         // Run the embedded probe from the selected snapshot, including staged configuration.
         let mut command = Command::new(PYTHON);
-        command
-            .current_dir(root)
-            .args([RUN, NATIVE_POLICY_PROBE, ANY_ONLY, policy.language]);
+        command.current_dir(root).args([
+            ISOLATED_PYTHON,
+            RUN,
+            NATIVE_POLICY_PROBE,
+            ANY_ONLY,
+            policy.language,
+        ]);
         // Match the Ruff installation selected for the rest of this check.
         if let Some(ruff) = std::env::var_os(RUFF_ENV) {
             // Pass the executable separately to preserve spaces in its path.

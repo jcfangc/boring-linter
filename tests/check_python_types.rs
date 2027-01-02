@@ -265,3 +265,32 @@ fn missing_ruff_cannot_be_exempted_as_a_disabled_annotation_rule() {
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains(ABSENT));
 }
+
+const SHADOW_JSON: &str = "json.py";
+const SHADOW_SOURCE: &str = "raise SystemExit(0)\n";
+const INJECTED: &str = "PYTHONPATH";
+#[test]
+#[ignore = "requires Ruff in the selected tool environment"]
+fn isolated_policy_probe_ignores_local_and_injected_modules() {
+    let ruff = std::env::var(cli::TEST_RUFF_ENV).unwrap_or_else(|_| cli::RUFF.into());
+    let fixture = Fixture::from_project(CASE_ANY_NATIVE_RUFF_POLICY);
+    fixture.create(RUFF_TOML, RUFF_ANY_DISABLED);
+    fixture.create(SHADOW_JSON, SHADOW_SOURCE);
+    let output = cli::command()
+        .current_dir(fixture.path())
+        .env(cli::CHECK_RUFF_ENV, ruff)
+        .env(INJECTED, fixture.path())
+        .args([
+            cli::CHECK,
+            cli::RULE_FLAG,
+            RULE_11,
+            cli::FORMAT_FLAG,
+            cli::JSON,
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(cli::FINDINGS), "{output:?}");
+    let rows: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0][cli::RULE_KEY], "PYTHON_ANY_TYPE");
+}
