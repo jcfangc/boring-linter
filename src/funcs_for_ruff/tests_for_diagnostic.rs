@@ -20,6 +20,6 @@ proptest::proptest! {
         assert_eq!(result.rule,expected);
         assert_eq!(result.line,row);
         assert_eq!(result.path,Path::new("outside/a.py"));
-        assert!(result.cause.contains(&message));
+        assert!(result.cause.contains(if code=="PLW1510" {"failure propagation"} else {&message}));
     }
 }

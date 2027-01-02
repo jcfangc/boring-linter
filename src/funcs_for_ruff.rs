@@ -3,7 +3,7 @@
 use boring_linter::{Diagnostic, Severity};
 use serde::Deserialize;
 use std::collections::BTreeSet;
-use std::io;
+use std::io::{self, Seek, Write};
 use std::num::NonZeroUsize;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
@@ -13,6 +13,8 @@ const PATH_ARGUMENT_BUDGET: usize = 8 * 1024;
 const ARGUMENT_OVERHEAD: usize = 16;
 const HALVES: usize = 2;
 const SINGLE: usize = 1;
+const STDIN_NAME: &str = "--stdin-filename";
+const STDIN: &str = "-";
 const OUTPUT_FLAGS: &[&str] = &[
     "--no-cache",
     "--no-force-exclude",
@@ -127,6 +129,33 @@ fn run_ruff_batch(
     }
     let output =
         invocation.map_err(|error| io::Error::other(format!("could not run Ruff: {error}")))?;
+    findings.extend(verify_output(&output)?);
+    Ok(())
+}
+
+pub(crate) fn run_ruff_input(
+    executable: &Path,
+    mode: &[&str],
+    file: &Path,
+    masked: &str,
+) -> io::Result<Vec<RuffFinding>> {
+    // Anonymous stdin storage avoids pipe deadlock and never overwrites the selected script.
+    let mut input = tempfile::tempfile()?;
+    input.write_all(masked.as_bytes())?;
+    input.rewind()?;
+    let output = Command::new(executable)
+        .args(mode)
+        .arg(STDIN_NAME)
+        .arg(file)
+        .args(OUTPUT_FLAGS)
+        .arg(STDIN)
+        .stdin(input)
+        .output()?;
+    verify_output(&output)
+    // boring:reason[51] The input is rewound before Ruff takes ownership of its descriptor.
+}
+
+fn verify_output(output: &std::process::Output) -> io::Result<Vec<RuffFinding>> {
     // Operational failures must preserve Ruff's stderr rather than attempting to parse a partial stream.
     if !matches!(output.status.code(), Some(CLEAN | REPORTED)) {
         // Keep the process status when the tool exits without a message.
@@ -136,8 +165,7 @@ fn run_ruff_batch(
             String::from_utf8_lossy(&output.stderr).trim_end()
         )));
     }
-    findings.extend(decode(&output.stdout, output.status.success())?);
-    Ok(())
+    decode(&output.stdout, output.status.success())
 }
 
 pub(crate) fn decode(stdout: &[u8], clean: bool) -> io::Result<Vec<RuffFinding>> {
@@ -168,9 +196,10 @@ struct Policy {
 }
 const SUBPROCESS: &str = "PLW1510";
 const RESOURCE: &str = "SIM115";
+const UNCHECKED: &str = "subprocess.run lacks explicit failure propagation.";
 const CHECK_STATUS: Policy = Policy {
     rule: "PYTHON_SCRIPT_SUBPROCESS_CHECK",
-    remedy: "Use subprocess.run(..., check=True) so command failures raise an exception.",
+    remedy: "Use check=True or assign the result with check=False and immediately call result.check_returncode().",
 };
 const CLOSE_RESOURCE: Policy = Policy {
     rule: "PYTHON_SCRIPT_RESOURCE_CONTEXT",
@@ -201,7 +230,13 @@ impl RuffFinding {
                 .unwrap_or(&self.filename),
             line: location.row.get(),
             severity: Severity::Error,
-            cause: format!("Ruff {}: {}", self.code, self.message),
+            // The rule also covers explicit keywords which Ruff sees only in the analysis copy.
+            cause: match self.code.as_str() {
+                // Keep the user's actual call distinct from the tool's internal keyword view.
+                SUBPROCESS => format!("Ruff {}: {UNCHECKED}", self.code),
+                // Other policies inspect the unmodified syntax directly.
+                _ => format!("Ruff {}: {}", self.code, self.message),
+            },
             remedy: policy.remedy,
             exemption_reason: None,
         }
@@ -222,3 +257,64 @@ mod tests_for_run_ruff;
 
 #[cfg(test)]
 mod tests_for_run_ruff_batch;
+
+#[cfg(test)]
+mod tests_for_run_ruff_input {
+    use super::*;
+    const ABSENT: &str = "./missing-ruff-executable";
+    const INPUT: &str = "build.py";
+    const SCRIPT: &str = "run(cmd, _heck=False)";
+    #[test]
+    fn a_failed_probe_preserves_the_original_input() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join(INPUT);
+        const ORIGINAL: &str = "run(cmd, check=False)";
+        std::io::Write::write_all(
+            &mut std::fs::File::create_new(&path).unwrap(),
+            ORIGINAL.as_bytes(),
+        )
+        .unwrap();
+        assert!(run_ruff_input(Path::new(ABSENT), &[], &path, SCRIPT).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), ORIGINAL);
+    }
+    proptest::proptest! {
+        #![proptest_config(proptest::test_runner::Config::with_cases(12))]
+        #[test]
+        fn a_failed_launch_never_materializes_the_logical_filename(name in "[a-z]{1,15}", comment in "[a-z ]{0,100}") {
+            let root=tempfile::tempdir().unwrap();
+            let path=root.path().join(format!("{name}.py"));
+            let input=format!("# {comment}\n{SCRIPT}");
+            assert!(run_ruff_input(Path::new(ABSENT),&[],&path,&input).is_err());
+            assert!(!path.exists());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests_for_verify_output {
+    use super::*;
+    #[test]
+    fn interpreter_failure_retains_stderr() {
+        const BAD_FLAG: &str = "--unknown-ruff-option";
+        let result = Command::new(std::env::current_exe().unwrap())
+            .arg(BAD_FLAG)
+            .output()
+            .unwrap();
+        assert!(
+            verify_output(&result)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("unknown-ruff-option")
+        );
+    }
+    proptest::proptest! {
+        #![proptest_config(proptest::test_runner::Config::with_cases(5))]
+        #[test]
+        fn clean_exit_requires_an_empty_report(n in 0..8usize) {
+            let mut result=Command::new(std::env::current_exe().unwrap()).arg("--list").output().unwrap();
+            result.stdout=serde_json::to_vec(&vec![serde_json::json!({"filename":"a.py","location":{"row":1},"code":"PLW1510","message":"missing"});n]).unwrap();
+            assert_eq!(verify_output(&result).is_ok(),n==0);
+        }
+    }
+}

@@ -724,7 +724,9 @@ PascalCase 类型定义，转成 snake_case 后与文件名后缀一致。例如
 
 ### Python 工程脚本
 
-`check-python-scripts FILE.py [FILES.py]...` 复用 Ruff 检查明确选定的工程脚本。在 Git 仓库内运行时，显式传入的路径也遵守仓库的 `skip_directories`。如果所有路径都被排除，就不会启动 Ruff。检查缺少的函数标注、缺少 `check` 参数的 `subprocess.run`，以及部分未使用上下文管理器的文件打开调用。可用 `--ruff` 指定 Ruff。格式和类型分别由项目直接运行 `ruff format --check` 和 Pyright。真实失败传播和清理仍需运行证据。
+`check-python-scripts FILE.py [FILES.py]...` 复用 Ruff 检查明确选定的工程脚本。在 Git 仓库内运行时，显式传入的路径也遵守仓库的 `skip_directories`。如果所有路径都被排除，就不会启动 Ruff。检查缺少的函数标注、`subprocess.run` 的失败处理（规则 20），以及部分未使用上下文管理器的文件打开调用。可用 `--ruff` 指定 Ruff。格式和类型分别由项目直接运行 `ruff format --check` 和 Pyright。真实失败传播和清理仍需运行证据。
+
+规则 20 只接受两种形式。调用写明 `check=True`，或者写明 `check=False` 并赋给单个变量，下一条独立语句直接调用同一变量的 `check_returncode()`。允许类型标注、空行和注释。省略参数、传入变量、只判断返回码、延后检查和链式调用都会报告。RustPython 在检查副本中隐藏不符合约定的关键字，Ruff PLW1510 负责解析导入别名和同名遮蔽。源码保持原样。
 
 ### 逻辑嵌套
 

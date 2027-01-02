@@ -162,3 +162,23 @@ fn retained_scripts_keep_their_findings_after_pruning() {
     assert_eq!(rows.len(), 2);
     assert!(rows.iter().all(|row| row["path"] == RETAINED));
 }
+
+const SUBPROCESS_POLICY: &str = "subprocess-policy";
+#[test]
+#[ignore = "requires Ruff in the selected tool environment"]
+fn only_explicit_propagation_or_an_immediate_result_check_is_accepted() {
+    let fixture = Fixture::from_project(SUBPROCESS_POLICY);
+    let output = run_ruff(&fixture);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let findings: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    const LINES: &[u64] = &[7, 10, 11, 12, 13, 16, 18, 19, 20];
+    assert_eq!(findings.len(), LINES.len(), "{findings:?}");
+    // Each call retains its original script location after semantic resolution.
+    // boring:reason[26] zip pairs each ordered diagnostic with the line it must identify.
+    for (row, line) in findings.iter().zip(LINES) {
+        // The same policy covers both direct and aliased invocations.
+        assert_eq!(row["rule"], "PYTHON_SCRIPT_SUBPROCESS_CHECK");
+        assert_eq!(row["line"], *line);
+        assert_eq!(row["path"], BUILD_PY);
+    }
+}
